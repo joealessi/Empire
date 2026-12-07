@@ -334,5 +334,4 @@ the end of the round.
   2. Add a `<Content ... CopyToOutputDirectory>` entry for each file in `Empire.csproj` — every icon is listed individually and sprites are read from the output folder at run time, not from embedded resources.
   3. Map the class name to the file name in `MapRenderer.IconFileNameMap`. The map is not one-to-one: `Carrier` → `AircraftCarrier.png`, and `Tanker` and `Transport` borrow the Fighter and PatrolBoat icons. Satellites bypass the map and are loaded by fixed file name.
   Sprites are drawn with their proportions kept inside the tile, so a wide image (a ship) appears shorter than a square one; that is intended, not a scaling fault.
-- `Services/AIController.cs.bak` is a tracked stale copy that is not compiled. Edit `AIController.cs`; do not update the `.bak`.
 - Fog of war hides resources from the player — when verifying resource/economy behavior at runtime, check the message log rather than the map.
