@@ -209,41 +209,60 @@ public class Player
         }
     }
 
-    // Income rates per resource this turn (may be fractional for resources like Uranium).
-    // Gold comes from structures; mineable resources come from owned connected mines.
+    // Income rates per resource this turn (may be fractional for resources like Uranium): the sum of
+    // what each of the player's structures yields (StructureYields), counting only what is not stopped.
     public Dictionary<ResourceType, double> GetResourceIncome(Map map)
     {
         var income = new Dictionary<ResourceType, double>();
         foreach (var rt in ResourceRegistry.Currencies)
             income[rt] = 0;
 
-        // Cities generate 3 gold, bases 1 gold (+Treasury upgrade bonus) — not while under full siege
         foreach (var structure in Structures)
-        {
-            if (structure.IsUnderFullSiege) continue;
-            if (structure is City)
-                income[ResourceType.Gold] += 3 + structure.GoldBonus;
-            else if (structure is Base)
-                income[ResourceType.Gold] += 1 + structure.GoldBonus;
-        }
-
-        // Mineable resources come from connected mines — not if the connected city/base is under full siege
-        foreach (var structure in Structures)
-        {
-            if (!(structure is Mine mine) || !mine.IsConnected) continue;
-
-            // Check if the city/base this mine feeds is under full siege
-            if (mine.SupplyPath != null && mine.SupplyPath.Count > 0)
-            {
-                var destPos = mine.SupplyPath[mine.SupplyPath.Count - 1];
-                var destTile = map.GetTile(destPos);
-                if (destTile?.Structure != null && destTile.Structure.IsUnderFullSiege) continue;
-            }
-
-            income[mine.Resource] += ResourceRegistry.Get(mine.Resource).YieldPerTurn;
-        }
+            foreach (StructureYield yield in StructureYields(structure, map))
+                if (yield.Stopped == null)
+                    income[yield.Resource] += yield.PerTurn;
 
         return income;
+    }
+
+    /// <summary>
+    /// What one of this player's structures yields each turn, and why any of it is not being paid. The one
+    /// place for these rules: income adds up the paying lines, and the structure panel shows every line.
+    /// - A city makes 3 gold, a base 1, each plus its Treasury bonus.
+    /// - A city or base standing on a steel, oil or uranium tile is paid that tile's yield, the same as a mine
+    ///   there would be: the resource is under the walls, so there is no supply line to cut. Before this a
+    ///   resource under a city or base was simply lost, because a mine cannot be built on an occupied tile.
+    /// - A mine pays while its supply line is connected and the city or base at the end of it is not besieged.
+    /// - Full siege stops everything a city or base makes, its own tile's resource included.
+    /// - Uranium needs High Technology, as mining it does; until then it is not listed at all, because the
+    ///   player cannot see uranium on the map either.
+    /// </summary>
+    public List<StructureYield> StructureYields(Structure structure, Map map)
+    {
+        var yields = new List<StructureYield>();
+        string? sieged = structure.IsUnderFullSiege ? "under full siege" : null;
+
+        if (structure is City || structure is Base)
+        {
+            yields.Add(new StructureYield(ResourceType.Gold, (structure is City ? 3 : 1) + structure.GoldBonus, sieged));
+
+            Tile? ground = map.GetTile(structure.Position);
+            ResourceType found = ground?.Resource ?? ResourceType.None;
+            if (ResourceRegistry.IsMineable(found) && (found != ResourceType.Uranium || HasHighTechnology))
+                yields.Add(new StructureYield(found, ResourceRegistry.Get(found).YieldPerTurn, sieged));
+        }
+        else if (structure is Mine mine)
+        {
+            string? stopped = !mine.IsConnected ? "supply line cut" : null;
+            if (stopped == null && mine.SupplyPath != null && mine.SupplyPath.Count > 0)
+            {
+                var destTile = map.GetTile(mine.SupplyPath[mine.SupplyPath.Count - 1]);
+                if (destTile?.Structure != null && destTile.Structure.IsUnderFullSiege)
+                    stopped = "the city or base it supplies is under full siege";
+            }
+            yields.Add(new StructureYield(mine.Resource, ResourceRegistry.Get(mine.Resource).YieldPerTurn, stopped));
+        }
+        return yields;
     }
 
     public bool CanDeployOrbitingSatellite(OrbitType orbitType)
@@ -316,3 +335,7 @@ public class Player
         return 0;
     }
 }
+
+/// <summary>One resource a structure yields each turn. <see cref="Stopped"/> says why it is not being paid
+/// (siege, a cut supply line), or is null when it is.</summary>
+public record StructureYield(ResourceType Resource, double PerTurn, string? Stopped);

@@ -1795,6 +1795,55 @@ namespace EmpireGame
             if (scene) UpdateStructureScene();
         }
 
+        /// <summary>
+        /// One chip for each resource the structure yields a turn ("+3" beside the gold icon), from
+        /// Player.StructureYields, the same lines income adds up. A line that is not being paid (siege, a cut
+        /// supply line) is shown faded and struck, with the reason in its tooltip. Only the owner's own
+        /// structures say what they make: an enemy's income is not the player's to read.
+        /// </summary>
+        private void FillYieldChips(Structure structure)
+        {
+            StructureYieldChips.Children.Clear();
+            Player? owner = game.Players.FirstOrDefault(p => p.PlayerId == structure.OwnerId);
+            if (owner == null || structure.OwnerId != 0) return;
+
+            foreach (StructureYield yield in owner.StructureYields(structure, game.Map))
+            {
+                var def = ResourceRegistry.Get(yield.Resource);
+                bool paid = yield.Stopped == null;
+                var chip = new StackPanel { Orientation = Orientation.Horizontal };
+                var icon = new System.Windows.Controls.Image { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+                try { icon.Source = new BitmapImage(new Uri(def.IconPath, UriKind.Relative)); } catch (Exception) { /* no icon: the text still says it */ }
+                chip.Children.Add(icon);
+                var amount = new TextBlock
+                {
+                    Text = $"+{yield.PerTurn:0.##}",
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = (Brush)new BrushConverter().ConvertFromString(def.ColorHex)!,
+                    Margin = new Thickness(5, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextDecorations = paid ? null : TextDecorations.Strikethrough
+                };
+                chip.Children.Add(amount);
+
+                bool fromTile = structure is not Mine && yield.Resource != ResourceType.Gold;
+                string what = fromTile ? $"{def.DisplayName} from the ground this stands on" : def.DisplayName;
+                StructureYieldChips.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(8, 2, 9, 2),
+                    Margin = new Thickness(0, 0, 6, 4),
+                    Background = (Brush)FindResource("SurfaceAltBrush"),
+                    BorderBrush = (Brush)FindResource("BorderStrongBrush"),
+                    BorderThickness = new Thickness(1),
+                    Opacity = paid ? 1.0 : 0.5,
+                    ToolTip = paid ? $"{what}: {yield.PerTurn:0.##} a turn" : $"{what}: {yield.PerTurn:0.##} a turn, not paid: {yield.Stopped}",
+                    Child = chip
+                });
+            }
+            StructureYieldChips.Visibility = StructureYieldChips.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         /// <summary>The selected city or base as a scene, in Pixel style; hidden otherwise and for a mine.</summary>
         private void UpdateStructureScene()
         {
@@ -3188,6 +3237,7 @@ namespace EmpireGame
             UpdateStructureScene();
             StructurePopulationText.Text = $"{structure.Population:0.#}";
             StructureSiegeChip.Visibility = structure.IsUnderFullSiege ? Visibility.Visible : Visibility.Collapsed;
+            FillYieldChips(structure);
             StructureLifeText.Text = $"{structure.Life}/{structure.MaxLife}";
 
             // Life as a bar, coloured by how much is left
@@ -7965,6 +8015,7 @@ namespace EmpireGame
                 }
                 // A mix for the civic upgrades still: one owned, some affordable, some not
                 home.HasIndustry = true;
+                game.Map.GetTile(home.Position).Resource = ResourceType.Oil;   // so the panel shows a resource chip too
                 CivicUpgradesContainer.MaxHeight = 900;
                 SelectStructure(home);
             }
