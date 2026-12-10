@@ -32,7 +32,7 @@ namespace EmpireGame
         public int StartingGold = 10, StartingSteel = 0, StartingOil = 0;
         public int TileSize = 32;
         public int AnimationDelay = 300;
-        public int ArtStyle = (int)EmpireGame.ArtStyle.Classic;   // a preference, not part of a game: see Art
+        public int ArtStyle = (int)EmpireGame.ArtStyle.Pixel;   // a preference, not part of a game: see Art. Pixel unless chosen otherwise
         public List<string> Opponent = new List<string>();   // the personality chosen for each opponent place, by name
 
         public static string DefaultPath => Path.Combine(SaveGame.SaveFolder, "start-choices.json");

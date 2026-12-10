@@ -312,7 +312,7 @@
                                 </ComboBox>
 
                                 <TextBlock Text="Art Style" Style="{StaticResource Label}" Margin="0,14,0,6"/>
-                                <ComboBox x:Name="ArtStyleCombo" FontSize="13" SelectedIndex="0"
+                                <ComboBox x:Name="ArtStyleCombo" FontSize="13" SelectedIndex="1"
                                           ToolTip="Classic: the original pictures. Pixel: 16-pixel art, zoomed in steps of 16 so it stays sharp.">
                                     <ComboBoxItem Content="Classic"/>
                                     <ComboBoxItem Content="Pixel"/>

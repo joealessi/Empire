@@ -324,7 +324,8 @@ the end of the round.
 **Art styles: Classic and Pixel** (`Services/Art.cs`). Pixel is 16-pixel art from four CC0 Kenney packs in
 `Resources/Pixel` (Tiny Battle, Tiny Town, Pixel Shmup, Kenney Fonts), each folder with its License.txt; only the
 packed sheets, one font and the licences are kept. The style is a preference, not game state: it is kept in
-`StartChoices.ArtStyle` (Start form, and the Pixel/Classic button in the top bar), never in a save, and is one
+`StartChoices.ArtStyle` (Start form, and the Pixel/Classic button in the top bar; **Pixel is the default**, for a
+first run and for a choices file from before art styles), never in a save, and is one
 global, `Art.Current`, because the map, slides, thumbnails, combat window and title board must agree. A renderer
 fixes its style when made (`MapRenderer.Style`), so switching rebuilds it, as zooming does.
 - *Whole pixels only.* In Pixel style the zoom levels are 16, 32, 48 and 64 (`Art.Snap`, `Art.ZoomStep`); any

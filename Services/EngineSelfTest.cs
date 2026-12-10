@@ -1974,9 +1974,12 @@ namespace EmpireGame
             // The style is remembered with the Start form, and a number it does not know is Classic
             var choices = new StartChoices { ArtStyle = (int)ArtStyle.Pixel };
             Check(StartChoices.FromJson(choices.ToJson()).ArtStyle == (int)ArtStyle.Pixel, "the art style is remembered");
-            Check(StartChoices.FromJson("{ \"artStyle\": 9 }").ArtStyle == (int)ArtStyle.Classic
-                  && StartChoices.FromJson("{ }").ArtStyle == (int)ArtStyle.Classic,
-                "an unknown or missing art style means Classic");
+            Check(StartChoices.FromJson("{ \"artStyle\": 9 }").ArtStyle == (int)ArtStyle.Pixel
+                  && StartChoices.FromJson("{ }").ArtStyle == (int)ArtStyle.Pixel
+                  && new StartChoices().ArtStyle == (int)ArtStyle.Pixel,
+                "Pixel is the default: a first run, a file from before art styles, or an unknown style");
+            Check(StartChoices.FromJson(new StartChoices { ArtStyle = (int)ArtStyle.Classic }.ToJson()).ArtStyle == (int)ArtStyle.Classic,
+                "a player who chose Classic keeps it");
         }
 
         // A picture the check needs; its absence is reported by the check that every piece has one
