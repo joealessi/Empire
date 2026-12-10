@@ -23,6 +23,9 @@ namespace EmpireGame
     /// </summary>
     public static class Art
     {
+        /// <summary>The style in force. The player's default is Pixel (StartChoices.ArtStyle), set at start-up;
+        /// this starts as Classic only for the developer switches (self-test, previews, playthrough), which
+        /// return before start-up reads the player's choice and name the style they draw in.</summary>
         public static ArtStyle Current { get; set; } = ArtStyle.Classic;
 
         public static bool IsPixel => Current == ArtStyle.Pixel;
@@ -49,9 +52,9 @@ namespace EmpireGame
 
         public static int ZoomStep() => ZoomStep(Current);
 
-        /// <summary>The style from a remembered number, Classic for anything not known.</summary>
+        /// <summary>The style from a remembered number, the default (Pixel) for anything not known.</summary>
         public static ArtStyle FromNumber(int number) =>
-            Enum.IsDefined(typeof(ArtStyle), number) ? (ArtStyle)number : ArtStyle.Classic;
+            Enum.IsDefined(typeof(ArtStyle), number) ? (ArtStyle)number : ArtStyle.Pixel;
 
         /// <summary>Sets how WPF scales a picture element: nearest neighbour for pixel art (no blur between
         /// pixels); in Classic, whatever the element had before this style existed (WPF's default), so the
