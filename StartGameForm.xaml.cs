@@ -92,6 +92,7 @@ namespace EmpireGame
             StartingOilTextBox.Text = choices.StartingOil.ToString();
             SelectTag(TileSizeCombo, choices.TileSize);
             SelectTag(AnimationSpeedCombo, choices.AnimationDelay);
+            SelectIndex(ArtStyleCombo, choices.ArtStyle);
 
             // Opponents by name. A name repeated in the file is taken once: the availability
             // pass below would otherwise leave two places showing the same personality.
@@ -132,11 +133,14 @@ namespace EmpireGame
                 StartingOil = Number(StartingOilTextBox, defaults.StartingOil),
                 TileSize = TagOf(TileSizeCombo, defaults.TileSize),
                 AnimationDelay = TagOf(AnimationSpeedCombo, defaults.AnimationDelay),
+                ArtStyle = (int)ChosenArtStyle,
                 // Every place, shown or not, so raising the number of opponents next time brings back who was there
                 Opponent = aiPersonalityComboBoxes
                     .Select(combo => ((combo.SelectedItem as ComboBoxItem)?.Tag as AIPersonality)?.Name).ToList()
             };
         }
+
+        private ArtStyle ChosenArtStyle => Art.FromNumber(ArtStyleCombo.SelectedIndex);
 
         private void InitializeAIPersonalitySelectors()
         {
@@ -421,6 +425,7 @@ namespace EmpireGame
             };
 
             // Remember the form for next time. The seed is not kept (see StartChoices).
+            Art.Current = ChosenArtStyle;
             if (choicesPath != null)
                 CurrentChoices().Save(choicesPath);
 
@@ -449,6 +454,15 @@ namespace EmpireGame
             }
 
             LoadedFileName = System.IO.Path.GetFileName(dialog.FileName);
+            // The art style is the player's, not the save's: a loaded game is drawn the way the form says.
+            // Only that choice is remembered here; the rest of the form was not used.
+            Art.Current = ChosenArtStyle;
+            if (choicesPath != null)
+            {
+                StartChoices remembered = StartChoices.Load(choicesPath);
+                remembered.ArtStyle = (int)Art.Current;
+                remembered.Save(choicesPath);
+            }
             DialogResult = true;
             Close();
         }

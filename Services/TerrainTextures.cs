@@ -39,8 +39,28 @@ namespace EmpireGame
         private readonly uint[][] hidden = new uint[Variants][];
         private readonly Dictionary<int, uint[]> coastCache = new Dictionary<int, uint[]>();
 
-        public TerrainTextures(int tileSize)
+        // Pixel style. Every block (ground, shore, fog) is made at the art's 16 pixels, where `size` is
+        // 16, and only then enlarged to the tile, a source pixel to a square: so the shoreline steps in
+        // whole pixels like the rest of the art instead of being a smooth curve under blocky trees.
+        private readonly bool pixel;
+        private readonly int tileSize;
+        private readonly Dictionary<long, uint[]> enlarged = new Dictionary<long, uint[]>();
+        private readonly Dictionary<long, uint[]> waterFrames = new Dictionary<long, uint[]>();
+
+        public TerrainTextures(int tileSize) : this(tileSize, false)
         {
+        }
+
+        public TerrainTextures(int tileSize, bool pixel)
+        {
+            this.tileSize = tileSize;
+            this.pixel = pixel && PixelArt.Available;
+            if (this.pixel)
+            {
+                size = Art.PixelSource;
+                BuildPixel();
+                return;
+            }
             size = tileSize;
 
             foreach (TerrainType terrain in Enum.GetValues(typeof(TerrainType)))
@@ -72,22 +92,114 @@ namespace EmpireGame
 
         public static bool IsWater(TerrainType t) => t == TerrainType.Ocean || t == TerrainType.CoastalWater;
 
-        public uint[] Hidden(int variant) => hidden[variant];
+        public uint[] Hidden(int variant) => pixel ? Enlarge(-1 - variant, hidden[variant]) : hidden[variant];
 
-        /// <summary>The pixel block for a tile, with its shoreline if <paramref name="coastMask"/> is non-zero.</summary>
-        public uint[] Tile(TerrainType terrain, int variant, bool explored, byte coastMask)
+        /// <summary>True when the given terrain changes from frame to frame (pixel water).</summary>
+        public bool Animates(TerrainType terrain) => pixel && IsWater(terrain);
+
+        /// <summary>The pixel block for a tile, with its shoreline if <paramref name="coastMask"/> is non-zero.
+        /// <paramref name="frame"/> moves pixel water; everything else ignores it.</summary>
+        public uint[] Tile(TerrainType terrain, int variant, bool explored, byte coastMask, int frame = 0)
         {
-            if (coastMask == 0)
-                return (explored ? dim : full)[Index(terrain, variant)];
+            int f = Animates(terrain) && !explored ? ((frame % PixelArt.WaterFrames) + PixelArt.WaterFrames) % PixelArt.WaterFrames : 0;
+            uint[] ground = f == 0 ? full[Index(terrain, variant)] : WaterFrame(terrain, variant, f);
 
-            int key = ((int)terrain << 12) | (variant << 10) | ((explored ? 1 : 0) << 8) | coastMask;
-            if (!coastCache.TryGetValue(key, out var block))
+            uint[]? block;
+            int key = (f << 16) | ((int)terrain << 12) | (variant << 10) | ((explored ? 1 : 0) << 8) | coastMask;
+            if (coastMask == 0 && f == 0)
+                block = (explored ? dim : full)[Index(terrain, variant)];
+            else if (coastMask == 0)
+                block = ground;
+            else if (!coastCache.TryGetValue(key, out block))
             {
-                block = WithCoast(full[Index(terrain, variant)], IsWater(terrain), coastMask);
+                block = pixel ? PixelCoast(ground, IsWater(terrain), coastMask) : WithCoast(ground, IsWater(terrain), coastMask);
                 if (explored) block = Dimmed(block);
                 coastCache[key] = block;
             }
+            return pixel ? Enlarge(key, block) : block;
+        }
+
+        // ───────────────────────── pixel style ─────────────────────────
+
+        private void BuildPixel()
+        {
+            foreach (TerrainType terrain in Enum.GetValues(typeof(TerrainType)))
+                for (int v = 0; v < Variants; v++)
+                {
+                    uint[] ground = PixelArt.TerrainPicture(terrain, v) ?? Flat(MapRenderer.TerrainColor(terrain));
+                    full[Index(terrain, v)] = ground;
+                    dim[Index(terrain, v)] = Dimmed(ground);
+                }
+            for (int v = 0; v < Variants; v++)
+            {
+                // Unexplored: near-black with a few faint pixels, the pixel form of the classic grain
+                var dark = new uint[size * size];
+                for (int i = 0; i < dark.Length; i++)
+                    dark[i] = Hash(i % size, i / size, 700 + v) % 9 == 0 ? 0xFF1A1E2Au : 0xFF0E1118u;
+                hidden[v] = dark;
+            }
+        }
+
+        private uint[] Flat(System.Windows.Media.Color colour)
+        {
+            var block = new uint[size * size];
+            Array.Fill(block, 0xFF000000u | ((uint)colour.R << 16) | ((uint)colour.G << 8) | colour.B);
             return block;
+        }
+
+        private uint[] WaterFrame(TerrainType terrain, int variant, int frame)
+        {
+            long key = ((long)terrain << 8) | ((long)variant << 4) | (long)frame;
+            if (!waterFrames.TryGetValue(key, out uint[]? block))
+                waterFrames[key] = block = PixelArt.TerrainPicture(terrain, variant, frame) ?? full[Index(terrain, variant)];
+            return block;
+        }
+
+        // A 16-pixel block at the tile size, each source pixel a square (any tile size; the zoom levels
+        // of Pixel style make it a whole number)
+        private uint[] Enlarge(long key, uint[] source)
+        {
+            if (tileSize == size) return source;
+            if (enlarged.TryGetValue(key, out uint[]? block)) return block;
+            block = new uint[tileSize * tileSize];
+            for (int py = 0; py < tileSize; py++)
+            {
+                int sy = py * size / tileSize;
+                for (int px = 0; px < tileSize; px++)
+                    block[py * tileSize + px] = source[sy * size + px * size / tileSize];
+            }
+            enlarged[key] = block;
+            return block;
+        }
+
+        // The shore in the packs' colours and in whole pixels: on land a strip of sand, on water a band of
+        // shallows with a line of surf against the land. Same edge rule as WithCoast, without the blending.
+        private uint[] PixelCoast(uint[] source, bool waterTile, byte mask)
+        {
+            var result = (uint[])source.Clone();
+            const uint sand = 0xFFEAA56Cu, wetSand = 0xFFC98552u, shallow = 0xFF9FEBFFu, surf = 0xFFEEF8FEu;
+            float baseWidth = waterTile ? 0.5f : 0.22f;
+            for (int py = 0; py < size; py++)
+                for (int px = 0; px < size; px++)
+                {
+                    float u = (px + 0.5f) / size, v = (py + 0.5f) / size;
+                    float k = float.MaxValue;
+                    if ((mask & N) != 0) k = MathF.Min(k, v / Width(baseWidth, u, 1));
+                    if ((mask & S) != 0) k = MathF.Min(k, (1 - v) / Width(baseWidth, u, 2));
+                    if ((mask & W) != 0) k = MathF.Min(k, u / Width(baseWidth, v, 3));
+                    if ((mask & E) != 0) k = MathF.Min(k, (1 - u) / Width(baseWidth, v, 4));
+                    float cornerWidth = baseWidth * 0.775f;
+                    if ((mask & NW) != 0 && (mask & (N | W)) == 0) k = MathF.Min(k, Dist(u, v, 0, 0) / cornerWidth);
+                    if ((mask & NE) != 0 && (mask & (N | E)) == 0) k = MathF.Min(k, Dist(u, v, 1, 0) / cornerWidth);
+                    if ((mask & SW) != 0 && (mask & (S | W)) == 0) k = MathF.Min(k, Dist(u, v, 0, 1) / cornerWidth);
+                    if ((mask & SE) != 0 && (mask & (S | E)) == 0) k = MathF.Min(k, Dist(u, v, 1, 1) / cornerWidth);
+                    if (k >= 1) continue;
+                    if (waterTile)
+                        result[py * size + px] = k < 0.3f ? surf : shallow;
+                    else
+                        result[py * size + px] = k < 0.45f ? wetSand : sand;
+                }
+            return result;
         }
 
         private static int Index(TerrainType terrain, int variant) => (int)terrain * Variants + variant;

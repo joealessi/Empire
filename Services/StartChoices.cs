@@ -32,6 +32,7 @@ namespace EmpireGame
         public int StartingGold = 10, StartingSteel = 0, StartingOil = 0;
         public int TileSize = 32;
         public int AnimationDelay = 300;
+        public int ArtStyle = (int)EmpireGame.ArtStyle.Classic;   // a preference, not part of a game: see Art
         public List<string> Opponent = new List<string>();   // the personality chosen for each opponent place, by name
 
         public static string DefaultPath => Path.Combine(SaveGame.SaveFolder, "start-choices.json");
@@ -52,6 +53,7 @@ namespace EmpireGame
             StartingOil = settings.StartingOil,
             TileSize = settings.InitialTileSize,
             AnimationDelay = settings.AnimationDelay,
+            ArtStyle = (int)Art.Current,
             Opponent = (settings.AIPersonalities ?? new List<AIPersonality>()).Select(p => p.Name).ToList()
         };
 
@@ -69,7 +71,8 @@ namespace EmpireGame
                 ["startingSteel"] = StartingSteel,
                 ["startingOil"] = StartingOil,
                 ["tileSize"] = TileSize,
-                ["animationDelay"] = AnimationDelay
+                ["animationDelay"] = AnimationDelay,
+                ["artStyle"] = ArtStyle
             };
             var names = new JsonArray();
             foreach (string name in Opponent) names.Add(name);
@@ -109,6 +112,7 @@ namespace EmpireGame
             choices.StartingOil = Math.Max(0, Whole("startingOil", choices.StartingOil));
             choices.TileSize = Whole("tileSize", choices.TileSize);
             choices.AnimationDelay = Whole("animationDelay", choices.AnimationDelay);
+            choices.ArtStyle = (int)Art.FromNumber(Whole("artStyle", choices.ArtStyle));
 
             if (node["opponent"] is JsonArray names)
                 foreach (JsonNode entry in names)

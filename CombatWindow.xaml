@@ -33,6 +33,12 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
+            <!-- Pixel style only: the ground of the fight behind everything (SceneComposer.Battlefield).
+                 Inside the Grid, not around it: the promotion banner finds the Grid as the Border's child. -->
+            <Image x:Name="BattleScene" Grid.RowSpan="4" Stretch="UniformToFill" Opacity="0.28"
+                   IsHitTestVisible="False" Visibility="Collapsed" Margin="-26,-20,-26,-22"
+                   RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+
             <!-- Title -->
             <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,12">
                 <TextBlock Text="COMBAT" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center">

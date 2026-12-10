@@ -63,6 +63,10 @@ namespace EmpireGame
             Section("Steel, oil and the market", SteelOilAndTheMarket);
             Section("The Start form remembers its choices", StartFormRemembers);
             Section("The title board", TitleBoardLooksLikeTheGame);
+            Section("Art style and pixel zoom", ArtStyleRules);
+            Section("Pixel art pictures", PixelArtPictures);
+            Section("The map animates a tile at a time", MapAnimation);
+            Section("City and base scenes", StructureScenes);
             Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -1949,6 +1953,177 @@ namespace EmpireGame
             Check(game.ProductionMessages.Count == 0, "a computer player's city falling says nothing to the human by this route");
         }
 
+
+        private static void ArtStyleRules()
+        {
+            // Every size the player can reach in Pixel style is a whole multiple of the 16-pixel source,
+            // whether it comes from a zoom step, the Start form or an old save
+            var reachable = new HashSet<int>();
+            foreach (int start in new[] { 8, 16, 20, 24, 32, 40, 48, 56, 64, 72 })
+            {
+                int size = Art.Snap(start, ArtStyle.Pixel);
+                reachable.Add(size);
+                for (int i = 0; i < 6; i++) { size = Art.Snap(size + Art.ZoomStep(ArtStyle.Pixel), ArtStyle.Pixel); reachable.Add(size); }
+                for (int i = 0; i < 6; i++) { size = Art.Snap(size - Art.ZoomStep(ArtStyle.Pixel), ArtStyle.Pixel); reachable.Add(size); }
+            }
+            Check(reachable.SetEquals(new[] { 16, 32, 48, 64 }), "in Pixel style the only zoom levels are 16, 32, 48 and 64");
+            Check(Art.Snap(24, ArtStyle.Pixel) == 32 && Art.Snap(40, ArtStyle.Pixel) == 48 && Art.Snap(56, ArtStyle.Pixel) == 64,
+                "a size between two pixel levels goes to the nearer, halfway going up");
+            Check(Art.Snap(24, ArtStyle.Classic) == 24 && Art.Snap(40, ArtStyle.Classic) == 40, "Classic style keeps every size it had");
+
+            // The style is remembered with the Start form, and a number it does not know is Classic
+            var choices = new StartChoices { ArtStyle = (int)ArtStyle.Pixel };
+            Check(StartChoices.FromJson(choices.ToJson()).ArtStyle == (int)ArtStyle.Pixel, "the art style is remembered");
+            Check(StartChoices.FromJson("{ \"artStyle\": 9 }").ArtStyle == (int)ArtStyle.Classic
+                  && StartChoices.FromJson("{ }").ArtStyle == (int)ArtStyle.Classic,
+                "an unknown or missing art style means Classic");
+        }
+
+        // A picture the check needs; its absence is reported by the check that every piece has one
+        private static System.Windows.Media.Imaging.BitmapSource Needed(System.Windows.Media.Imaging.BitmapSource? picture) =>
+            picture ?? throw new InvalidOperationException("a pixel picture is missing");
+
+        private static void PixelArtPictures()
+        {
+            List<string> problems = PixelArt.Problems();
+            Check(PixelArt.Available && problems.Count == 0,
+                "sprites.json and its sheets are read, and every frame is a picture inside its sheet" + (problems.Count > 0 ? ": " + problems[0] : ""));
+
+            // Every kind of piece has a picture, so a new unit type cannot quietly draw blank
+            var pieceTypes = typeof(Unit).Assembly.GetTypes()
+                .Where(t => typeof(Unit).IsAssignableFrom(t) && !t.IsAbstract).Select(t => t.Name).ToList();
+            var missing = pieceTypes.Where(name => PixelArt.Unit(name, 0) == null)
+                .Concat(new[] { "City", "Base", "Mine" }.Where(name => PixelArt.Structure(name, 0) == null)).ToList();
+            Check(missing.Count == 0, "every unit type and every structure has a pixel picture" + (missing.Count > 0 ? ": none for " + string.Join(", ", missing) : ""));
+
+            // Owner colour: two owners differ on the paint and nowhere else
+            uint[] Pixels(System.Windows.Media.Imaging.BitmapSource picture)
+            {
+                var pixels = new uint[picture.PixelWidth * picture.PixelHeight];
+                picture.CopyPixels(pixels, picture.PixelWidth * 4, 0);
+                return pixels;
+            }
+            uint[] blue = Pixels(Needed(PixelArt.Unit("Tank", 0))), red = Pixels(Needed(PixelArt.Unit("Tank", 1))), blueAgain = Pixels(Needed(PixelArt.Unit("Tank", 0)));
+            int differ = blue.Zip(red).Count(p => p.First != p.Second);
+            Check(differ > 10 && differ < blue.Count(p => (p >> 24) != 0), "a tank is painted in its owner's colour, its outline and tracks are not");
+            Check(blue.SequenceEqual(blueAgain), "the same owner always gets the same picture");
+            Check(blue.Zip(red).All(p => (p.First >> 24) == (p.Second >> 24)), "recolouring never changes the shape");
+
+            // The made-up idle frame is the picture one source pixel higher
+            uint[] still = Pixels(Needed(PixelArt.Unit("Army", 0, 0))), raised = Pixels(Needed(PixelArt.Unit("Army", 0, 1)));
+            Check(Enumerable.Range(0, 15 * 16).All(i => raised[i] == still[i + 16]), "an idle frame lifts the piece by one pixel");
+            Check(Pixels(Needed(PixelArt.Unit("Army", 0, 2))).SequenceEqual(still), "frames wrap round");
+
+            // Pixel scaling enlarges by whole numbers only
+            var cache = new SpriteCache(pixel: true);
+            var doubled = cache.Get(Needed(PixelArt.Unit("Tank", 0)), 32, 32);
+            bool blocks = doubled.Width == 32 && doubled.Height == 32;
+            for (int y = 0; blocks && y < 32; y += 2)
+                for (int x = 0; blocks && x < 32; x += 2)
+                {
+                    int at = (y * 32 + x) * 4;
+                    for (int k = 0; k < 4; k++)
+                        blocks &= doubled.Pixels[at + k] == doubled.Pixels[at + 4 + k] && doubled.Pixels[at + k] == doubled.Pixels[at + 32 * 4 + k];
+                }
+            Check(blocks, "a 16-pixel piece in a 32-pixel tile is drawn as 2x2 blocks of its pixels");
+            var bomber = cache.Get(Needed(PixelArt.Unit("Bomber", 0)), 48, 48);
+            Check(bomber.Width == 32 && bomber.Height == 32, "a 32-pixel picture in a 48-pixel tile stays 32, not stretched by 1.5");
+        }
+
+        private static void MapAnimation()
+        {
+            Game game = TitleBoard.Build(5);
+            Player viewer = game.Players[0];
+            // A ranged unit of the viewer's selected, so the range circle that crosses tiles is drawn too
+            var gunner = new Artillery { UnitId = game.NextUnitId(), OwnerId = 0 };
+            TilePosition spot = Enumerable.Range(0, game.Map.Width * game.Map.Height)
+                .Select(i => new TilePosition(i % game.Map.Width, i / game.Map.Width))
+                .First(p => game.Map.GetTile(p).Units.Count == 0 && game.Map.GetTile(p).Structure == null && game.Map.GetTile(p).CanUnitEnter(gunner));
+            gunner.Position = spot;
+            viewer.Units.Add(gunner);
+            game.Map.GetTile(spot).Units.Add(gunner);
+            var sleeper = viewer.Units.First(u => u != gunner && !(u is Satellite));
+            sleeper.Sleep();
+
+            byte[] Pixels(System.Windows.Media.Imaging.WriteableBitmap bitmap)
+            {
+                var pixels = new byte[bitmap.BackBufferStride * bitmap.PixelHeight];
+                bitmap.CopyPixels(pixels, bitmap.BackBufferStride, 0);
+                return pixels;
+            }
+
+            var animated = new MapRenderer(game, 32, ArtStyle.Pixel);
+            byte[] still = Pixels(animated.RenderMap(viewer, gunner)).ToArray();
+            List<TilePosition> moving = animated.AnimatedTiles(0, 0, game.Map.Width - 1, game.Map.Height - 1);
+
+            // Compare against a fresh renderer that draws the whole map in frame 1
+            var whole = new MapRenderer(game, 32, ArtStyle.Pixel) { AnimationFrame = 1 };
+            byte[] full = Pixels(whole.RenderMap(viewer, gunner));
+
+            var redrawnOnly = new MapRenderer(game, 32, ArtStyle.Pixel);
+            redrawnOnly.RenderMap(viewer, gunner);
+            redrawnOnly.AnimationFrame = 1;
+            redrawnOnly.RedrawTiles(redrawnOnly.AnimatedTiles(0, 0, game.Map.Width - 1, game.Map.Height - 1));
+            byte[] partial = Pixels(GetBitmap(redrawnOnly));
+
+            Check(moving.Count > 0 && !still.SequenceEqual(full), "frame 1 of a pixel map differs from frame 0 (water and pieces move)");
+            Check(partial.SequenceEqual(full), "redrawing only the moving tiles gives exactly the picture a full render of that frame gives");
+            Check(!moving.Contains(sleeper.Position) || game.Map.GetTile(sleeper.Position).Terrain == TerrainType.Ocean
+                  || game.Map.GetTile(sleeper.Position).Terrain == TerrainType.CoastalWater
+                  || game.Map.GetTile(sleeper.Position).Units.Any(u => u != sleeper && !u.IsSleeping && !u.IsOnSentry),
+                "a sleeping unit's tile is not redrawn for it");
+            List<TilePosition> window = animated.AnimatedTiles(3, 4, 12, 9);
+            Check(window.All(p => p.X >= 3 && p.X <= 12 && p.Y >= 4 && p.Y <= 9), "only tiles inside the view are redrawn");
+            Check(new MapRenderer(game, 32, ArtStyle.Classic).AnimatedTiles(0, 0, 47, 29).Count == 0, "Classic style does not animate");
+        }
+
+        private static void StructureScenes()
+        {
+            Game game = TitleBoard.Build(9);
+            City city = game.Players[0].Structures.OfType<City>().First();
+            uint[] Scene(int frame = 0)
+            {
+                var picture = Needed(SceneComposer.Compose(game, city, frame));
+                var pixels = new uint[picture.PixelWidth * picture.PixelHeight];
+                picture.CopyPixels(pixels, picture.PixelWidth * 4, 0);
+                return pixels;
+            }
+
+            var first = SceneComposer.Compose(game, city, 0);
+            Check(first != null && first.PixelWidth == SceneComposer.Width && first.PixelHeight == SceneComposer.Height,
+                "a city has a scene of 128 by 64 pixels");
+            uint[] plain = Scene();
+            Check(plain.SequenceEqual(Scene()), "the same city in the same frame gives the same scene");
+
+            city.IsUnderFullSiege = true;
+            uint[] besieged = Scene();
+            city.IsUnderFullSiege = false;
+            Check(!besieged.SequenceEqual(plain), "a city under full siege looks different");
+
+            city.HasIndustry = true;
+            uint[] industrial = Scene();
+            city.HasIndustry = false;
+            Check(!industrial.SequenceEqual(plain), "an upgrade shows in the scene");
+
+            double people = city.Population;
+            city.Population = 40;
+            uint[] crowded = Scene();
+            city.Population = people;
+            Check(!crowded.SequenceEqual(plain), "a city with more people has more buildings");
+
+            var tank = new Tank { UnitId = game.NextUnitId(), OwnerId = 0 };
+            city.MotorPool.Add(tank);
+            uint[] garrisoned = Scene();
+            city.MotorPool.Remove(tank);
+            Check(!garrisoned.SequenceEqual(plain), "a unit kept in the city appears in its scene");
+
+            var mine = new Mine(ResourceType.Oil) { OwnerId = 0, Position = city.Position };
+            Check(SceneComposer.Compose(game, mine, 0) == null, "a mine has no scene");
+        }
+
+        private static System.Windows.Media.Imaging.WriteableBitmap GetBitmap(MapRenderer renderer) =>
+            (System.Windows.Media.Imaging.WriteableBitmap)typeof(MapRenderer)
+                .GetField("bitmap", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(renderer)!;
 
         private static void TitleBoardLooksLikeTheGame()
         {

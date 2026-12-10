@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Windows;
@@ -23,10 +23,19 @@ namespace EmpireGame
         private readonly byte[,] coastMask;
 
         // Sprites scaled once to their drawn size
-        private readonly SpriteCache sprites = new SpriteCache();
+        private readonly SpriteCache sprites;
 
         /// <summary>Draw the faint tile grid. Toggled from the map toolbar.</summary>
         public bool ShowGrid { get; set; } = true;
+
+        /// <summary>The style this renderer draws in, fixed when it is made: changing style rebuilds the
+        /// renderer, as zooming does. Pixel falls back to Classic when the pixel art could not be read.</summary>
+        public ArtStyle Style { get; }
+
+        private bool Pixel => Style == ArtStyle.Pixel;
+
+        /// <summary>Which idle frame pixel-art pieces are drawn in. The map's frame clock advances it.</summary>
+        public int AnimationFrame { get; set; }
 
         // Source images are shared by every renderer: a zoom step builds a new MapRenderer,
         // and re-reading ~50 PNGs from disk each time made zooming stutter.
@@ -40,6 +49,10 @@ namespace EmpireGame
         // Set each render frame from the viewing player's tech state
         private bool _viewerHasHighTech;
         private int _viewerId;
+
+        // Who the last RenderMap drew for and whom it left out, so RedrawTiles draws the same
+        private Player? _viewer;
+        private ICollection<Unit>? _hidden;
 
         // Unit sprite dictionaries (not player-specific)
         private static readonly Dictionary<string, BitmapSource> unitSprites = new Dictionary<string, BitmapSource>();
@@ -99,8 +112,14 @@ namespace EmpireGame
             Color.FromRgb(255, 180, 200)     // Player 7 - Pink
         };
 
-        public MapRenderer(Game game, int tileSize)
+        public MapRenderer(Game game, int tileSize) : this(game, tileSize, Art.Current)
         {
+        }
+
+        public MapRenderer(Game game, int tileSize, ArtStyle style)
+        {
+            Style = style == ArtStyle.Pixel && PixelArt.Available ? ArtStyle.Pixel : ArtStyle.Classic;
+            sprites = new SpriteCache(Pixel);
             this.game = game;
             this.tileSize = tileSize;
             this.iconScale = tileSize / 16.0;
@@ -114,7 +133,7 @@ namespace EmpireGame
 
             bitmap = new WriteableBitmap(width, height, 96, 96, PixelFormats.Bgr32, null);
 
-            terrain = new TerrainTextures(tileSize);
+            terrain = new TerrainTextures(tileSize, Pixel);
             coastMask = BuildCoastMask(game.Map);
 
             if (!imagesLoaded)
@@ -333,6 +352,8 @@ namespace EmpireGame
             this.selectedStructure = selectedStructure;
             _viewerHasHighTech = currentPlayer.HasHighTechnology;
             _viewerId = currentPlayer.PlayerId;
+            _viewer = currentPlayer;
+            _hidden = hiddenUnits;
 
             bitmap.Lock();
 
@@ -348,116 +369,10 @@ namespace EmpireGame
                     {
                         for (int x = 0; x < game.Map.Width; x++)
                         {
-                            var tilePos = new TilePosition(x, y);
-                            var tile = game.Map.GetTile(tilePos);
-
-                            // Check fog of war (a tile never seen has no entry)
-                            if (!currentPlayer.FogOfWar.TryGetValue(tilePos, out VisibilityLevel visibility))
-                                visibility = VisibilityLevel.Hidden;
-
-                            // Render tile
-                            RenderTile(pBackBuffer, stride, x, y, tile, visibility);
-
-  // Render contents if visible
-                            if (visibility == VisibilityLevel.Visible)
-                            {
-                                // Check if this tile has an enemy in attack range of selected unit
-                                bool isEnemyInRange = false;
-                                if (selectedUnit != null && selectedUnit.OwnerId == currentPlayer.PlayerId)
-                                {
-                                    int attackRange = GetAttackRange(selectedUnit);
-                                    if (IsInAttackRange(selectedUnit.Position, tilePos, attackRange))
-                                    {
-                                        // Check if tile has enemy units
-                                        foreach (var u in tile.Units)
-                                        {
-                                            if (u.OwnerId != currentPlayer.PlayerId && !(u is Satellite))
-                                            {
-                                                // Skip disguised spies - they appear friendly
-                                                if (u is Spy spy && !spy.IsRevealed)
-                                                    continue;
-                                                    
-                                                isEnemyInRange = true;
-                                                break;
-                                            }
-                                        }
-                                        
-                                        // Also check for enemy structures
-                                        if (!isEnemyInRange && tile.Structure != null && 
-                                            tile.Structure.OwnerId != currentPlayer.PlayerId)
-                                        {
-                                            isEnemyInRange = true;
-                                        }
-                                    }
-                                }
-
-                                // Draw red highlight for enemies in range BEFORE rendering unit
-                                if (isEnemyInRange)
-                                {
-                                    DrawAttackRangeHighlight(pBackBuffer, stride, x * tileSize, y * tileSize, 
-                                        Color.FromRgb(255, 50, 50));
-                                }
-
-                                // Render structure
-                                if (tile.Structure != null)
-                                {
-                                    RenderStructure(pBackBuffer, stride, x, y, tile.Structure);
-                                }
-
-                                // Render units
-                                if (tile.Units.Count > 0)
-                                {
-                                    // A satellite passing overhead must not hide the unit under it:
-                                    // show the first unit that is not a satellite, if there is one.
-                                    Unit shown = null;
-                                    Unit overhead = null;
-                                    int stackCount = 0;
-                                    foreach (Unit candidate in tile.Units)
-                                    {
-                                        if (hiddenUnits != null && hiddenUnits.Contains(candidate)) continue;
-                                        if (candidate is Satellite) { overhead ??= candidate; continue; }
-                                        if (stackCount == 0) shown = candidate;
-                                        stackCount++;
-                                    }
-                                    shown ??= overhead;
-
-                                    if (shown != null)
-                                    {
-                                        RenderUnit(pBackBuffer, stride, x, y, shown, currentPlayer);
-                                        RenderUnitMarkers(pBackBuffer, stride, x, y, shown, stackCount, tile.Structure != null, currentPlayer);
-                                    }
-
-                                    // ...and the satellite stays visible as a small icon in the corner
-                                    if (stackCount > 0 && overhead != null)
-                                    {
-                                        BitmapSource satellite = overhead is GeosynchronousSatellite ? geosynchronousSatelliteSprite : orbitingSatelliteSprite;
-                                        int small = Math.Max(6, tileSize * 2 / 5);
-                                        RenderSprite(pBackBuffer, stride, satellite, x * tileSize + tileSize - small - 1, y * tileSize + 1, small, small);
-                                    }
-                                }
-                            }
-
-                            // Highlight selected unit or structure (yellow border)
-                            if (selectedUnit != null && selectedUnit.Position.Equals(tilePos) && !(hiddenUnits != null && hiddenUnits.Contains(selectedUnit)))
-                            {
-                                DrawHighlight(pBackBuffer, stride, x * tileSize, y * tileSize, Color.FromRgb(255, 255, 0));
-                            }
-                            else if (selectedStructure != null && selectedStructure.Position.Equals(tilePos))
-                            {
-                                DrawHighlight(pBackBuffer, stride, x * tileSize, y * tileSize, Color.FromRgb(255, 255, 0));
-                            }                        }
-                    }
-                    // Draw attack range circle for selected unit
-                    if (selectedUnit != null && selectedUnit.OwnerId == currentPlayer.PlayerId)
-                    {
-                        int attackRange = GetAttackRange(selectedUnit);
-                        if (attackRange > 1) // Only draw circle for ranged units like artillery
-                        {
-                            DrawAttackRangeCircle(pBackBuffer, stride, 
-                                selectedUnit.Position.X, selectedUnit.Position.Y, 
-                                attackRange, Color.FromRgb(255, 100, 100));
+                            RenderTileAt(pBackBuffer, stride, x, y);
                         }
                     }
+                    DrawRangeCircle(pBackBuffer, stride);
                 }
             }
             finally
@@ -469,13 +384,190 @@ namespace EmpireGame
             return bitmap;
         }
 
+        /// <summary>
+        /// Redraws only the given tiles, as the last RenderMap would have drawn them (same viewer,
+        /// selection and units left out) but in the current <see cref="AnimationFrame"/>. This is how the
+        /// map animates: a few dozen tiles a tick instead of the whole bitmap, the minimap and the overlay.
+        /// Everything drawn on a tile stays inside it, so a redrawn tile is the same as a full render of it
+        /// (the self-test compares the two); the artillery range circle crosses tiles and is drawn again
+        /// on top, which is harmless because it overwrites rather than blends.
+        /// </summary>
+        public void RedrawTiles(IEnumerable<TilePosition> tiles)
+        {
+            if (_viewer == null) return;   // nothing rendered yet
+            bitmap.Lock();
+            try
+            {
+                unsafe
+                {
+                    IntPtr pBackBuffer = bitmap.BackBuffer;
+                    int stride = bitmap.BackBufferStride;
+                    bool any = false;
+                    foreach (TilePosition at in tiles)
+                    {
+                        if (at.X < 0 || at.Y < 0 || at.X >= game.Map.Width || at.Y >= game.Map.Height) continue;
+                        RenderTileAt(pBackBuffer, stride, at.X, at.Y);
+                        bitmap.AddDirtyRect(new Int32Rect(at.X * tileSize, at.Y * tileSize, tileSize, tileSize));
+                        any = true;
+                    }
+                    if (any && DrawRangeCircle(pBackBuffer, stride))
+                        bitmap.AddDirtyRect(new Int32Rect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight));
+                }
+            }
+            finally
+            {
+                bitmap.Unlock();
+            }
+        }
+
+        /// <summary>The tiles that change between frames: in view of the last viewer, and holding water that
+        /// shimmers or a piece that is not resting. Limited to the given rectangle of tiles (the viewport).</summary>
+        public List<TilePosition> AnimatedTiles(int left, int top, int right, int bottom)
+        {
+            var found = new List<TilePosition>();
+            if (_viewer == null || !Pixel) return found;
+            left = Math.Max(0, left); top = Math.Max(0, top);
+            right = Math.Min(game.Map.Width - 1, right); bottom = Math.Min(game.Map.Height - 1, bottom);
+            for (int y = top; y <= bottom; y++)
+                for (int x = left; x <= right; x++)
+                {
+                    var at = new TilePosition(x, y);
+                    if (!_viewer.FogOfWar.TryGetValue(at, out VisibilityLevel seen) || seen != VisibilityLevel.Visible) continue;
+                    Tile tile = game.Map.GetTile(at);
+                    bool moves = terrain.Animates(tile.Terrain);
+                    if (!moves)
+                        foreach (Unit unit in tile.Units)
+                            if (!unit.IsSleeping && !unit.IsOnSentry && !(_hidden != null && _hidden.Contains(unit))) { moves = true; break; }
+                    if (moves) found.Add(at);
+                }
+            return found;
+        }
+
+        // The selected unit's range, if it is the viewer's and fires beyond the next tile. True if drawn.
+        private unsafe bool DrawRangeCircle(IntPtr pBackBuffer, int stride)
+        {
+            if (selectedUnit == null || _viewer == null || selectedUnit.OwnerId != _viewer.PlayerId) return false;
+            int attackRange = GetAttackRange(selectedUnit);
+            if (attackRange <= 1) return false;   // only for ranged units like artillery
+            DrawAttackRangeCircle(pBackBuffer, stride, selectedUnit.Position.X, selectedUnit.Position.Y,
+                attackRange, Color.FromRgb(255, 100, 100));
+            return true;
+        }
+
+        // One tile with everything on it, as the viewer sees it
+        private unsafe void RenderTileAt(IntPtr pBackBuffer, int stride, int x, int y)
+        {
+            Player currentPlayer = _viewer ?? throw new InvalidOperationException("RenderMap draws the map before tiles are redrawn");
+            ICollection<Unit>? hiddenUnits = _hidden;
+            var tilePos = new TilePosition(x, y);
+            var tile = game.Map.GetTile(tilePos);
+
+            // Check fog of war (a tile never seen has no entry)
+            if (!currentPlayer.FogOfWar.TryGetValue(tilePos, out VisibilityLevel visibility))
+                visibility = VisibilityLevel.Hidden;
+
+            // Render tile
+            RenderTile(pBackBuffer, stride, x, y, tile, visibility);
+
+  // Render contents if visible
+            if (visibility == VisibilityLevel.Visible)
+            {
+                // Check if this tile has an enemy in attack range of selected unit
+                bool isEnemyInRange = false;
+                if (selectedUnit != null && selectedUnit.OwnerId == currentPlayer.PlayerId)
+                {
+                    int attackRange = GetAttackRange(selectedUnit);
+                    if (IsInAttackRange(selectedUnit.Position, tilePos, attackRange))
+                    {
+                        // Check if tile has enemy units
+                        foreach (var u in tile.Units)
+                        {
+                            if (u.OwnerId != currentPlayer.PlayerId && !(u is Satellite))
+                            {
+                                // Skip disguised spies - they appear friendly
+                                if (u is Spy spy && !spy.IsRevealed)
+                                    continue;
+                                    
+                                isEnemyInRange = true;
+                                break;
+                            }
+                        }
+                        
+                        // Also check for enemy structures
+                        if (!isEnemyInRange && tile.Structure != null && 
+                            tile.Structure.OwnerId != currentPlayer.PlayerId)
+                        {
+                            isEnemyInRange = true;
+                        }
+                    }
+                }
+
+                // Draw red highlight for enemies in range BEFORE rendering unit
+                if (isEnemyInRange)
+                {
+                    DrawAttackRangeHighlight(pBackBuffer, stride, x * tileSize, y * tileSize, 
+                        Color.FromRgb(255, 50, 50));
+                }
+
+                // Render structure
+                if (tile.Structure != null)
+                {
+                    RenderStructure(pBackBuffer, stride, x, y, tile.Structure);
+                }
+
+                // Render units
+                if (tile.Units.Count > 0)
+                {
+                    // A satellite passing overhead must not hide the unit under it:
+                    // show the first unit that is not a satellite, if there is one.
+                    Unit shown = null;
+                    Unit overhead = null;
+                    int stackCount = 0;
+                    foreach (Unit candidate in tile.Units)
+                    {
+                        if (hiddenUnits != null && hiddenUnits.Contains(candidate)) continue;
+                        if (candidate is Satellite) { overhead ??= candidate; continue; }
+                        if (stackCount == 0) shown = candidate;
+                        stackCount++;
+                    }
+                    shown ??= overhead;
+
+                    if (shown != null)
+                    {
+                        RenderUnit(pBackBuffer, stride, x, y, shown, currentPlayer);
+                        RenderUnitMarkers(pBackBuffer, stride, x, y, shown, stackCount, tile.Structure != null, currentPlayer);
+                    }
+
+                    // ...and the satellite stays visible as a small icon in the corner
+                    if (stackCount > 0 && overhead != null)
+                    {
+                        BitmapSource satellite = Pixel && PixelArt.Unit(overhead.GetType().Name, overhead.OwnerId) is BitmapSource pixelSatellite
+                            ? pixelSatellite
+                            : overhead is GeosynchronousSatellite ? geosynchronousSatelliteSprite : orbitingSatelliteSprite;
+                        int small = Pixel ? Math.Max(8, tileSize / 2) : Math.Max(6, tileSize * 2 / 5);
+                        RenderSprite(pBackBuffer, stride, satellite, x * tileSize + tileSize - small - 1, y * tileSize + 1, small, small);
+                    }
+                }
+            }
+
+            // Highlight selected unit or structure (yellow border)
+            if (selectedUnit != null && selectedUnit.Position.Equals(tilePos) && !(hiddenUnits != null && hiddenUnits.Contains(selectedUnit)))
+            {
+                DrawHighlight(pBackBuffer, stride, x * tileSize, y * tileSize, Color.FromRgb(255, 255, 0));
+            }
+            else if (selectedStructure != null && selectedStructure.Position.Equals(tilePos))
+            {
+                DrawHighlight(pBackBuffer, stride, x * tileSize, y * tileSize, Color.FromRgb(255, 255, 0));
+            }
+        }
+
         private unsafe void RenderTile(IntPtr pBackBuffer, int stride, int tileX, int tileY, Tile tile, VisibilityLevel visibility)
         {
             // Terrain: copy this tile's texture block from the atlas, a row at a time.
             int variant = TerrainTextures.VariantFor(tileX, tileY);
             uint[] block = visibility == VisibilityLevel.Hidden
                 ? terrain.Hidden(variant)
-                : terrain.Tile(tile.Terrain, variant, visibility == VisibilityLevel.Explored, coastMask[tileX, tileY]);
+                : terrain.Tile(tile.Terrain, variant, visibility == VisibilityLevel.Explored, coastMask[tileX, tileY], AnimationFrame);
 
             long rowBytes = tileSize * 4L;
             byte* destination = (byte*)pBackBuffer + (long)tileY * tileSize * stride + (long)tileX * tileSize * 4;
@@ -561,6 +653,14 @@ namespace EmpireGame
             string structureType = structure is City ? "City" : "Base";
             Color playerColor = GetPlayerColor(structure.OwnerId);
 
+            // Pixel style: the building in its owner's colours fills the tile, with no ring
+            if (Pixel && PixelArt.Structure(isMine ? "Mine" : structureType, structure.OwnerId) is BitmapSource building)
+            {
+                RenderSprite(pBackBuffer, stride, building, tileX * tileSize, tileY * tileSize, tileSize, tileSize);
+                DrawStructureDamage(pBackBuffer, stride, tileX, tileY, structure);
+                return;
+            }
+
             BitmapSource sprite = null;
             if (!isMine && structureSprites.ContainsKey(structureType))
             {
@@ -587,7 +687,37 @@ namespace EmpireGame
                     RenderSprite(pBackBuffer, stride, sprite, destX, destY, spriteSize, spriteSize);
                 }
 
-                // Show damage indicator if structure is damaged
+                DrawStructureDamage(pBackBuffer, stride, tileX, tileY, structure);
+            }
+            else
+            {
+                // Fallback rendering
+                int margin = (int)(2 * iconScale);
+                int startX = tileX * tileSize + margin;
+                int startY = tileY * tileSize + margin;
+                int size = tileSize - margin * 2;
+
+                for (int py = 0; py < size; py++)
+                {
+                    for (int px = 0; px < size; px++)
+                    {
+                        int screenX = startX + px;
+                        int screenY = startY + py;
+
+                        byte* pixel = (byte*)pBackBuffer + screenY * stride + screenX * 4;
+                        pixel[0] = playerColor.B;
+                        pixel[1] = playerColor.G;
+                        pixel[2] = playerColor.R;
+                        pixel[3] = 255;
+                    }
+                }
+            }
+        }
+
+        // A bar along the bottom of a damaged structure's tile: red behind, green (yellow below half) for the life left
+        private unsafe void DrawStructureDamage(IntPtr pBackBuffer, int stride, int tileX, int tileY, Structure structure)
+        {
+            {
                 double lifePercent = structure.Life / (double)structure.MaxLife;
                 if (lifePercent < 1.0)
                 {
@@ -633,29 +763,6 @@ namespace EmpireGame
                     }
                 }
             }
-            else
-            {
-                // Fallback rendering
-                int margin = (int)(2 * iconScale);
-                int startX = tileX * tileSize + margin;
-                int startY = tileY * tileSize + margin;
-                int size = tileSize - margin * 2;
-
-                for (int py = 0; py < size; py++)
-                {
-                    for (int px = 0; px < size; px++)
-                    {
-                        int screenX = startX + px;
-                        int screenY = startY + py;
-
-                        byte* pixel = (byte*)pBackBuffer + screenY * stride + screenX * 4;
-                        pixel[0] = playerColor.B;
-                        pixel[1] = playerColor.G;
-                        pixel[2] = playerColor.R;
-                        pixel[3] = 255;
-                    }
-                }
-            }
         }
         private unsafe void RenderUnit(IntPtr pBackBuffer, int stride, int tileX, int tileY, Unit unit, Player currentPlayer)
         {
@@ -669,6 +776,16 @@ namespace EmpireGame
             if (!currentPlayer.FogOfWar.ContainsKey(tilePos) ||
                 currentPlayer.FogOfWar[tilePos] != VisibilityLevel.Visible)
             {
+                return;
+            }
+
+            // Pixel style: the piece in its owner's colours fills the tile, in the current idle frame
+            // (a sleeping or sentried unit holds still), with a gold chevron for a veteran
+            if (Pixel && PixelArt.Unit(GetUnitTypeName(unit, currentPlayer), unit.OwnerId, IdleFrame(unit)) is BitmapSource piece)
+            {
+                RenderSprite(pBackBuffer, stride, piece, tileX * tileSize, tileY * tileSize, tileSize, tileSize);
+                if (unit.IsVeteran)
+                    DrawVeteranChevron(pBackBuffer, stride, tileX * tileSize, tileY * tileSize, unit.IsElite);
                 return;
             }
 
@@ -736,6 +853,36 @@ namespace EmpireGame
                     DrawCircle(pBackBuffer, stride, tileX * tileSize, tileY * tileSize, playerColor);
                 }
             }
+        }
+
+        /// <summary>The frame a unit is drawn in: the clock's, except for a unit at rest, which holds still.</summary>
+        private int IdleFrame(Unit unit) => unit.IsSleeping || unit.IsOnSentry ? 0 : AnimationFrame;
+
+        // One or two small gold chevrons in the top-left corner, in whole source pixels
+        private unsafe void DrawVeteranChevron(IntPtr pBackBuffer, int stride, int x, int y, bool elite)
+        {
+            int p = Math.Max(1, tileSize / Art.PixelSource);   // one source pixel, on screen
+            var gold = Color.FromRgb(255, 205, 64);
+            var dark = Color.FromRgb(0x3F, 0x26, 0x31);
+            for (int row = 0; row < (elite ? 2 : 1); row++)
+            {
+                int top = y + p + row * 2 * p;
+                // a 5-wide, 2-tall chevron: outline then fill
+                int[,] shape = { { 0, 0 }, { 1, 1 }, { 2, 1 }, { 3, 1 }, { 4, 0 } };
+                for (int i = 0; i < 5; i++)
+                {
+                    int cx = x + p + shape[i, 0] * p, cy = top + shape[i, 1] * p;
+                    FillBlock(pBackBuffer, stride, cx, cy, p, p, gold);
+                    FillBlock(pBackBuffer, stride, cx, cy + p, p, p, dark);
+                }
+            }
+        }
+
+        private unsafe void FillBlock(IntPtr pBackBuffer, int stride, int x, int y, int w, int h, Color color)
+        {
+            for (int py = y; py < y + h; py++)
+                for (int px = x; px < x + w; px++)
+                    DrawPixel(pBackBuffer, stride, px, py, color);
         }
 
         private WriteableBitmap minimap;
@@ -822,6 +969,12 @@ namespace EmpireGame
         {
             ownerColor = GetPlayerColor(unit.OwnerId);
 
+            if (Pixel && PixelArt.Unit(GetUnitTypeName(unit, viewer), unit.OwnerId, IdleFrame(unit)) is BitmapSource piece)
+            {
+                ringed = false;
+                return sprites.Get(piece, tileSize, tileSize).Image;
+            }
+
             if (unit is Satellite)
             {
                 ringed = false;
@@ -842,8 +995,14 @@ namespace EmpireGame
         /// thumbnails outside the map. Null until a renderer has loaded the images, or when
         /// the type has no picture.
         /// </summary>
-        public static BitmapSource GetIconSource(string unitTypeName, bool veteran)
+        public static BitmapSource GetIconSource(string unitTypeName, bool veteran) => GetIconSource(unitTypeName, veteran, 0);
+
+        /// <summary>The same, in the owner's colours when the game is drawn in pixel art (owner -1: the
+        /// first player's). Pixel pictures are 16 pixels: show them with nearest-neighbour scaling.</summary>
+        public static BitmapSource GetIconSource(string unitTypeName, bool veteran, int ownerId)
         {
+            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unitTypeName, Math.Max(0, ownerId)) is BitmapSource piece)
+                return piece;
             if (unitTypeName == "GeosynchronousSatellite") return geosynchronousSatelliteSprite;
             if (unitTypeName == "OrbitingSatellite" || unitTypeName == "ASATSatellite") return orbitingSatelliteSprite;
             if (veteran && veteranSprites.TryGetValue(unitTypeName, out BitmapSource veteranPicture)) return veteranPicture;
@@ -1311,8 +1470,8 @@ namespace EmpireGame
             bool own = unit.OwnerId == viewer.PlayerId;
             bool disguised = unit is Spy spy && !spy.IsRevealed && !own;
 
-            // Role badge, bottom-right
-            if (unit is Tanker || unit is Transport || unit is ASATSatellite)
+            // Role badge, bottom-right. Pixel art gives these three pictures of their own, so no badge there.
+            if (!Pixel && (unit is Tanker || unit is Transport || unit is ASATSatellite))
             {
                 float cx = ox + ts * 0.77f, cy = oy + ts * 0.77f, r = Math.Max(3f, ts * 0.2f);
                 FillDisc(pBackBuffer, stride, cx, cy, r, Color.FromRgb(18, 24, 38), 0.92f);

@@ -46,6 +46,12 @@ namespace Empire
 
             base.OnStartup(e);
 
+            // The art style the player last chose, so the splash and the Start form are drawn in it,
+            // and every window brought into that style as it loads (square pixel panels, pixel font)
+            EmpireGame.Art.Current = EmpireGame.Art.FromNumber(EmpireGame.StartChoices.Load().ArtStyle);
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+                new RoutedEventHandler((sender, _) => EmpireGame.PixelTheme.Apply(sender as DependencyObject)));
+
             // The splash is the first window WPF sees, and with the default shutdown mode
             // the app would end the moment it closed, before the game window exists. So the
             // app is told to stay up for just that moment, and the normal rule is put back

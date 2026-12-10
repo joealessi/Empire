@@ -321,6 +321,54 @@ unit walks in and takes it. A mine at 0 life is different: it is destroyed, and 
 happens (`Game.RemoveDestroyedMines`, called by the window, the AI's attack and the bombing run), not left for
 the end of the round.
 
+**Art styles: Classic and Pixel** (`Services/Art.cs`). Pixel is 16-pixel art from four CC0 Kenney packs in
+`Resources/Pixel` (Tiny Battle, Tiny Town, Pixel Shmup, Kenney Fonts), each folder with its License.txt; only the
+packed sheets, one font and the licences are kept. The style is a preference, not game state: it is kept in
+`StartChoices.ArtStyle` (Start form, and the Pixel/Classic button in the top bar), never in a save, and is one
+global, `Art.Current`, because the map, slides, thumbnails, combat window and title board must agree. A renderer
+fixes its style when made (`MapRenderer.Style`), so switching rebuilds it, as zooming does.
+- *Whole pixels only.* In Pixel style the zoom levels are 16, 32, 48 and 64 (`Art.Snap`, `Art.ZoomStep`); any
+  other size, from the Start form or an old save, moves to the nearest. `SpriteCache(pixel: true)` enlarges by
+  whole numbers only and a 32-pixel plane in a 48 tile stays 32. `Art.ApplyScaling` sets nearest-neighbour on
+  WPF images in Pixel style and *clears* the setting in Classic, so Classic draws exactly as before (setting
+  HighQuality explicitly changed the classic combat window; the preview stills are compared to catch that).
+- *`Resources/Pixel/sprites.json`* is the one place that says which picture each unit, structure, terrain,
+  effect and scenery item uses, as `sheet:index` or `painted:Name` (`Services/PixelPainter.cs`: 16x16 character
+  grids in the packs' palette for what the packs lack: submarine, carrier, transport, satellites, hills,
+  mountains). Owner colour: each Tiny Battle piece comes grey and in four colours, and not every grey pixel is
+  paint (tank tracks stay grey), so `PixelArt` finds the paint by comparing the grey frame with the coloured
+  copy named in `team` and redraws those pixels in the owner's colour at the grey's shade (`PixelArt.Tone`);
+  eight players, four pack colours. A one-frame piece gets a second frame one pixel higher (the idle bob). The
+  self-test fails if any unit type or structure lacks a picture or a frame is outside its sheet.
+- *Terrain* (`TerrainTextures(tileSize, pixel: true)`) is made at 16 pixels, shore included (`PixelCoast`: the
+  same edge rule as the classic coast, in flat pack colours), and only then enlarged, so shorelines step in
+  whole pixels. Water has `PixelArt.WaterFrames` (4) frames that slide its glints sideways.
+- *Animation.* `MapRenderer.RenderTileAt` draws one tile with everything on it; `RenderMap` calls it for every
+  tile and `RedrawTiles` for a few. The frame clock (`MainWindow.AdvanceFrame`, every 250 ms) advances
+  `AnimationFrame` and redraws only `AnimatedTiles`: in view, visible, holding water or a piece that is not
+  sleeping or on sentry. It skips Classic style, a minimised window, AI turns, and any slide, automatic order or
+  AI replay (those hide units from the bitmap; a redraw in between would bring them back). **Everything drawn
+  on a tile must stay inside the tile**: the self-test compares a partial redraw with a full render of the same
+  frame byte for byte, and a mutated `RedrawTiles` (no range circle) was confirmed to fail it. The artillery
+  range circle is the one cross-tile drawing; it overwrites rather than blends, so `RedrawTiles` draws it again.
+  A tick over a 40x25-tile view costs about 0.3 ms (`timing.txt`).
+- *Windows* (`Services/PixelTheme.cs`): a pass, not a second set of XAML, because the panels are styled inline.
+  Rounded borders become square with a two-pixel edge and lose their soft shadows; bold text outside controls
+  takes the pixel font (Kenney Mini Square) at normal weight. Body text and control labels keep the UI font:
+  every Kenney font was tried as body text and none read well, and the wider pixel font cut "Take Off" to "TAKE
+  OF". Changed values are kept in an attached property and restored for Classic. It runs on every window as it
+  loads (a class handler in `App`), on all windows when the style changes, and after the side panels are
+  refilled (`QueueGlyphPass`).
+- *Scenes* (`Services/SceneComposer.cs`): the selected city or base as a 128x64 picture under its name
+  (buildings by populace and upgrades, its flag, who is kept there, smoke below half life, red under siege),
+  animated by the same clock; a mine has none. The combat window gets the ground of the fight behind its cards
+  (`Battlefield`, inside the main Grid so the promotion banner still finds it) and the pack's explosion on each
+  hit. A City is not a Base: it has its own Barracks, MotorPool and Airport, so anything reading a structure's
+  stores must handle both.
+- `--render-preview` writes `pixel_map_16/32/64.png`, `pixel_map_32_frame1.png`, `pixel_sprites.png` (every piece
+  in every owner's colour), and pixel stills of the combat window, main window and Start form. How the
+  animation *feels* can only be judged by playing.
+
 **Sapper building**: Sappers construct Bases and Bridges over multiple turns via `Game.ProcessSapperBuilding()` — check here when changing construction rules. Starting either build puts the sapper on sentry (`Sapper.StartBuildingBase` / `StartBuildingBridge`), so Next Unit passes it by and it wakes if an enemy comes into view; waking does not stop the build, and `ResetBuild` (Cancel Build) wakes it. Because Next Unit no longer reaches it, a click on the map must be able to select a building sapper — do not filter it out of the click selection again.
 
 **Movement orders**: Right-click sets a multi-turn waypoint; `Orders` (waypoints, targets) attach to `Unit`, while `AutomaticOrder` (in `Services/`) represents queued background movement (Patrol, Return-to-Base) dispatched by the engine each turn.
@@ -329,6 +377,8 @@ the end of the round.
 
 ## Important Patterns
 
+- The csproj copies every `Resources\**\*.png` (and the pixel font and `sprites.json`) with one glob, so a new
+  picture needs no csproj line. The rest of this item is about the Classic pictures.
 - Adding a unit sprite takes three steps, and missing any one fails silently (the unit just draws without a sprite; load results go to `Debug.WriteLine` only):
   1. Put the PNG in `Resources/Empire_Icons/Units/`, and a veteran variant of the same name in `Resources/Empire_Icons/Veteran/`.
   2. Add a `<Content ... CopyToOutputDirectory>` entry for each file in `Empire.csproj` — every icon is listed individually and sprites are read from the output folder at run time, not from embedded resources.

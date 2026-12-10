@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Windows.Media.Imaging;
 
@@ -35,6 +36,8 @@ namespace EmpireGame
                 }
             }
 
+            SavePixelPreviews(folder);
+
             SaveCombatWindow(Path.Combine(folder, "combat_window.png"));
             SaveIconSheet(Path.Combine(folder, "icons.png"));
             SaveStartForm(Path.Combine(folder, "start_form.png"), new StartChoices());
@@ -48,6 +51,79 @@ namespace EmpireGame
 
             report.AppendLine(TimeRenders());
             File.WriteAllText(Path.Combine(folder, "timing.txt"), report.ToString());
+        }
+
+        /// <summary>
+        /// The Pixel art style: the sample map at each pixel zoom level and in its second idle frame,
+        /// a contact sheet of every piece in every owner's colours (pixel_sprites.png), and the combat
+        /// and main windows drawn in the style. Classic stays the style in force afterwards.
+        /// </summary>
+        private static void SavePixelPreviews(string folder)
+        {
+            if (!PixelArt.Available)
+            {
+                File.WriteAllText(Path.Combine(folder, "pixel_error.txt"), PixelArt.LoadError ?? "pixel art unavailable");
+                return;
+            }
+            foreach (int tileSize in new[] { 16, 32, 64 })
+            {
+                Game game = BuildSampleGame();
+                var renderer = new MapRenderer(game, tileSize, ArtStyle.Pixel);
+                Save(renderer.RenderMap(game.Players[0]), Path.Combine(folder, $"pixel_map_{tileSize}.png"));
+                if (tileSize == 32)
+                {
+                    renderer.AnimationFrame = 1;
+                    Save(renderer.RenderMap(game.Players[0]), Path.Combine(folder, "pixel_map_32_frame1.png"));
+                }
+            }
+            SavePixelSprites(Path.Combine(folder, "pixel_sprites.png"));
+
+            ArtStyle before = Art.Current;
+            Art.Current = ArtStyle.Pixel;
+            try
+            {
+                SaveCombatWindow(Path.Combine(folder, "pixel_combat_window.png"));
+                SaveMainWindow(Path.Combine(folder, "pixel_window_structure.png"), showStructure: true);
+                SaveMainWindow(Path.Combine(folder, "pixel_window_unit.png"), showStructure: false);
+                SaveStartForm(Path.Combine(folder, "pixel_start_form.png"), new StartChoices { ArtStyle = (int)ArtStyle.Pixel });
+            }
+            finally { Art.Current = before; }
+        }
+
+        // Every unit and structure, one row each: its picture for each of the eight owners, then its
+        // second (idle) frame, at four times the source size
+        private static void SavePixelSprites(string path)
+        {
+            const int scale = 4, cell = 16 * scale + 8, label = 170, owners = 8;
+            var rows = PixelArt.UnitNames.Select(n => (n, true)).Concat(PixelArt.StructureNames.Select(n => (n, false))).ToList();
+            int width = label + (owners + 1) * cell, height = rows.Count * cell + 8;
+            var visual = new System.Windows.Media.DrawingVisual();
+            var blocky = new SpriteCache(pixel: true);
+            var typeface = new System.Windows.Media.Typeface("Segoe UI");
+            using (var context = visual.RenderOpen())
+            {
+                context.DrawRectangle(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(40, 44, 56)), null, new System.Windows.Rect(0, 0, width, height));
+                for (int r = 0; r < rows.Count; r++)
+                {
+                    var (name, isUnit) = rows[r];
+                    double y = 4 + r * cell;
+                    var text = new System.Windows.Media.FormattedText(name, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Windows.FlowDirection.LeftToRight, typeface, 14, System.Windows.Media.Brushes.White, 1.0);
+                    context.DrawText(text, new System.Windows.Point(8, y + cell / 2.0 - 10));
+                    for (int c = 0; c <= owners; c++)
+                    {
+                        int owner = c < owners ? c : 0, frame = c < owners ? 0 : 1;
+                        BitmapSource? picture = isUnit ? PixelArt.Unit(name, owner, frame) : PixelArt.Structure(name, owner, frame);
+                        if (picture == null) continue;
+                        // enlarged as the map does it (a DrawingVisual would smooth it)
+                        var blocks = blocky.Get(picture, 16 * scale, 16 * scale);
+                        context.DrawImage(blocks.Image, new System.Windows.Rect(label + c * cell + 4, y + 4, blocks.Width, blocks.Height));
+                    }
+                }
+            }
+            var target = new RenderTargetBitmap(width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            target.Render(visual);
+            Save(target, path);
         }
 
         /// <summary>
@@ -110,6 +186,7 @@ namespace EmpireGame
         private static void SaveSplash(string path)
         {
             var window = new SplashWindow();
+            PixelTheme.Apply(window);   // as the Loaded handler would on screen
             window.ShowStill();
             var root = (System.Windows.FrameworkElement)window.Content;
             var size = new System.Windows.Size(window.Width, window.Height);
@@ -159,6 +236,7 @@ namespace EmpireGame
         private static void SaveStartForm(string path, StartChoices choices)
         {
             var window = new StartGameForm(choices, rememberTo: null);   // given choices, never the player's own file
+            PixelTheme.Apply(window);   // as the Loaded handler would on screen
             var root = (System.Windows.FrameworkElement)window.Content;
             var size = new System.Windows.Size(window.Width - 16, window.Height - 39);
             root.Measure(size);
@@ -199,6 +277,7 @@ namespace EmpireGame
             result.Rounds.Add(new CombatRound { AttackerRoll = 22, AttackerScore = 29, DefenderRoll = 88, DefenderScore = 92, AttackerWon = false, AttackerLifeAfter = 3, DefenderLifeAfter = 4 });
 
             var window = new CombatWindow(result, game.Players);
+            PixelTheme.Apply(window);   // as the Loaded handler would on screen
             window.ShowRoundForPreview(1);
 
             var root = (System.Windows.FrameworkElement)window.Content;
@@ -219,6 +298,7 @@ namespace EmpireGame
         {
             var settings = new GameSettings { MapSize = 50, NumberOfOpponents = 1, InitialTileSize = bombSight ? 32 : 24, CommanderName = "Commander", Seed = 7 };
             var window = new MainWindow(settings);
+            PixelTheme.Apply(window);   // as the Loaded handler would on screen
             if (bombSight) window.PrepareBombSightPreview(reachForPreview: 8);
             else if (deficit) window.PrepareDeficitPreview();
             else window.PrepareForPreview(showStructure);
@@ -337,8 +417,33 @@ namespace EmpireGame
             for (int i = 0; i < runs; i++)
                 renderer.RenderMap(game.Players[0]);
             watch.Stop();
-            return $"{runs} renders of {size}x{size} at {tileSize}px: {watch.ElapsedMilliseconds} ms total, " +
-                   $"{watch.ElapsedMilliseconds / (double)runs:F1} ms each";
+            string report = $"{runs} renders of {size}x{size} at {tileSize}px: {watch.ElapsedMilliseconds} ms total, " +
+                            $"{watch.ElapsedMilliseconds / (double)runs:F1} ms each";
+
+            // Pixel style: a full render, and one animation tick over a 40x25-tile view (about a
+            // 1280x800 map area), which is what the frame clock does four times a second
+            var pixel = new MapRenderer(game, tileSize, ArtStyle.Pixel);
+            pixel.RenderMap(game.Players[0]);
+            watch.Restart();
+            for (int i = 0; i < runs; i++)
+                pixel.RenderMap(game.Players[0]);
+            watch.Stop();
+            double fullMs = watch.Elapsed.TotalMilliseconds / runs;
+
+            const int ticks = 200;
+            int moved = 0;
+            watch.Restart();
+            for (int i = 0; i < ticks; i++)
+            {
+                var tiles = pixel.AnimatedTiles(30, 30, 69, 54);
+                moved = tiles.Count;
+                pixel.AnimationFrame++;
+                pixel.RedrawTiles(tiles);
+            }
+            watch.Stop();
+            return report + Environment.NewLine +
+                   $"Pixel style: a full render {fullMs:F1} ms; one animation tick over a 40x25 view " +
+                   $"({moved} moving tiles) {watch.Elapsed.TotalMilliseconds / ticks:F2} ms";
         }
 
         private static Game BuildSampleGame()

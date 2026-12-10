@@ -1,0 +1,68 @@
+{
+  "_about": [
+    "Which picture each piece uses in the Pixel art style. Read by Services/PixelArt.cs; the self-test checks that",
+    "every unit type and structure has an entry and that every frame lies inside its sheet.",
+    "A frame is 'sheet:index', the index counting tiles left to right, top to bottom, as in the pack's Tilesheet.txt,",
+    "or 'painted:Name', a sprite drawn in code by Services/PixelPainter.cs where the packs have none.",
+    "team: a coloured copy of the grey frame (sheet:index); where the two differ is paint, recoloured to the owner. painted: the grid's own paint letters.",
+    "One frame and no fps: the renderer makes small idle frames itself (a bob, a blink).",
+    "All packs are by Kenney (kenney.nl), CC0; each folder keeps its License.txt."
+  ],
+  "sheets": {
+    "battle": { "file": "tiny-battle/Tilemap/tilemap_packed.png", "tile": 16 },
+    "planes": { "file": "pixel-shmup/Tilemap/ships_packed.png", "tile": 32 },
+    "shmup":  { "file": "pixel-shmup/Tilemap/tiles_packed.png", "tile": 16 },
+    "town":   { "file": "tiny-town/Tilemap/tilemap_packed.png", "tile": 16 }
+  },
+  "units": {
+    "Army":          { "frames": ["battle:106"], "team": "battle:124" },
+    "Spy":           { "frames": ["battle:107"], "team": "battle:125" },
+    "Sapper":        { "frames": ["battle:95"],  "team": "battle:113" },
+    "Miner":         { "frames": ["battle:96"],  "team": "battle:114" },
+    "Tank":          { "frames": ["battle:98"],  "team": "battle:116" },
+    "Artillery":     { "frames": ["battle:97"],  "team": "battle:115" },
+    "AntiAircraft":  { "frames": ["battle:99"],  "team": "battle:117" },
+    "Fighter":       { "frames": ["battle:100"], "team": "battle:118" },
+    "Bomber":        { "frames": ["planes:12"],  "team": "planes:0" },
+    "Tanker":        { "frames": ["planes:17"],  "team": "planes:5" },
+    "Destroyer":     { "frames": ["battle:103"], "team": "battle:121" },
+    "Battleship":    { "frames": ["battle:104"], "team": "battle:122" },
+    "PatrolBoat":    { "frames": ["battle:105"], "team": "battle:123" },
+    "Transport":     { "frames": ["painted:Transport"], "team": "painted" },
+    "Submarine":     { "frames": ["painted:Submarine"], "team": "painted" },
+    "Carrier":       { "frames": ["painted:Carrier"],   "team": "painted" },
+    "OrbitingSatellite":       { "frames": ["painted:OrbitingSatellite"],       "team": "painted" },
+    "GeosynchronousSatellite": { "frames": ["painted:GeosynchronousSatellite"], "team": "painted" },
+    "ASATSatellite":           { "frames": ["painted:ASATSatellite"],           "team": "painted" }
+  },
+  "structures": {
+    "City": { "frames": ["battle:8"],  "team": "battle:26" },
+    "Base": { "frames": ["battle:15"], "team": "battle:33" },
+    "Mine": { "frames": ["battle:12"], "team": "battle:30" }
+  },
+  "terrain": {
+    "Land":         { "variants": ["battle:0", "battle:0", "battle:1"] },
+    "Plains":       { "variants": ["battle:0", "battle:1", "battle:2"] },
+    "Forest":       { "variants": ["battle:0"], "overlay": ["battle:94", "battle:112", "town:16", "town:28"] },
+    "Hills":        { "variants": ["painted:Hills"], "mirror": true },
+    "Mountain":     { "variants": ["painted:Mountain"], "mirror": true },
+    "CoastalWater": { "variants": ["battle:37"] },
+    "Ocean":        { "variants": ["battle:37"], "tint": [0.42, 0.62, 0.86] }
+  },
+  "effects": {
+    "Flag":      { "frames": ["battle:16", "battle:17"], "fps": 3, "team": "battle:34" },
+    "Explosion": { "frames": ["shmup:4", "shmup:5", "shmup:6", "shmup:7", "shmup:8"], "fps": 12 }
+  },
+  "scenery": {
+    "Block":        { "frames": ["battle:8"],  "team": "battle:26" },
+    "Headquarters": { "frames": ["battle:9"],  "team": "battle:27" },
+    "Tower":        { "frames": ["battle:10"], "team": "battle:28" },
+    "Factory":      { "frames": ["battle:11"], "team": "battle:29" },
+    "Radar":        { "frames": ["battle:13"], "team": "battle:31" },
+    "Rocket":       { "frames": ["battle:14"], "team": "battle:32" },
+    "Depot":        { "frames": ["battle:15"], "team": "battle:33" },
+    "Barrier":      { "frames": ["battle:23"] },
+    "Cart":         { "frames": ["town:57"] },
+    "Smoke":        { "frames": ["shmup:8"] }
+  }
+}
