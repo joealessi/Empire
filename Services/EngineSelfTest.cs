@@ -68,6 +68,7 @@ namespace EmpireGame
             Section("The map animates a tile at a time", MapAnimation);
             Section("City and base scenes", StructureScenes);
             Section("Pieces face the way they move", PieceFacing);
+            Section("A resource under a city or base is the owner's", ResourceUnderStructure);
             Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -2079,6 +2080,48 @@ namespace EmpireGame
             List<TilePosition> window = animated.AnimatedTiles(3, 4, 12, 9);
             Check(window.All(p => p.X >= 3 && p.X <= 12 && p.Y >= 4 && p.Y <= 9), "only tiles inside the view are redrawn");
             Check(new MapRenderer(game, 32, ArtStyle.Classic).AnimatedTiles(0, 0, 47, 29).Count == 0, "Classic style does not animate");
+        }
+
+        private static void ResourceUnderStructure()
+        {
+            Game g = TwoIslands();
+            Player me = g.Players[0];
+            var home = (City)AddCity(g, 0, 1, 2);
+            double Income(ResourceType type) => me.GetResourceIncome(g.Map)[type];
+
+            double oilBefore = Income(ResourceType.Oil), goldBefore = Income(ResourceType.Gold);
+            g.Map.GetTile(home.Position).Resource = ResourceType.Oil;
+            Check(Income(ResourceType.Oil) == oilBefore + ResourceRegistry.Get(ResourceType.Oil).YieldPerTurn
+                  && Income(ResourceType.Gold) == goldBefore,
+                "oil under a city is paid to its owner each turn, as a mine there would be, on top of the city's gold");
+            Check(me.StructureYields(home, g.Map).Select(y => y.Resource).SequenceEqual(new[] { ResourceType.Gold, ResourceType.Oil }),
+                "the city lists its gold and the oil it stands on");
+
+            int oil = me.GetResource(ResourceType.Oil);
+            me.CalculateResourceIncome(g.Map);
+            Check(me.GetResource(ResourceType.Oil) == oil + 1, "the oil reaches the stockpile at the start of a turn");
+
+            home.IsUnderFullSiege = true;
+            Check(Income(ResourceType.Oil) == oilBefore && me.StructureYields(home, g.Map).All(y => y.Stopped == "under full siege"),
+                "a city under full siege pays neither its gold nor the resource under it, and says why");
+            home.IsUnderFullSiege = false;
+
+            g.Map.GetTile(home.Position).Resource = ResourceType.Uranium;
+            Check(Income(ResourceType.Uranium) == 0 && me.StructureYields(home, g.Map).All(y => y.Resource != ResourceType.Uranium),
+                "uranium under a city is neither paid nor shown without High Technology, as it cannot be mined or seen");
+            me.HasHighTechnology = true;
+            Check(Income(ResourceType.Uranium) == ResourceRegistry.Get(ResourceType.Uranium).YieldPerTurn,
+                "with High Technology it is paid");
+
+            // A captured city's resource goes to the new owner: it follows the structure, not the tile
+            Player them = g.Players[1];
+            g.Map.GetTile(home.Position).Resource = ResourceType.Steel;
+            me.Structures.Remove(home);
+            home.OwnerId = 1;
+            them.Structures.Add(home);
+            Check(them.StructureYields(home, g.Map).Any(y => y.Resource == ResourceType.Steel && y.Stopped == null)
+                  && me.GetResourceIncome(g.Map)[ResourceType.Steel] == 0,
+                "when the city changes hands, so does the resource under it");
         }
 
         private static void PieceFacing()

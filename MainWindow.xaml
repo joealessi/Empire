@@ -890,7 +890,7 @@
                         <Image x:Name="StructureSceneImage" Width="256" Height="128" Stretch="Fill" HorizontalAlignment="Left"
                                Margin="0,2,0,8" Visibility="Collapsed" SnapsToDevicePixels="True"
                                RenderOptions.BitmapScalingMode="NearestNeighbor"/>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <WrapPanel Orientation="Horizontal" Margin="0,0,0,2">
                             <Border x:Name="StructurePopulationChip" CornerRadius="10" Padding="9,2" Margin="0,0,6,0" ToolTip="Populace"
                                     Background="{StaticResource SurfaceAltBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1">
                                 <StackPanel Orientation="Horizontal">
@@ -906,7 +906,9 @@
                                     <TextBlock Text="UNDER SIEGE" FontSize="11" FontWeight="Bold" Foreground="#FF8A8A" Margin="5,0,0,0" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Border>
-                        </StackPanel>
+                        </WrapPanel>
+                        <!-- What this city, base or mine yields each turn, one chip a resource (Player.StructureYields) -->
+                        <WrapPanel x:Name="StructureYieldChips" Orientation="Horizontal" Margin="0,4,0,8"/>
                         <Grid Margin="0,0,0,6">
                             <ProgressBar x:Name="StructureLifeBar" Height="20" Minimum="0" Maximum="100"/>
                             <TextBlock x:Name="StructureLifeText" Text="0/0" Style="{StaticResource BarLabel}"/>
