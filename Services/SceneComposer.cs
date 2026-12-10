@@ -140,13 +140,13 @@ namespace EmpireGame
             {
                 Unit unit = present[i];
                 int unitFrame = unit.IsSleeping || unit.IsOnSentry ? 0 : frame + i;   // out of step, so they do not bob as one
-                Paste(canvas, Width, PixelArt.Unit(unit.GetType().Name, unit.OwnerId, unitFrame), landSlots[i].x * Tile, landSlots[i].y * Tile);
+                Paste(canvas, Width, PixelArt.Unit(unit, unit.GetType().Name, unitFrame), landSlots[i].x * Tile, landSlots[i].y * Tile);
             }
             if (water && asBase != null)
             {
                 var ships = asBase.Shipyard.Cast<Unit>().ToList();
                 for (int i = 0; i < ships.Count && i < 4; i++)
-                    Paste(canvas, Width, PixelArt.Unit(ships[i].GetType().Name, ships[i].OwnerId, frame + i), (6 + i % 2) * Tile, (2 + i / 2) * Tile);
+                    Paste(canvas, Width, PixelArt.Unit(ships[i], ships[i].GetType().Name, frame + i), (6 + i % 2) * Tile, (2 + i / 2) * Tile);
             }
 
             // Damage and siege

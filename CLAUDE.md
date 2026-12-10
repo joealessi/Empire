@@ -341,6 +341,14 @@ fixes its style when made (`MapRenderer.Style`), so switching rebuilds it, as zo
   copy named in `team` and redraws those pixels in the owner's colour at the grey's shade (`PixelArt.Tone`);
   eight players, four pack colours. A one-frame piece gets a second frame one pixel higher (the idle bob). The
   self-test fails if any unit type or structure lacks a picture or a frame is outside its sheet.
+- *Facing.* A unit turns in its `Position` setter, the one place every move passes through: `FacingLeft` (its last
+  sideways step went left) and `Heading` (the main direction of its last step), both saved by reflection. The first
+  placement, loading a save, and steps through the off-map (-1,-1) of cargo and storage do not turn it.
+  `sprites.json` says how each picture faces: `"faces": "right"` for side views (mirrored when facing left; never
+  turned on end) and `"up"` for the top-view planes from Pixel Shmup (Bomber, Tanker), turned in quarter turns to
+  the heading. Satellites and buildings have no facing. A slide's picture is turned per step from the step itself
+  (`MainWindow.TurnVisual`), not from the unit, because a route reuses one visual and the AI replay shows old
+  steps. In the combat window the attacker faces right and the defender left.
 - *Terrain* (`TerrainTextures(tileSize, pixel: true)`) is made at 16 pixels, shore included (`PixelCoast`: the
   same edge rule as the classic coast, in flat pack colours), and only then enlarged, so shorelines step in
   whole pixels. Water has `PixelArt.WaterFrames` (4) frames that slide its glints sideways.

@@ -290,9 +290,17 @@
             </Border>
         </Grid>
 
-        <!-- RIGHT COLUMN: UNIT/STRUCTURE INFO -->
-        <ScrollViewer Grid.Column="3" VerticalScrollBarVisibility="Auto" Background="{StaticResource BgBrush}"
-                      PreviewMouseDown="SidePanel_PreviewMouseDown" PreviewKeyDown="SidePanel_PreviewKeyDown">
+        <!-- RIGHT COLUMN: unit/structure info, which scrolls, above the turn controls, which do not.
+             The controls used to sit at the foot of the same scrolling panel, so a tall city panel
+             pushed Next and End Turn below the bottom of the window. The input guard is on the Grid
+             so it covers both parts. -->
+        <Grid Grid.Column="3" Background="{StaticResource BgBrush}"
+              PreviewMouseDown="SidePanel_PreviewMouseDown" PreviewKeyDown="SidePanel_PreviewKeyDown">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+        <ScrollViewer x:Name="SidePanelScroll" Grid.Row="0" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="10">
                 <!-- Tile Info Panel (for empty tiles and enemy units) -->
                 <Border x:Name="TileInfoPanel" Visibility="Collapsed" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
@@ -1027,8 +1035,11 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Game Control Buttons -->
-                <StackPanel Orientation="Vertical" Margin="0,20,0,0">
+            </StackPanel>
+        </ScrollViewer>
+
+                <!-- Game Control Buttons: pinned below the panel, always in view -->
+                <StackPanel Grid.Row="1" Orientation="Vertical" Margin="10,8,10,6">
                     <!-- Next Unit Button -->
                     <Button x:Name="NextUnitButton" Content="Next Unit (Space)" Height="40" Margin="0,0,0,10"
                             Click="NextUnitButton_Click" Style="{StaticResource AccentButton}"/>
@@ -1227,8 +1238,7 @@
 
                     </Canvas>
                 </StackPanel>
-            </StackPanel>
-        </ScrollViewer>
+        </Grid>
         <!-- DEBUG CONSOLE OVERLAY (Esc Esc C after clicking message log) -->
         <Border x:Name="DebugConsolePanel" Grid.ColumnSpan="4"
                 VerticalAlignment="Bottom" HorizontalAlignment="Stretch"

@@ -48,6 +48,7 @@ namespace EmpireGame
             public List<string> Frames = new List<string>();
             public string? Team;      // "sheet:index" of a coloured copy, "painted", or null for no owner colour
             public int Fps;
+            public string? Faces;    // "right": drawn from the side, facing right; "up": seen from above, nose up; null: no direction
         }
 
         private static bool loaded;
@@ -57,8 +58,8 @@ namespace EmpireGame
         private static readonly Dictionary<string, Entry> effects = new Dictionary<string, Entry>();
         private static readonly Dictionary<string, Entry> scenery = new Dictionary<string, Entry>();
         internal static readonly Dictionary<string, JsonObject> TerrainEntries = new Dictionary<string, JsonObject>();
-        private static readonly Dictionary<(string kind, string name, int owner, int frame), BitmapSource> made =
-            new Dictionary<(string, string, int, int), BitmapSource>();
+        private static readonly Dictionary<(string kind, string name, int owner, int frame, int turn), BitmapSource> made =
+            new Dictionary<(string, string, int, int, int), BitmapSource>();
 
         public static string? LoadError { get; private set; }
 
@@ -110,6 +111,7 @@ namespace EmpireGame
                     Fps = entry["fps"] is JsonValue fps ? (int)fps : 0
                 };
                 if (entry["team"] is JsonValue team) read.Team = (string?)team;
+                if (entry["faces"] is JsonValue faces) read.Faces = (string?)faces;
                 into[name] = read;
             }
         }
@@ -183,13 +185,45 @@ namespace EmpireGame
             return (grey & 0xFF000000) | ((uint)Math.Clamp(R, 0, 255) << 16) | ((uint)Math.Clamp(G, 0, 255) << 8) | (uint)Math.Clamp(B, 0, 255);
         }
 
-        private static BitmapSource? Make(string kind, Dictionary<string, Entry> table, string name, int ownerId, int frame)
+        // How a picture is turned to show a facing: 0 as drawn, 1 mirrored left to right, 2 to 4 a quarter,
+        // half and three-quarter turn clockwise. Whole-pixel moves only, so nothing is blurred.
+        private static int TurnFor(Entry entry, Facing facing) => entry.Faces switch
+        {
+            "right" => facing.Left ? 1 : 0,
+            "up" => facing.Heading switch { Heading.Right => 2, Heading.Down => 3, Heading.Left => 4, _ => 0 },
+            _ => 0
+        };
+
+        private static uint[] Turned(uint[] pixels, int size, int turn)
+        {
+            if (turn == 0) return pixels;
+            var result = new uint[pixels.Length];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    (int tx, int ty) = turn switch
+                    {
+                        1 => (size - 1 - x, y),          // mirror
+                        2 => (size - 1 - y, x),          // quarter turn clockwise
+                        3 => (size - 1 - x, size - 1 - y),
+                        _ => (y, size - 1 - x)           // three quarters
+                    };
+                    result[ty * size + tx] = pixels[y * size + x];
+                }
+            return result;
+        }
+
+        private static BitmapSource? Make(string kind, Dictionary<string, Entry> table, string name, int ownerId, int frame) =>
+            Make(kind, table, name, ownerId, frame, Facing.Default);
+
+        private static BitmapSource? Make(string kind, Dictionary<string, Entry> table, string name, int ownerId, int frame, Facing facing)
         {
             EnsureLoaded();
             if (LoadError != null || !table.TryGetValue(name, out Entry? entry)) return null;
             int count = FrameCount(entry);
             frame = ((frame % count) + count) % count;
-            var key = (kind, name, entry.Team == null ? -1 : ownerId, frame);
+            int turn = TurnFor(entry, facing);
+            var key = (kind, name, entry.Team == null ? -1 : ownerId, frame, turn);
             if (made.TryGetValue(key, out BitmapSource? picture)) return picture;
 
             // Frames beyond the ones listed are the made-up bob of the first
@@ -205,6 +239,8 @@ namespace EmpireGame
             }
             if (bob)
                 pixels = Shifted(pixels, source.Width, source.Height, -1);
+            if (source.Width == source.Height)
+                pixels = Turned(pixels, source.Width, turn);
 
             picture = BitmapSource.Create(source.Width, source.Height, 96, 96, PixelFormats.Bgra32, null, pixels, source.Width * 4);
             picture.Freeze();
@@ -288,6 +324,13 @@ namespace EmpireGame
 
         /// <summary>A unit's picture for its owner, frame counted from 0 and wrapping. Null if there is none.</summary>
         public static BitmapSource? Unit(string typeName, int ownerId, int frame = 0) => Make("unit", units, typeName, ownerId, frame);
+
+        /// <summary>A unit's picture turned to a facing: side views mirrored to face left, top views turned to
+        /// point the way the unit last went. Pieces with no direction (satellites) are drawn as they are.</summary>
+        public static BitmapSource? Unit(string typeName, int ownerId, int frame, Facing facing) => Make("unit", units, typeName, ownerId, frame, facing);
+
+        /// <summary>A unit's own picture in its own facing.</summary>
+        public static BitmapSource? Unit(Unit unit, string typeName, int frame) => Unit(typeName, unit.OwnerId, frame, unit.CurrentFacing());
 
         public static BitmapSource? Structure(string typeName, int ownerId, int frame = 0) => Make("structure", structures, typeName, ownerId, frame);
 
