@@ -76,6 +76,11 @@ namespace EmpireGame
             HydrogenBombCheckbox.Checked += (_, _) => RefreshBombSight();
             HydrogenBombCheckbox.Unchecked += (_, _) => RefreshBombSight();
 
+            // The pixel-art frame clock runs only while the window is on screen (the preview switch lays
+            // this window out without showing it, and must not leave a timer behind)
+            Loaded += (_, _) => StartFrameClock();
+            Closed += (_, _) => _frameClock?.Stop();
+
             if (previewSettings != null)
             {
                 _suppressExitConfirmation = true;
@@ -119,7 +124,7 @@ namespace EmpireGame
             // Use settings from the start form
             int mapSize = gameSettings.MapSize;
             int playerCount = gameSettings.NumberOfOpponents + 1; // +1 for human player
-            TILE_SIZE = gameSettings.InitialTileSize;
+            TILE_SIZE = Art.Snap(gameSettings.InitialTileSize);
 
             // No seed asked for: choose one, and keep it, so this map can be had again
             if (gameSettings.Seed <= 0)
@@ -1441,6 +1446,8 @@ namespace EmpireGame
                 return;
 
             _mapImage = new System.Windows.Controls.Image();
+            Art.ApplyScaling(_mapImage);   // the bitmap is shown 1:1, but any DPI scaling must not blur pixel art
+            _mapImage.SnapsToDevicePixels = true;
             _overlayLayer = new Canvas { IsHitTestVisible = false };
             _effectsLayer = new Canvas { IsHitTestVisible = false };
 
@@ -1585,10 +1592,10 @@ namespace EmpireGame
         /// point in the viewport; its centre when null) exactly where it was. Zooming used
         /// to leave the scroll position alone, which threw the view somewhere else.
         /// </summary>
-        private void SetZoom(int tileSize, Point? anchor = null)
+        private void SetZoom(int tileSize, Point? anchor = null, bool force = false)
         {
-            tileSize = Math.Max(MIN_TILE_SIZE, Math.Min(MAX_TILE_SIZE, tileSize));
-            if (tileSize == TILE_SIZE)
+            tileSize = Art.Snap(Math.Max(MIN_TILE_SIZE, Math.Min(MAX_TILE_SIZE, tileSize)));
+            if (tileSize == TILE_SIZE && !force)
                 return;
 
             // Elements above the map are placed in pixels of the old size; do not zoom
@@ -1614,7 +1621,7 @@ namespace EmpireGame
 
         private void MapScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
         {
-            SetZoom(TILE_SIZE + (e.Delta > 0 ? 8 : -8), e.GetPosition(MapScrollViewer));
+            SetZoom(TILE_SIZE + (e.Delta > 0 ? Art.ZoomStep() : -Art.ZoomStep()), e.GetPosition(MapScrollViewer));
             e.Handled = true;   // the wheel zooms; it no longer scrolls the map vertically
         }
 
@@ -1724,6 +1731,90 @@ namespace EmpireGame
 
         // The tile grid is shown by default; toggled by ToggleGridButton.
         private bool showGrid = true;
+
+        /// <summary>
+        /// Classic or pixel art, switched in place. The choice is the player's, so it is written to the
+        /// Start form's remembered choices and the next game opens in it too. Refused while something is
+        /// sliding or being replayed, for the reason SetZoom gives: the effects layer is placed in pixels
+        /// of the current tile size, and pixel art may need a different one.
+        /// </summary>
+        private void ToggleArtButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_unitMoveAnimating || _autoOrdersRunning || _aiReplayRunning)
+                return;
+
+            Art.Current = Art.IsPixel ? ArtStyle.Classic : ArtStyle.Pixel;
+            StartChoices remembered = StartChoices.Load();
+            remembered.ArtStyle = (int)Art.Current;
+            remembered.Save();
+            ApplyArtStyle();
+        }
+
+        // ───────── pixel-art frame clock ─────────
+
+        /// <summary>How often the map's idle frame advances in Pixel style. Water and pieces bob at this
+        /// pace; a quarter of a second reads as idle movement without becoming a flicker.</summary>
+        private const int FrameMilliseconds = 250;
+
+        private System.Windows.Threading.DispatcherTimer? _frameClock;
+
+        private void StartFrameClock()
+        {
+            if (_frameClock != null) return;
+            _frameClock = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background)
+            {
+                Interval = TimeSpan.FromMilliseconds(FrameMilliseconds)
+            };
+            _frameClock.Tick += (_, _) => AdvanceFrame();
+            _frameClock.Start();
+        }
+
+        /// <summary>
+        /// One tick: the next idle frame, drawn only on the tiles in view that move (MapRenderer.AnimatedTiles,
+        /// RedrawTiles). Skipped in Classic style, while the window is minimised, during an AI turn, and while
+        /// a unit slides, automatic orders run or an AI replay plays: those draw units on the effects layer and
+        /// hide them from the bitmap, and a redraw in between would bring them back.
+        /// </summary>
+        private void AdvanceFrame()
+        {
+            if (!Art.IsPixel || mapRenderer == null || game == null) return;
+            if (_unitMoveAnimating || _autoOrdersRunning || _aiReplayRunning) return;
+            if (WindowState == WindowState.Minimized || !IsVisible) return;
+            if (game.CurrentPlayer == null || game.CurrentPlayer.IsAI) return;
+
+            int left = (int)(MapScrollViewer.HorizontalOffset / TILE_SIZE);
+            int top = (int)(MapScrollViewer.VerticalOffset / TILE_SIZE);
+            int right = (int)((MapScrollViewer.HorizontalOffset + MapScrollViewer.ViewportWidth) / TILE_SIZE);
+            int bottom = (int)((MapScrollViewer.VerticalOffset + MapScrollViewer.ViewportHeight) / TILE_SIZE);
+            List<TilePosition> moving = mapRenderer.AnimatedTiles(left, top, right, bottom);
+            bool scene = StructureInfoPanel.Visibility == Visibility.Visible && StructureSceneImage.Visibility == Visibility.Visible;
+            if (moving.Count == 0 && !scene) return;
+
+            mapRenderer.AnimationFrame++;
+            if (moving.Count > 0) mapRenderer.RedrawTiles(moving);
+            if (scene) UpdateStructureScene();
+        }
+
+        /// <summary>The selected city or base as a scene, in Pixel style; hidden otherwise and for a mine.</summary>
+        private void UpdateStructureScene()
+        {
+            BitmapSource? picture = Art.IsPixel && selectedStructure != null && game != null
+                ? SceneComposer.Compose(game, selectedStructure, mapRenderer?.AnimationFrame ?? 0)
+                : null;
+            StructureSceneImage.Source = picture;
+            StructureSceneImage.Visibility = picture != null ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>Redraws everything that depends on the art style, at a tile size the style can draw.</summary>
+        private void ApplyArtStyle()
+        {
+            Art.ApplyScaling(_mapImage);
+            SetZoom(TILE_SIZE, force: true);   // snaps the size, rebuilds the renderer and keeps the view where it was
+            PixelTheme.ApplyToOpenWindows();
+            if (selectedUnit != null) UpdateUnitIcon(selectedUnit);
+            UpdateStructureScene();
+            QueueGlyphPass();
+        }
 
         private void ToggleGridButton_Click(object sender, RoutedEventArgs e)
         {
@@ -2982,6 +3073,14 @@ namespace EmpireGame
 
         private void UpdateUnitIcon(Unit unit)
         {
+            // Pixel style: the piece in its owner's colours, its 16 pixels enlarged as blocks
+            Art.ApplyScaling(UnitIconBrush);
+            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unit.GetType().Name, unit.OwnerId) is BitmapSource piece)
+            {
+                UnitIconBrush.ImageSource = piece;
+                return;
+            }
+
             // Map unit class names to icon file names (same mapping as MapRenderer)
             Dictionary<string, string> iconFileNameMap = new Dictionary<string, string>
             {
@@ -3086,6 +3185,7 @@ namespace EmpireGame
             TileTerrainNameText.Text = $"{structure.GetName()} — {GetTerrainDisplayName(game.Map.GetTile(structure.Position).Terrain)} ({structure.Position.X}, {structure.Position.Y})";
 
             StructureNameText.Text = structure.GetName();
+            UpdateStructureScene();
             StructurePopulationText.Text = $"{structure.Population:0.#}";
             StructureSiegeChip.Visibility = structure.IsUnderFullSiege ? Visibility.Visible : Visibility.Collapsed;
             StructureLifeText.Text = $"{structure.Life}/{structure.MaxLife}";
@@ -3827,7 +3927,7 @@ namespace EmpireGame
         private FrameworkElement MakeUnitThumbnail(string unitTypeName, bool veteran)
         {
             BitmapSource picture = MapRenderer.GetIconSource(unitTypeName, veteran);
-            return new System.Windows.Controls.Image
+            var image = new System.Windows.Controls.Image
             {
                 Source = picture,
                 Width = 22,
@@ -3835,6 +3935,8 @@ namespace EmpireGame
                 Stretch = Stretch.Uniform,
                 VerticalAlignment = VerticalAlignment.Center
             };
+            Art.ApplyScaling(image);
+            return image;
         }
 
         private static FrameworkElement MakeMiniBar(double fraction, System.Windows.Media.Color color, string toolTip)
@@ -4011,6 +4113,10 @@ namespace EmpireGame
                 Glyphs.ApplyToTree(TileInfoPanel);
                 Glyphs.ApplyToTree(UnitInfoPanel);
                 Glyphs.ApplyToTree(StructureInfoPanel);
+                // Rows made in code since the last pass come in rounded; bring them into the art style
+                PixelTheme.Apply(TileInfoPanel);
+                PixelTheme.Apply(UnitInfoPanel);
+                PixelTheme.Apply(StructureInfoPanel);
             }));
         }
 
@@ -6203,7 +6309,7 @@ namespace EmpireGame
 
             gameSettings = loaded.Settings;
             game = loaded.Game;
-            TILE_SIZE = loaded.TileSize;
+            TILE_SIZE = Art.Snap(loaded.TileSize);
 
             messageLog = new MessageLog();
             foreach (GameMessage message in loaded.Messages)
@@ -7096,6 +7202,7 @@ namespace EmpireGame
         private void UpdateZoomDisplay()
         {
             ZoomLevelText.Text = $"{TILE_SIZE}x{TILE_SIZE}";
+            ToggleArtButton.Content = Art.IsPixel ? "Classic" : "Pixel";   // names the style it switches to
         }
 
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -7161,7 +7268,7 @@ namespace EmpireGame
             else if (e.Key == Key.Down) { ScrollMapByTiles(0, 3); e.Handled = true; }
         }
 
-        private void ZoomIn() => SetZoom(TILE_SIZE + 8);
+        private void ZoomIn() => SetZoom(TILE_SIZE + Art.ZoomStep());
 
         // ───────── keyboard shortcuts ─────────
         // A shortcut presses the button it stands for, and only when that button is on
@@ -7540,7 +7647,7 @@ namespace EmpireGame
             await tcs.Task;
         }
 
-        private void ZoomOut() => SetZoom(TILE_SIZE - 8);
+        private void ZoomOut() => SetZoom(TILE_SIZE - Art.ZoomStep());
 
         private void RecreateMapRenderer()
         {

@@ -20,21 +20,24 @@ namespace EmpireGame
     {
         public const int Width = 48, Height = 30, TileSize = 32;
 
-        private static BitmapSource picture;
-        private static bool failed;
+        // One board a run, drawn once per art style (the player can switch style and then start a New Game)
+        private static readonly int seed = Random.Shared.Next(1, int.MaxValue);
+        private static readonly System.Collections.Generic.Dictionary<ArtStyle, BitmapSource?> pictures =
+            new System.Collections.Generic.Dictionary<ArtStyle, BitmapSource?>();
 
         /// <summary>
-        /// The board for this run, drawn the first time it is asked for. Null if it could not
-        /// be drawn (a missing sprite file, say): the splash and the form then show their plain
+        /// The board for this run in the current art style, drawn the first time it is asked for. Null if
+        /// it could not be drawn (a missing sprite file, say): the splash and the form then show their plain
         /// dark background. A decoration must never be the reason the game does not open.
         /// </summary>
-        public static BitmapSource Picture
+        public static BitmapSource? Picture
         {
             get
             {
-                if (picture != null || failed) return picture;
-                try { picture = Draw(Random.Shared.Next(1, int.MaxValue)); }
-                catch (Exception) { failed = true; }
+                if (pictures.TryGetValue(Art.Current, out BitmapSource? picture)) return picture;
+                try { picture = Draw(seed); }
+                catch (Exception) { picture = null; }
+                pictures[Art.Current] = picture;
                 return picture;
             }
         }

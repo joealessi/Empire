@@ -310,6 +310,13 @@
                                     <ComboBoxItem Content="Slow (1500ms)" Tag="1500"/>
                                     <ComboBoxItem Content="Very Slow (2000ms)" Tag="2000"/>
                                 </ComboBox>
+
+                                <TextBlock Text="Art Style" Style="{StaticResource Label}" Margin="0,14,0,6"/>
+                                <ComboBox x:Name="ArtStyleCombo" FontSize="13" SelectedIndex="0"
+                                          ToolTip="Classic: the original pictures. Pixel: 16-pixel art, zoomed in steps of 16 so it stays sharp.">
+                                    <ComboBoxItem Content="Classic"/>
+                                    <ComboBoxItem Content="Pixel"/>
+                                </ComboBox>
                             </StackPanel>
                         </Grid>
                     </ScrollViewer>

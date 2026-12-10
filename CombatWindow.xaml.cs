@@ -71,6 +71,11 @@ namespace EmpireGame
             // Use the pre-fight veteran state: the winner has already been promoted by
             // CalculateCombat, and its veteran icon gave the result away in round 1.
             LoadUnitIcon(AttackerIcon, combatResult.Attacker, combatResult.AttackerWasVeteran);
+            if (Art.IsPixel && SceneComposer.Battlefield(combatResult.Attacker, combatResult.Defender) is BitmapSource field)
+            {
+                BattleScene.Source = field;
+                BattleScene.Visibility = Visibility.Visible;
+            }
             if (combatResult.Defender != null)
                 LoadUnitIcon(DefenderIcon, combatResult.Defender, combatResult.DefenderWasVeteran);
 
@@ -104,6 +109,17 @@ namespace EmpireGame
 
         private void LoadUnitIcon(Image imageControl, Unit unit, bool isVeteran)
         {
+            // Pixel style: the piece in its owner's colours at five times its 16 pixels, upright (a tilt
+            // would smear the pixels) and scaled as blocks
+            Art.ApplyScaling(imageControl);
+            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unit.GetType().Name, unit.OwnerId) is BitmapSource piece)
+            {
+                imageControl.Source = piece;
+                imageControl.Width = imageControl.Height = 5 * Art.PixelSource;
+                imageControl.RenderTransform = Transform.Identity;
+                return;
+            }
+
             try
             {
                 string appDirectory = AppDomain.CurrentDomain.BaseDirectory;
@@ -264,8 +280,28 @@ namespace EmpireGame
         }
 
         // The unit that lost the round flashes red and shudders.
+        // Pixel style: the pack's explosion played over the unit that was hit, a frame every 80 ms
+        private static void Explode(UIElement flash)
+        {
+            if (!Art.IsPixel || !(System.Windows.Media.VisualTreeHelper.GetParent(flash) is Grid host)) return;
+            int frames = PixelArt.EffectFrames("Explosion");
+            if (frames < 1 || PixelArt.Effect("Explosion", -1, 0) == null) return;
+            var burst = new Image { Width = 64, Height = 64, IsHitTestVisible = false, Source = PixelArt.Effect("Explosion", -1, 0) };
+            RenderOptions.SetBitmapScalingMode(burst, BitmapScalingMode.NearestNeighbor);
+            host.Children.Add(burst);
+            int shown = 0;
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+            timer.Tick += (_, _) =>
+            {
+                if (++shown >= frames) { timer.Stop(); host.Children.Remove(burst); return; }
+                burst.Source = PixelArt.Effect("Explosion", -1, shown);
+            };
+            timer.Start();
+        }
+
         private static void Recoil(TranslateTransform shift, UIElement flash)
         {
+            Explode(flash);
             flash.BeginAnimation(OpacityProperty, new DoubleAnimation(0.7, 0, TimeSpan.FromMilliseconds(380)));
 
             var shake = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromMilliseconds(320) };

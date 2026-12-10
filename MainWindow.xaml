@@ -151,6 +151,8 @@
                                 Click="ToggleGridButton_Click" ToolTip="Show or hide the tile grid"/>
                         <Button x:Name="ToggleMinimapButton" Content="Map" Height="30" Padding="12,0" Margin="0,0,14,0"
                                 Click="ToggleMinimapButton_Click" ToolTip="Show or hide the minimap"/>
+                        <Button x:Name="ToggleArtButton" Content="Pixel" Height="30" Padding="12,0" Margin="0,0,14,0"
+                                Click="ToggleArtButton_Click" ToolTip="Switch between the classic pictures and pixel art"/>
                         <Button x:Name="ZoomOutButton" Content="-" Width="30" Height="30" Click="ZoomOutButton_Click" Margin="0,0,5,0" Style="{StaticResource StepperButton}"/>
                         <TextBlock x:Name="ZoomLevelText" Text="32px" FontSize="14" Foreground="White" VerticalAlignment="Center" Margin="5,0"/>
                         <Button x:Name="ZoomInButton" Content="+" Width="30" Height="30" Click="ZoomInButton_Click" Margin="5,0,0,0" Style="{StaticResource StepperButton}"/>
@@ -876,6 +878,10 @@
                 <Border x:Name="StructureInfoPanel" Visibility="Collapsed" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
                     <StackPanel>
                         <TextBlock x:Name="StructureNameText" Text="Structure" FontSize="18" FontWeight="Bold" Foreground="White" Margin="0,0,0,5"/>
+                        <!-- Pixel style only: the city or base as a little scene (SceneComposer), at twice its 128x64 pixels -->
+                        <Image x:Name="StructureSceneImage" Width="256" Height="128" Stretch="Fill" HorizontalAlignment="Left"
+                               Margin="0,2,0,8" Visibility="Collapsed" SnapsToDevicePixels="True"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                             <Border x:Name="StructurePopulationChip" CornerRadius="10" Padding="9,2" Margin="0,0,6,0" ToolTip="Populace"
                                     Background="{StaticResource SurfaceAltBrush}" BorderBrush="{StaticResource BorderStrongBrush}" BorderThickness="1">
