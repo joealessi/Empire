@@ -67,6 +67,7 @@ namespace EmpireGame
             Section("Pixel art pictures", PixelArtPictures);
             Section("The map animates a tile at a time", MapAnimation);
             Section("City and base scenes", StructureScenes);
+            Section("Pieces face the way they move", PieceFacing);
             Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -2078,6 +2079,49 @@ namespace EmpireGame
             List<TilePosition> window = animated.AnimatedTiles(3, 4, 12, 9);
             Check(window.All(p => p.X >= 3 && p.X <= 12 && p.Y >= 4 && p.Y <= 9), "only tiles inside the view are redrawn");
             Check(new MapRenderer(game, 32, ArtStyle.Classic).AnimatedTiles(0, 0, 47, 29).Count == 0, "Classic style does not animate");
+        }
+
+        private static void PieceFacing()
+        {
+            Facing start = Facing.Default;
+            Facing left = start.After(new TilePosition(5, 5), new TilePosition(4, 5));
+            Check(left.Left && left.Heading == Heading.Left, "a step left faces left");
+            Facing upAfterLeft = left.After(new TilePosition(4, 5), new TilePosition(4, 4));
+            Check(upAfterLeft.Left && upAfterLeft.Heading == Heading.Up,
+                "a straight step up keeps a side view facing left, and heads up");
+            Facing diagonal = upAfterLeft.After(new TilePosition(4, 4), new TilePosition(5, 5));
+            Check(!diagonal.Left && diagonal.Heading == Heading.Right, "a diagonal step heads along its sideways part");
+
+            var tank = new Tank { Position = new TilePosition(7, 7) };
+            Check(!tank.FacingLeft && tank.Heading == Heading.Right, "a unit put on the map does not turn");
+            tank.Position = new TilePosition(6, 8);
+            Check(tank.FacingLeft, "moving a unit left turns it left");
+            tank.Position = new TilePosition(-1, -1);
+            tank.Position = new TilePosition(9, 9);
+            Check(tank.FacingLeft, "going into cargo or storage and out again does not turn it");
+
+            uint[] Pixels(System.Windows.Media.Imaging.BitmapSource picture)
+            {
+                var pixels = new uint[picture.PixelWidth * picture.PixelHeight];
+                picture.CopyPixels(pixels, picture.PixelWidth * 4, 0);
+                return pixels;
+            }
+            int size = 16;
+            uint[] right = Pixels(Needed(PixelArt.Unit("Tank", 0, 0, new Facing(false, Heading.Right))));
+            uint[] mirrored = Pixels(Needed(PixelArt.Unit("Tank", 0, 0, new Facing(true, Heading.Left))));
+            Check(Enumerable.Range(0, size * size).All(i => mirrored[i] == right[i / size * size + size - 1 - i % size]) && !mirrored.SequenceEqual(right),
+                "a side-view piece facing left is its picture mirrored");
+            Check(Pixels(Needed(PixelArt.Unit("Tank", 0, 0, new Facing(false, Heading.Up)))).SequenceEqual(right),
+                "a side-view piece is never turned upside down or on end");
+
+            size = 32;
+            uint[] up = Pixels(Needed(PixelArt.Unit("Bomber", 0, 0, new Facing(false, Heading.Up))));
+            uint[] east = Pixels(Needed(PixelArt.Unit("Bomber", 0, 0, new Facing(false, Heading.Right))));
+            // a quarter turn clockwise moves (x, y) to (size-1-y, x)
+            Check(Enumerable.Range(0, size * size).All(i => east[(i % size) * size + size - 1 - i / size] == up[i]) && !east.SequenceEqual(up),
+                "a top-view bomber heading right is its picture turned a quarter clockwise");
+            Check(Pixels(Needed(PixelArt.Unit("OrbitingSatellite", 0, 0, new Facing(true, Heading.Left))))
+                  .SequenceEqual(Pixels(Needed(PixelArt.Unit("OrbitingSatellite", 0, 0)))), "a satellite has no direction and never turns");
         }
 
         private static void StructureScenes()

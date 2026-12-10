@@ -107,12 +107,18 @@ namespace EmpireGame
             };
         }
 
-        private void LoadUnitIcon(Image imageControl, Unit unit, bool isVeteran)
+        private void LoadUnitIcon(Image imageControl, Unit unit, bool isVeteran) =>
+            LoadUnitIcon(imageControl, unit, isVeteran, ReferenceEquals(imageControl, DefenderIcon));
+
+        /// <param name="facesLeft">Pixel style: the two sides face each other, the attacker on the left looking
+        /// right, the defender on the right looking left (pictures seen from above point the same way).</param>
+        private void LoadUnitIcon(Image imageControl, Unit unit, bool isVeteran, bool facesLeft)
         {
             // Pixel style: the piece in its owner's colours at five times its 16 pixels, upright (a tilt
             // would smear the pixels) and scaled as blocks
             Art.ApplyScaling(imageControl);
-            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unit.GetType().Name, unit.OwnerId) is BitmapSource piece)
+            var facing = facesLeft ? new Facing(true, Heading.Left) : new Facing(false, Heading.Right);
+            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unit.GetType().Name, unit.OwnerId, 0, facing) is BitmapSource piece)
             {
                 imageControl.Source = piece;
                 imageControl.Width = imageControl.Height = 5 * Art.PixelSource;

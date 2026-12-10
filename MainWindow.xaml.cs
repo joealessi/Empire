@@ -3075,7 +3075,7 @@ namespace EmpireGame
         {
             // Pixel style: the piece in its owner's colours, its 16 pixels enlarged as blocks
             Art.ApplyScaling(UnitIconBrush);
-            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unit.GetType().Name, unit.OwnerId) is BitmapSource piece)
+            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unit, unit.GetType().Name, 0) is BitmapSource piece)
             {
                 UnitIconBrush.ImageSource = piece;
                 return;
@@ -5193,6 +5193,7 @@ namespace EmpireGame
                 EffectsLayer.Children.Add(_slidingVisual);
             }
 
+            TurnVisual(_slidingVisual, unit, from, to);
             RenderMap(); // the unit is left out of the bitmap while it slides
 
             var finished = new TaskCompletionSource<bool>();
@@ -5304,6 +5305,7 @@ namespace EmpireGame
                     {
                         if (_skipAiReplay) break;
 
+                        TurnVisual(visual, unit, step.From, step.To);
                         if (Seen(step))
                         {
                             visual.Visibility = Visibility.Visible;
@@ -5338,6 +5340,22 @@ namespace EmpireGame
         }
 
         // The unit as the map draws it: owner ring behind, sprite centred, one tile square.
+        /// <summary>
+        /// Turns a sliding unit's picture to face the step it is about to show (pixel art only). The facing is
+        /// kept on the visual (Tag) and worked out from the step, not read from the unit: a route's visual is made
+        /// once and reused for every step, and the AI replay shows steps the unit made long before.
+        /// </summary>
+        private void TurnVisual(FrameworkElement visual, Unit unit, TilePosition from, TilePosition to)
+        {
+            if (!Art.IsPixel || !(visual is Grid host)) return;
+            Facing was = host.Tag is Facing kept ? kept : unit.CurrentFacing();
+            Facing now = was.After(from, to);
+            host.Tag = now;
+            var image = host.Children.OfType<System.Windows.Controls.Image>().FirstOrDefault();
+            if (image != null)
+                image.Source = mapRenderer.GetUnitImage(unit, game.Players[0], out _, out _, now);
+        }
+
         private FrameworkElement CreateUnitVisual(Unit unit)
         {
             var host = new Grid { Width = TILE_SIZE, Height = TILE_SIZE, IsHitTestVisible = false };

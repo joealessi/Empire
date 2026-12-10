@@ -781,7 +781,7 @@ namespace EmpireGame
 
             // Pixel style: the piece in its owner's colours fills the tile, in the current idle frame
             // (a sleeping or sentried unit holds still), with a gold chevron for a veteran
-            if (Pixel && PixelArt.Unit(GetUnitTypeName(unit, currentPlayer), unit.OwnerId, IdleFrame(unit)) is BitmapSource piece)
+            if (Pixel && PixelArt.Unit(unit, GetUnitTypeName(unit, currentPlayer), IdleFrame(unit)) is BitmapSource piece)
             {
                 RenderSprite(pBackBuffer, stride, piece, tileX * tileSize, tileY * tileSize, tileSize, tileSize);
                 if (unit.IsVeteran)
@@ -965,11 +965,13 @@ namespace EmpireGame
         /// between tiles). Null if the unit has no sprite.
         /// </summary>
         /// <param name="ringed">True when the map draws the owner's ring behind the sprite.</param>
-        public BitmapSource GetUnitImage(Unit unit, Player viewer, out bool ringed, out Color ownerColor)
+        /// <param name="facing">The way to draw a pixel-art piece; the unit's own facing when null. A slide passes
+        /// the facing of the step it shows, which the unit may not have reached yet.</param>
+        public BitmapSource GetUnitImage(Unit unit, Player viewer, out bool ringed, out Color ownerColor, Facing? facing = null)
         {
             ownerColor = GetPlayerColor(unit.OwnerId);
 
-            if (Pixel && PixelArt.Unit(GetUnitTypeName(unit, viewer), unit.OwnerId, IdleFrame(unit)) is BitmapSource piece)
+            if (Pixel && PixelArt.Unit(GetUnitTypeName(unit, viewer), unit.OwnerId, IdleFrame(unit), facing ?? unit.CurrentFacing()) is BitmapSource piece)
             {
                 ringed = false;
                 return sprites.Get(piece, tileSize, tileSize).Image;

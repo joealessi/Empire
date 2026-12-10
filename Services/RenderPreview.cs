@@ -45,6 +45,8 @@ namespace EmpireGame
             SaveSplash(Path.Combine(folder, "splash.png"));
             SaveMarketWindow(Path.Combine(folder, "market_window.png"));
             SaveMainWindow(Path.Combine(folder, "window_structure.png"), showStructure: true);
+            // A laptop screen: the city panel is taller than the column, and the turn controls must stay in view
+            SaveMainWindow(Path.Combine(folder, "window_structure_short.png"), showStructure: true, windowWidth: 1366, windowHeight: 768);
             SaveMainWindow(Path.Combine(folder, "window_unit.png"), showStructure: false);
             SaveMainWindow(Path.Combine(folder, "window_bombsight.png"), showStructure: false, bombSight: true);
             SaveMainWindow(Path.Combine(folder, "window_deficit.png"), showStructure: false, deficit: true);
@@ -96,7 +98,9 @@ namespace EmpireGame
         {
             const int scale = 4, cell = 16 * scale + 8, label = 170, owners = 8;
             var rows = PixelArt.UnitNames.Select(n => (n, true)).Concat(PixelArt.StructureNames.Select(n => (n, false))).ToList();
-            int width = label + (owners + 1) * cell, height = rows.Count * cell + 8;
+            // after the owners and the idle frame: the piece moving left, up and down
+            var turns = new[] { new Facing(true, Heading.Left), new Facing(false, Heading.Up), new Facing(false, Heading.Down) };
+            int width = label + (owners + 1 + turns.Length) * cell, height = rows.Count * cell + 8;
             var visual = new System.Windows.Media.DrawingVisual();
             var blocky = new SpriteCache(pixel: true);
             var typeface = new System.Windows.Media.Typeface("Segoe UI");
@@ -110,10 +114,12 @@ namespace EmpireGame
                     var text = new System.Windows.Media.FormattedText(name, System.Globalization.CultureInfo.InvariantCulture,
                         System.Windows.FlowDirection.LeftToRight, typeface, 14, System.Windows.Media.Brushes.White, 1.0);
                     context.DrawText(text, new System.Windows.Point(8, y + cell / 2.0 - 10));
-                    for (int c = 0; c <= owners; c++)
+                    for (int c = 0; c <= owners + turns.Length; c++)
                     {
-                        int owner = c < owners ? c : 0, frame = c < owners ? 0 : 1;
-                        BitmapSource? picture = isUnit ? PixelArt.Unit(name, owner, frame) : PixelArt.Structure(name, owner, frame);
+                        int owner = c < owners ? c : 0, frame = c == owners ? 1 : 0;
+                        BitmapSource? picture = c > owners
+                            ? (isUnit ? PixelArt.Unit(name, 0, 0, turns[c - owners - 1]) : null)
+                            : isUnit ? PixelArt.Unit(name, owner, frame) : PixelArt.Structure(name, owner, frame);
                         if (picture == null) continue;
                         // enlarged as the map does it (a DrawingVisual would smooth it)
                         var blocks = blocky.Get(picture, 16 * scale, 16 * scale);
@@ -294,7 +300,8 @@ namespace EmpireGame
 
         // The whole main window with a small game in progress, laid out off-screen: the
         // message log with one message of each kind, the resource chips, and an info panel.
-        private static void SaveMainWindow(string path, bool showStructure, bool bombSight = false, bool deficit = false)
+        private static void SaveMainWindow(string path, bool showStructure, bool bombSight = false, bool deficit = false,
+                                           int windowWidth = 1600, int windowHeight = 1000)
         {
             var settings = new GameSettings { MapSize = 50, NumberOfOpponents = 1, InitialTileSize = bombSight ? 32 : 24, CommanderName = "Commander", Seed = 7 };
             var window = new MainWindow(settings);
@@ -303,7 +310,7 @@ namespace EmpireGame
             else if (deficit) window.PrepareDeficitPreview();
             else window.PrepareForPreview(showStructure);
 
-            var size = new System.Windows.Size(1600, 1000);
+            var size = new System.Windows.Size(windowWidth, windowHeight);
             var root = (System.Windows.FrameworkElement)window.Content;
             root.Measure(size);
             root.Arrange(new System.Windows.Rect(size));
