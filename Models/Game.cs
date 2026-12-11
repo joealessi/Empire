@@ -176,11 +176,17 @@ public class Game
     /// the start of each round's mechanics; not saved.</summary>
     public List<(Unit Unit, TilePosition From, TilePosition To)> SatelliteMoves = new List<(Unit, TilePosition, TilePosition)>();
 
+    /// <summary>Satellites that went up this round. They stay where they were launched until the next round, so the
+    /// window can show the launch first and the satellite arriving on the map last. Cleared each round; not saved.</summary>
+    public HashSet<Unit> LaunchedThisRound = new HashSet<Unit>();
+
     // A satellite has been built: show the launch, and on the game's first, interrupt the news
     private void RecordLaunch(Unit unit, Structure site, Player player)
     {
         if (!(unit is Satellite)) return;
         Launches.Enqueue((unit, site));
+        LaunchedThisRound.Add(unit);
+        player.SatellitesLaunched++;
         if (SatellitesLaunched == 0)
             Report(new NewsEvent { Kind = NewsKind.FirstSatellite, SubjectId = player.PlayerId, SubjectUnit = unit.GetName() });
         SatellitesLaunched++;
@@ -202,9 +208,211 @@ public class Game
         CurrentPlayer.UpdateVision(Map);
     }
 
+    // ===================== Satellites: lifetimes, crashes and repairs =====================
+
+    /// <summary>A falling satellite does CrashDamage to every unit and structure within CrashRadius squares of
+    /// where it lands (a 5 by 5 square). Repair missions add RepairRounds, or RepairRoundsAdvanced with High
+    /// Technology 2. The user's numbers.</summary>
+    public const int CrashRadius = 2, CrashDamage = 3, RepairRounds = 5, RepairRoundsAdvanced = 7;
+
+    /// <summary>What one fall did, for the window to show (re-entry window, then the blast on the map).</summary>
+    public sealed class SatelliteCrash
+    {
+        public Satellite Satellite = null!;
+        public int OwnerId;
+        public TilePosition At;
+        public bool Steered;              // brought down on a chosen target, not fallen when its time ran out
+        public string? Place;             // the nearest city or base, if one is close
+        public List<string> UnitsLost = new List<string>();
+        public int UnitsDamaged;
+        public List<Structure> StructuresHit = new List<Structure>();
+    }
+
+    /// <summary>Falls this round, in order. Drained by the window; not saved.</summary>
+    public Queue<SatelliteCrash> Crashes = new Queue<SatelliteCrash>();
+
+    /// <summary>Repair missions that lifted off this round and still need a satellite chosen (the human
+    /// chooses before the launch is shown). Drained by the window; not saved.</summary>
+    public Queue<(Structure Site, Player Player)> RepairLaunches = new Queue<(Structure, Player)>();
+
+    /// <summary>The squares a fall at <paramref name="at"/> hits: CrashRadius each way, cut at the map's edge.</summary>
+    public IEnumerable<TilePosition> BlastZone(TilePosition at)
+    {
+        for (int dy = -CrashRadius; dy <= CrashRadius; dy++)
+            for (int dx = -CrashRadius; dx <= CrashRadius; dx++)
+            {
+                var p = new TilePosition(at.X + dx, at.Y + dy);
+                if (Map.IsValidPosition(p)) yield return p;
+            }
+    }
+
+    /// <summary>The player's satellites that are up: alive and placed (a geosynchronous one waits off the map
+    /// until its station is chosen).</summary>
+    public List<Satellite> SatellitesInOrbit(Player player) =>
+        player.Units.OfType<Satellite>().Where(s => s.Life > 0 && s.Position.X >= 0).ToList();
+
+    public int RepairRoundsFor(Player player) => player.HasHighTechnology2 ? RepairRoundsAdvanced : RepairRounds;
+
+    /// <summary>A repair crew reaches the satellite: it gains RepairRoundsFor(owner) rounds. Returns how many.</summary>
+    public int RepairSatellite(Satellite satellite, Player owner)
+    {
+        int added = RepairRoundsFor(owner);
+        satellite.TurnsToLive += added;
+        return added;
+    }
+
+    // A repair mission finished building. The human picks the satellite before the launch is shown, so theirs
+    // waits on RepairLaunches; anyone else's goes to the satellite with the least time left.
+    private void CompleteRepairMission(Structure site, Player player)
+    {
+        if (!player.IsAI)
+        {
+            RepairLaunches.Enqueue((site, player));
+            return;
+        }
+        Satellite? neediest = SatellitesInOrbit(player).OrderBy(s => s.TurnsToLive).FirstOrDefault();
+        if (neediest != null) RepairSatellite(neediest, player);
+    }
+
+    /// <summary>
+    /// Every square the satellite will be over before its time runs out, with the round (1 = next round) it
+    /// gets there: where it is now, then each step of each round it still moves. In its last round it falls
+    /// before moving, so a round that ends with no time left adds no steps. A square passed twice keeps the
+    /// earlier round. These are the squares it can be steered onto.
+    /// </summary>
+    public List<(TilePosition At, int Round)> FlightPath(Satellite satellite)
+    {
+        var path = new List<(TilePosition, int)>();
+        var seen = new HashSet<TilePosition>();
+        void Add(TilePosition p, int round) { if (seen.Add(p)) path.Add((p, round)); }
+        if (satellite.Position.X < 0) return path;
+
+        Add(satellite.Position, 1);
+        Func<TilePosition, TilePosition> next;
+        int steps;
+        switch (satellite)
+        {
+            case OrbitingSatellite orbiting:
+                var ghost = new OrbitingSatellite { Orbit = orbiting.Orbit };
+                next = p => { ghost.Position = p; return ghost.GetNextOrbitPosition(Map); };
+                steps = OrbitingSatellite.StepsPerRound;
+                break;
+            case ASATSatellite:
+                var hunter = new ASATSatellite();
+                next = p => { hunter.Position = p; return hunter.GetNextOrbitPosition(Map); };
+                steps = 1;
+                break;
+            default:
+                return path;   // geosynchronous: it holds station
+        }
+        TilePosition at = satellite.Position;
+        for (int round = 1; round < satellite.TurnsToLive; round++)
+            for (int i = 0; i < steps; i++)
+                Add(at = next(at), round);
+        return path;
+    }
+
+    /// <summary>Steers a satellite to come down on <paramref name="at"/>: needs High Technology 2, and the
+    /// square on its flight path before its time runs out.</summary>
+    public bool SetCrashTarget(Satellite satellite, Player owner, TilePosition at, out string? reason)
+    {
+        reason = !owner.HasHighTechnology2 ? "Steering a satellite down needs High Technology 2."
+               : satellite.OwnerId != owner.PlayerId || satellite.Life <= 0 ? "That is not one of your satellites."
+               : !FlightPath(satellite).Any(p => p.At.Equals(at)) ? "That square is not on its flight path before its time runs out."
+               : null;
+        if (reason != null) return false;
+        satellite.CrashTarget = at;
+        return true;
+    }
+
+    // The start of a satellite's round: a round less to live. It comes down here if this is its target, or if
+    // its time has run out. False if it came down.
+    private bool AgeSatellite(Satellite satellite, Player owner)
+    {
+        satellite.TurnsToLive--;
+        if (satellite.CrashTarget is TilePosition target && target.Equals(satellite.Position))
+        {
+            Crash(satellite, satellite.Position, steered: true);
+            return false;
+        }
+        if (satellite.TurnsToLive <= 0)
+        {
+            // A repair mission of its owner's lifted off this round: production runs before this step, but the
+            // human chooses the satellite and the rounds are added afterwards (RepairLaunches). Without this the
+            // satellite fell in the round its rescue went up, and the mission, with nothing left to reach, was lost.
+            if (RepairLaunches.Any(r => r.Player == owner))
+            {
+                satellite.TurnsToLive = 1;
+                return true;
+            }
+            Crash(satellite, satellite.Position, steered: false);
+            return false;
+        }
+        if (satellite.TurnsToLive == Satellite.LowWarning && !owner.IsAI)
+            ProductionMessages.Enqueue($"🛰️ {satellite.DisplayName} has {Satellite.LowWarning} rounds of orbit left. A Satellite Repair Mission adds {RepairRoundsFor(owner)}; it takes about {UnitProductionOrder.PointsToBuild(typeof(SatelliteRepairMission)) / 8} rounds to build at a city.");
+        return true;
+    }
+
+    // A satellite that has just stepped onto its target comes down there
+    private bool ReachedTarget(Satellite satellite)
+    {
+        if (!(satellite.CrashTarget is TilePosition target) || !target.Equals(satellite.Position)) return false;
+        Crash(satellite, satellite.Position, steered: true);
+        return true;
+    }
+
+    /// <summary>
+    /// A satellite falls out of orbit onto <paramref name="at"/>: CrashDamage to every unit (satellites aside)
+    /// and every structure in the 5 by 5 square around it, whoever owns them, the satellite's owner included.
+    /// Units kept inside a structure are not on the square and are not hit. Every fall is ENN news.
+    /// </summary>
+    public SatelliteCrash Crash(Satellite satellite, TilePosition at, bool steered)
+    {
+        var crash = new SatelliteCrash { Satellite = satellite, OwnerId = satellite.OwnerId, At = at, Steered = steered, Place = NearestPlace(at) };
+        satellite.Life = 0;
+        satellite.CrashTarget = null;
+
+        foreach (TilePosition p in BlastZone(at))
+        {
+            Tile tile = Map.GetTile(p);
+            foreach (Unit unit in tile.Units.Where(u => !(u is Satellite) && u.Life > 0).ToList())
+            {
+                unit.Life = Math.Max(0, unit.Life - CrashDamage);
+                if (unit.Life > 0) { crash.UnitsDamaged++; continue; }
+                string owner = Players.FirstOrDefault(pl => pl.PlayerId == unit.OwnerId)?.Name ?? "Someone";
+                crash.UnitsLost.Add($"{owner}'s {unit.GetName()}");
+            }
+            if (tile.Structure is Structure structure && structure.Life > 0)
+            {
+                int before = structure.Life;
+                structure.Life = Math.Max(0, structure.Life - CrashDamage);
+                structure.LastAttackedTurn = TurnNumber;
+                crash.StructuresHit.Add(structure);
+                WarnIfFailing(structure, before);
+            }
+        }
+        foreach (Player player in Players)
+            RemoveDeadUnits(player);
+
+        Crashes.Enqueue(crash);
+        Report(new NewsEvent
+        {
+            Kind = NewsKind.SatelliteDown, SubjectId = satellite.OwnerId, SubjectUnit = satellite.DisplayName,
+            Place = crash.Place!, Casualties = crash.UnitsLost.Count, Steered = steered   // null: open country (NewsEvent.Place predates nullable)
+        });
+        return crash;
+    }
+
+    // The closest city or base within 6 squares, for the news: "near Avalon"
+    private string? NearestPlace(TilePosition at) =>
+        Players.SelectMany(p => p.Structures).Where(s => s is City || s is Base)
+            .Select(s => (s, d: Math.Max(Math.Abs(s.Position.X - at.X), Math.Abs(s.Position.Y - at.Y))))
+            .Where(x => x.d <= 6).OrderBy(x => x.d).Select(x => x.s.GetName()).FirstOrDefault();
+
     private void ProcessTurnMechanics()
     {
         SatelliteMoves.Clear();
+        LaunchedThisRound.Clear();
         // Clean up destroyed mines and recompute supply lines before income is applied.
         RemoveDestroyedMines();
         UpdateSupplyLines();
@@ -369,6 +577,8 @@ public class Game
         {
             foreach (var unit in player.Units.ToList())
             {
+                if (LaunchedThisRound.Contains(unit) || unit.Life <= 0) continue;   // just launched: it starts its orbit next round
+                if (unit is Satellite aging && aging.Position.X >= 0 && !AgeSatellite(aging, player)) continue;   // came down
                 if (unit is OrbitingSatellite orbitSat && orbitSat.Position.X >= 0)
                     MoveOrbitingSatellite(orbitSat, player);
                 else if (unit is ASATSatellite asatSat && asatSat.Position.X >= 0)
@@ -541,17 +751,20 @@ public class Game
             satellite.Position = to;
             Map.GetTile(to).Units.Add(satellite);
             SatelliteMoves.Add((satellite, from, to));
+            if (ReachedTarget(satellite)) return;
         }
         player.UpdateVision(Map);
     }
 
     private void MoveASATSatellite(ASATSatellite satellite, Player player)
     {
-        var currentTile = Map.GetTile(satellite.Position);
-        currentTile.Units.Remove(satellite);
+        TilePosition from = satellite.Position;
+        Map.GetTile(from).Units.Remove(satellite);
         var nextPos = satellite.GetNextOrbitPosition(Map);
         satellite.Position = nextPos;
         Map.GetTile(nextPos).Units.Add(satellite);
+        SatelliteMoves.Add((satellite, from, nextPos));
+        if (ReachedTarget(satellite)) return;
         player.UpdateVision(Map);
     }
 
@@ -832,6 +1045,16 @@ public class Game
 
         if (baseStructure.CurrentProductionProgress >= currentOrder.TotalCost)
         {
+            // A repair mission puts no unit on the map: it lifts off to a satellite
+            if (currentOrder.UnitType == typeof(SatelliteRepairMission))
+            {
+                CompleteRepairMission(baseStructure, player);
+                baseStructure.ProductionQueue.Dequeue();
+                baseStructure.CurrentProductionProgress =
+                    LeftoverProduction(baseStructure.CurrentProductionProgress, currentOrder, baseStructure.ProductionQueue.Count);
+                return;
+            }
+
             // Production complete - resources were already paid when queued
             var unit = CreateUnit(currentOrder.UnitType, baseStructure.Position, player.PlayerId);
             unit.HomeStructureId = baseStructure.StructureId;
@@ -971,6 +1194,16 @@ public class Game
 
         if (city.CurrentProductionProgress >= currentOrder.TotalCost)
         {
+            // A repair mission puts no unit on the map: it lifts off to a satellite
+            if (currentOrder.UnitType == typeof(SatelliteRepairMission))
+            {
+                CompleteRepairMission(city, player);
+                city.ProductionQueue.Dequeue();
+                city.CurrentProductionProgress =
+                    LeftoverProduction(city.CurrentProductionProgress, currentOrder, city.ProductionQueue.Count);
+                return;
+            }
+
             // Production complete - resources were already paid when queued
             var unit = CreateUnit(currentOrder.UnitType, city.Position, player.PlayerId);
             unit.HomeStructureId = city.StructureId;

@@ -37,7 +37,9 @@ public class Player
     // of each of their turns. No entry means that resource is never sold automatically.
     public bool HasMarket { get; set; }
     public bool HasRoads { get; set; }      // civic upgrade: roads join the empire's cities and bases (Services/Roads.cs)
-    public bool HasHighways { get; set; }   // civic upgrade after Roads: long road links become highways
+    public bool HasHighTechnology2 { get; set; }   // civic upgrade after High Technology: longer satellite repairs, steered crashes
+    public int SatellitesLaunched { get; set; }    // ever, by this player: Mission Control appears after the first
+    public bool HasHighways { get; set; }// civic upgrade after Roads: long road links become highways
     public Dictionary<ResourceType, int> MarketCeiling { get; } = new Dictionary<ResourceType, int>();
 
     // Hydrogen bombs bought (CivicUpgrades.BuyHydrogenBomb) and not yet loaded onto a

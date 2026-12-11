@@ -141,6 +141,8 @@
                     <!-- The buttons sit straight in the wrapping row, so each moves down on its own when there is no room -->
                         <Button x:Name="EconomyButton" Content="Economy" Height="30" Padding="10,0" Margin="0,2,6,2"
                                 Click="EconomyButton_Click" ToolTip="Where each resource's income comes from and its upkeep goes, a turn"/>
+                        <Button x:Name="MissionControlButton" Content="Mission Control" Height="30" Padding="10,0" Margin="0,2,6,2" Visibility="Collapsed"
+                                Click="MissionControlButton_Click" ToolTip="Your satellites: time to live, life, where they are and where they will come down"/>
                         <Button x:Name="MarketButton" Content="Market" Height="30" Padding="10,0" Margin="0,2,8,2"
                                 Click="MarketButton_Click" ToolTip="Trade steel, oil and uranium for gold (needs the Market civic upgrade)"/>
                         <Button x:Name="SaveGameButton" Content="Save" Height="30" Padding="10,0" Margin="0,2,6,2"
@@ -1021,6 +1023,7 @@
                                         <Button x:Name="UpgMilitary1Button" Click="UpgMilitary1_Click"/>
                                         <Button x:Name="UpgMilitary2Button" Click="UpgMilitary2_Click"/>
                                         <Button x:Name="UpgHighTechButton" Click="UpgHighTech_Click"/>
+                                        <Button x:Name="UpgHighTech2Button" Click="UpgHighTech2_Click"/>
                                         <Button x:Name="UpgHydrogenBombButton" Click="UpgHydrogenBomb_Click"/>
                                         <Button x:Name="UpgMarketButton" Click="UpgMarket_Click"/>
                                         <Button x:Name="UpgRoadsButton" Click="UpgRoads_Click"/>

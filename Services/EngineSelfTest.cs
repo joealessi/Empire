@@ -77,6 +77,7 @@ namespace EmpireGame
             Section("Resource icons follow the art style", ResourceIconsFollowStyle);
             Section("The combat window's Focus button", CombatFocus);
             Section("Satellites: ten squares a round, launches and the first-launch report", SatelliteLaunches);
+            Section("Satellites: time to live, falls, repair missions and steered crashes", SatelliteLifetimes);
 Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -566,7 +567,7 @@ Section("Aircraft fly in a straight line", AirPaths);
             var aircraft = new[] { typeof(Fighter), typeof(Bomber), typeof(Tanker) };
             var orbit = new[] { typeof(OrbitingSatellite), typeof(GeosynchronousSatellite), typeof(ASATSatellite) };
 
-            var every = typeof(Unit).Assembly.GetTypes().Where(t => typeof(Unit).IsAssignableFrom(t) && !t.IsAbstract).ToList();
+            var every = typeof(Unit).Assembly.GetTypes().Where(t => typeof(Unit).IsAssignableFrom(t) && !t.IsAbstract && t != typeof(SatelliteRepairMission)).ToList();   // a repair mission is never a piece on the map
             var covered = foot.Concat(wheeled).Concat(ships).Concat(aircraft).Concat(orbit).ToList();
             Check(every.All(covered.Contains) && covered.Count == every.Count,
                 $"all {every.Count} unit types are accounted for below" + (every.Except(covered).Any() ? ": missing " + string.Join(", ", every.Except(covered).Select(t => t.Name)) : ""));
@@ -1751,7 +1752,7 @@ Section("Aircraft fly in a straight line", AirPaths);
             int Cost(Type t, ResourceType r) => UnitProductionOrder.GetCost(t).TryGetValue(r, out int v) ? v : 0;
             Check(foot.All(t => Cost(t, ResourceType.Steel) == 0 && Cost(t, ResourceType.Oil) == 0 && Cost(t, ResourceType.Gold) >= 2),
                 "Army, Miner and Spy are paid for in gold alone");
-            Check(machines.Count == 15 && machines.All(t => Cost(t, ResourceType.Gold) <= 3 && Cost(t, ResourceType.Steel) >= 3 && Cost(t, ResourceType.Steel) > Cost(t, ResourceType.Gold)),
+            Check(machines.Count == 16 && machines.All(t => Cost(t, ResourceType.Gold) <= 3 && Cost(t, ResourceType.Steel) >= 3 && Cost(t, ResourceType.Steel) > Cost(t, ResourceType.Gold)),
                 "every machine costs more steel than gold, and at most 3 gold: " +
                 string.Join(", ", new[] { typeof(Tank), typeof(Bomber), typeof(Battleship) }.Select(t => $"{t.Name} {Cost(t, ResourceType.Gold)}g {Cost(t, ResourceType.Steel)}s {Cost(t, ResourceType.Oil)}o")));
             Check(UnitProductionOrder.PointsToBuild(typeof(Army)) == 20 && UnitProductionOrder.PointsToBuild(typeof(Tank)) == 30
@@ -2004,7 +2005,7 @@ Section("Aircraft fly in a straight line", AirPaths);
 
             // Every kind of piece has a picture, so a new unit type cannot quietly draw blank
             var pieceTypes = typeof(Unit).Assembly.GetTypes()
-                .Where(t => typeof(Unit).IsAssignableFrom(t) && !t.IsAbstract).Select(t => t.Name).ToList();
+                .Where(t => typeof(Unit).IsAssignableFrom(t) && !t.IsAbstract && t != typeof(SatelliteRepairMission)).Select(t => t.Name).ToList();
             var missing = pieceTypes.Where(name => PixelArt.Unit(name, 0) == null)
                 .Concat(new[] { "City", "Base", "Mine" }.Where(name => PixelArt.Structure(name, 0) == null)).ToList();
             Check(missing.Count == 0, "every unit type and every structure has a pixel picture" + (missing.Count > 0 ? ": none for " + string.Join(", ", missing) : ""));
@@ -2938,6 +2939,121 @@ Section("Aircraft fly in a straight line", AirPaths);
             return game;
         }
 
+        private static void SatelliteLifetimes()
+        {
+            Check(new OrbitingSatellite().TurnsToLive == Satellite.LifetimeOrbiting && Satellite.LifetimeOrbiting == 25
+                  && new ASATSatellite().TurnsToLive == 15 && new GeosynchronousSatellite().TurnsToLive == 40,
+                "a satellite goes up with 25 rounds to live (orbiting), 15 (ASAT) or 40 (geosynchronous)");
+
+            // A round less each round, and a warning to its owner with three left
+            Game clock = Plain(40, 10);
+            clock.Players[0].IsAI = false;
+            var ticking = Place(clock, new OrbitingSatellite { Orbit = OrbitType.Horizontal }, 0, 1, 1);
+            ticking.TurnsToLive = Satellite.LowWarning + 1;
+            clock.NextTurn(); clock.NextTurn();
+            Check(ticking.TurnsToLive == Satellite.LowWarning && clock.ProductionMessages.Any(m => m.Contains($"{Satellite.LowWarning} rounds of orbit left"))
+                  && Satellite.LowWarning * 8 >= UnitProductionOrder.PointsToBuild(typeof(SatelliteRepairMission)),
+                $"its time goes down a round each round, and its owner is warned with {Satellite.LowWarning} left: time enough to build a repair mission at a city");
+            clock.ProductionMessages.Clear();
+
+            // Time up: it falls where it is. 3 damage to everything in the 5 by 5 around it, the owner's own too
+            Game fall = Plain(30, 20);
+            fall.Players[0].IsAI = false;
+            var dying = Place(fall, new GeosynchronousSatellite(), 0, 10, 10);
+            dying.TurnsToLive = 1;
+            var army = Place(fall, new Army(), 1, 11, 11);
+            var tough = Place(fall, new Tank(), 1, 12, 8);
+            tough.MaxLife = tough.Life = 5;
+            var own = Place(fall, new Army(), 0, 8, 12);
+            var outside = Place(fall, new Army(), 1, 13, 10);
+            var neighbour = Place(fall, new OrbitingSatellite { Orbit = OrbitType.Vertical }, 0, 10, 11);
+            Structure town = AddCity(fall, 1, 10, 12);
+            int townBefore = town.Life;
+            Round(fall);
+            Check(dying.Life == 0 && !fall.Players[0].Units.Contains(dying) && !fall.Map.GetTile(new TilePosition(10, 10)).Units.Contains(dying),
+                "with its time run out a satellite falls out of orbit");
+            Check(army.Life == 0 && !fall.Players[1].Units.Contains(army) && own.Life == 0 && tough.Life == 2 && town.Life == townBefore - Game.CrashDamage,
+                $"it does {Game.CrashDamage} damage to every unit and structure within {Game.CrashRadius} squares, its owner's own included (tank {tough.Life}, city {town.Life}/{townBefore})");
+            Check(outside.Life == 2 && neighbour.Life > 0, "a unit three squares away is untouched, and so is a satellite overhead");
+            Game.SatelliteCrash crash = fall.Crashes.Last();
+            Check(crash.At.Equals(new TilePosition(10, 10)) && !crash.Steered && crash.UnitsLost.Count == 2 && crash.UnitsDamaged == 1 && crash.StructuresHit.Contains(town),
+                "the fall is recorded for the window: where, what was lost, damaged and hit");
+            var report = NewsDesk.Compose(fall, humanId: 1, new Random(5));
+            Check(report.Any(h => h.Contains("ENN SPECIAL REPORT") && h.Contains("fallen out of orbit") && h.Contains("2 units")),
+                "every fall is an ENN special report, heard by every player: " + string.Join(" / ", report));
+
+            // A repair mission: no unit on the map, the player chooses the satellite at liftoff; +5, or +7 with High Technology 2
+            Game repair = Plain(20, 10);
+            repair.Players[0].IsAI = false;
+            Structure works = AddCity(repair, 0, 3, 3);
+            var up = Place(repair, new OrbitingSatellite { Orbit = OrbitType.Vertical }, 0, 10, 2);
+            ((City)works).ProductionQueue.Enqueue(new UnitProductionOrder(typeof(SatelliteRepairMission), "Satellite Repair Mission"));
+            ((City)works).CurrentProductionProgress = 100000;
+            repair.Players[0].AddResource(ResourceType.Gold, 100);   // the satellite has upkeep: in deficit nothing is built
+            repair.Players[0].AddResource(ResourceType.Oil, 100);
+            int unitsBefore = repair.Players[0].Units.Count;
+            Round(repair);
+            Check(repair.RepairLaunches.Count == 1 && repair.RepairLaunches.Peek().Site == works && repair.Players[0].Units.Count == unitsBefore
+                  && ((City)works).ProductionQueue.Count == 0,
+                $"a finished repair mission puts no unit on the map: it waits for the player to choose its satellite (launches {repair.RepairLaunches.Count}, deficit {repair.Players[0].InDeficit}, units {repair.Players[0].Units.Count} was {unitsBefore}, queue {((City)works).ProductionQueue.Count})");
+            Player owner = repair.Players[0];
+
+            // A repair lifting off in the round its satellite runs out holds it up for the crew
+            Game rescue = Plain(20, 10);
+            rescue.Players[0].IsAI = false;
+            rescue.Players[0].AddResource(ResourceType.Gold, 100);
+            rescue.Players[0].AddResource(ResourceType.Oil, 100);
+            Structure pad = AddCity(rescue, 0, 3, 3);
+            var lastRound = Place(rescue, new OrbitingSatellite { Orbit = OrbitType.Vertical }, 0, 10, 2);
+            lastRound.TurnsToLive = 1;
+            ((City)pad).ProductionQueue.Enqueue(new UnitProductionOrder(typeof(SatelliteRepairMission), "Satellite Repair Mission"));
+            ((City)pad).CurrentProductionProgress = 100000;
+            Round(rescue);
+            Check(lastRound.Life > 0 && lastRound.TurnsToLive == 1 && rescue.RepairLaunches.Count == 1 && rescue.Crashes.Count == 0,
+                "a satellite whose time runs out in the round its owner's repair mission lifts off is held up for the crew");
+            rescue.RepairLaunches.Clear();
+            Round(rescue);
+            Check(lastRound.Life == 0 && rescue.Crashes.Count == 1, "and falls the round after if the crew went to another");
+
+            int ttl = up.TurnsToLive;
+            Check(repair.RepairSatellite(up, owner) == Game.RepairRounds && up.TurnsToLive == ttl + 5, "a repair adds 5 rounds");
+            owner.HasHighTechnology2 = true;
+            Check(repair.RepairSatellite(up, owner) == Game.RepairRoundsAdvanced && up.TurnsToLive == ttl + 12, "with High Technology 2, 7");
+
+            owner.HasHighTechnology2 = false;
+            owner.HasHighTechnology = false;
+            owner.AddResource(ResourceType.Oil, 50);
+            owner.AddResource(ResourceType.Uranium, 50);
+            works.Population = 200;
+            Check(!CivicUpgrades.CanBuyHighTechnology2(owner, works, out string? why) && why!.Contains("High Technology"), "High Technology 2 needs High Technology");
+            owner.HasHighTechnology = true;
+            Check(CivicUpgrades.BuyHighTechnology2(owner, works) && owner.HasHighTechnology2, "and can be bought once it is had");
+
+            // Steering: any square on its flight path before its time runs out, with High Technology 2
+            Game aim = Plain(60, 10);
+            aim.Players[0].IsAI = false;
+            var steered = Place(aim, new OrbitingSatellite { Orbit = OrbitType.Horizontal }, 0, 1, 5);
+            steered.TurnsToLive = 3;
+            var path = aim.FlightPath(steered);
+            Check(path.Count == 1 + 2 * OrbitingSatellite.StepsPerRound && path[0].At.Equals(new TilePosition(1, 5)) && path[0].Round == 1
+                  && path.Last().At.Equals(new TilePosition(21, 5)) && path.Last().Round == 2,
+                $"its flight path is where it is, then 10 squares for each round it still moves; in its last round it falls first ({path.Count} squares)");
+            Player pilot = aim.Players[0];
+            Check(!aim.SetCrashTarget(steered, pilot, new TilePosition(15, 5), out _), "steering it down needs High Technology 2");
+            pilot.HasHighTechnology2 = true;
+            Check(!aim.SetCrashTarget(steered, pilot, new TilePosition(30, 5), out _) && !aim.SetCrashTarget(steered, pilot, new TilePosition(15, 6), out _),
+                "a square past its time, or off its path, cannot be chosen");
+            Check(aim.SetCrashTarget(steered, pilot, new TilePosition(15, 5), out _) && steered.CrashTarget.Equals(new TilePosition(15, 5)), "a square on its path can");
+            var underneath = Place(aim, new Army(), 1, 16, 6);
+            Round(aim);
+            Check(steered.Life > 0 && steered.Position.Equals(new TilePosition(11, 5)), "it keeps flying until its path reaches the target");
+            Round(aim);
+            Check(steered.Life == 0 && aim.Crashes.Last().At.Equals(new TilePosition(15, 5)) && aim.Crashes.Last().Steered && underneath.Life == 0,
+                "and comes down on it in that round, with the same blast");
+            Check(NewsDesk.Compose(aim, humanId: 1, new Random(2)).Any(h => h.Contains("on purpose")), "the news says it was brought down on purpose");
+            Check(aim.FlightPath(Place(aim, new GeosynchronousSatellite(), 0, 40, 2)).Count == 1, "a geosynchronous satellite's path is the square it holds");
+        }
+
         private static void SatelliteLaunches()
         {
             // Ten squares a round, every step recorded for the replay, wrapping at the edge of the world
@@ -2967,6 +3083,11 @@ Section("Aircraft fly in a straight line", AirPaths);
                 "a satellite built at a city is recorded as a launch from that city, for the window to show");
             Check(game.SatellitesLaunched == 1 && game.News.Any(n => n.Kind == NewsKind.FirstSatellite && n.SubjectId == 0),
                 "the game's first satellite is news");
+            Unit launched = game.Launches.Peek().Satellite;
+            TilePosition launchedAt = launched.Position;
+            Check(game.LaunchedThisRound.Contains(launched) && !game.SatelliteMoves.Any(m => m.Unit == launched),
+                "a satellite stays where it was launched on its launch round, so the window can show it arriving last");
+            game.Launches.Clear();
             var headlines = NewsDesk.Compose(game, humanId: 1, new Random(3));
             Check(headlines.Any(h => h.Contains("SPECIAL REPORT") && h.Contains("first satellite") && h.Contains("Curie") || h.Contains("SPECIAL REPORT") && h.Length > 160),
                 "it is an ENN special report, heard by every player, with a commentator on it: " + string.Join(" / ", headlines));
@@ -2974,6 +3095,9 @@ Section("Aircraft fly in a straight line", AirPaths);
             ((City)theirs).ProductionQueue.Enqueue(new MainWindow.SatelliteProductionOrder(typeof(OrbitingSatellite), "Orbiting Satellite", OrbitType.Horizontal));
             ((City)theirs).CurrentProductionProgress = 100000;
             Round(game);
+            Check(!game.LaunchedThisRound.Contains(launched) && game.SatelliteMoves.Count(m => m.Unit == launched) == OrbitingSatellite.StepsPerRound
+                  && !launched.Position.Equals(launchedAt),
+                "and starts its orbit the round after");
             Check(game.SatellitesLaunched == 2 && !game.News.Any(n => n.Kind == NewsKind.FirstSatellite), "the second launch is not a special report");
         }
 

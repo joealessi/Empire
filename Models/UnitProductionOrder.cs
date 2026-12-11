@@ -66,6 +66,8 @@ public class UnitProductionOrder
             { typeof(OrbitingSatellite),       Price((ResourceType.Gold,2),(ResourceType.Steel,5),(ResourceType.Oil,3),(ResourceType.Uranium,1)) },
             { typeof(ASATSatellite),           Price((ResourceType.Gold,2),(ResourceType.Steel,8),(ResourceType.Oil,5),(ResourceType.Uranium,2)) },
             { typeof(GeosynchronousSatellite), Price((ResourceType.Gold,3),(ResourceType.Steel,9),(ResourceType.Oil,6),(ResourceType.Uranium,1)) },
+            // A rocket and a crew, no satellite: a little over half an orbiting satellite. A starting price.
+            { typeof(SatelliteRepairMission),  C(2, 4, 3) },
         };
 
     // How much work a unit is to build, in tens of production points. Build time used to
@@ -79,6 +81,7 @@ public class UnitProductionOrder
         { typeof(AntiAircraft), 2 }, { typeof(Spy), 3 }, { typeof(Fighter), 4 }, { typeof(Bomber), 6 }, { typeof(Tanker), 3 },
         { typeof(PatrolBoat), 2 }, { typeof(Destroyer), 3 }, { typeof(Submarine), 6 }, { typeof(Carrier), 8 }, { typeof(Battleship), 9 },
         { typeof(Transport), 3 }, { typeof(OrbitingSatellite), 5 }, { typeof(ASATSatellite), 8 }, { typeof(GeosynchronousSatellite), 9 },
+        { typeof(SatelliteRepairMission), 4 },
     };
 
     /// <summary>Production points a unit takes to build.</summary>

@@ -15,6 +15,7 @@
         Attack = 0;
         Defense = 0;
         VisionRadius = 10;
+        TurnsToLive = LifetimeOrbiting;
         Orbit = OrbitType.Polar;
     }
 

@@ -6,7 +6,7 @@ public enum NewsKind
 {
     Battle, StructureCaptured, StructureDestroyed, PlayerEliminated, HydrogenBomb,
     SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, MarketWatch,
-    RoadsOpened, HighwaysOpened, FirstSatellite
+    RoadsOpened, HighwaysOpened, FirstSatellite, SatelliteDown
 }
 
 /// <summary>
@@ -26,6 +26,8 @@ public class NewsEvent
     public string Promotion;                // "Veteran" or "Elite" when the winner was promoted
     public string Place;                    // a structure's name
     public bool Retracted;                  // a fight the player broke off: it did not happen
+    public int Casualties;                  // a satellite's fall: units lost on the ground
+    public bool Steered;                    // a satellite's fall: brought down on a chosen target
 
     // Market Watch: each traded resource's price now, and when Market Watch last ran
     public List<(ResourceType Resource, double Now, double Before)> Prices;
@@ -151,7 +153,7 @@ public static class NewsDesk
         {
             NewsKind.Battle => item.ActorId == humanId || item.SubjectId == humanId,
             NewsKind.StructureCaptured or NewsKind.StructureDestroyed or NewsKind.PlayerEliminated or NewsKind.HydrogenBomb
-                or NewsKind.MarketWatch or NewsKind.FirstSatellite => true,   // the first satellite is seen by everyone
+                or NewsKind.MarketWatch or NewsKind.FirstSatellite or NewsKind.SatelliteDown => true,   // the sky is seen by everyone
             _ => item.SubjectId == humanId
         };
 
@@ -178,7 +180,8 @@ public static class NewsDesk
         void Add(string headline, NewsCommentators.Topic? topic)
         {
             if (headline == null) return;
-            bool must = topic == NewsCommentators.Topic.HydrogenBomb || topic == NewsCommentators.Topic.Space;
+            bool must = topic == NewsCommentators.Topic.HydrogenBomb || topic == NewsCommentators.Topic.Space
+                        || topic == NewsCommentators.Topic.Reentry;
             if (topic.HasValue && (must || (comments < MostComments && random.Next(2) == 0)))
             {
                 string remark = NewsCommentators.Comment(topic.Value, random);
@@ -226,6 +229,7 @@ public static class NewsDesk
         NewsKind.Recovered => NewsCommentators.Topic.Recovered,
         NewsKind.AircraftLost => NewsCommentators.Topic.AircraftLost,
         NewsKind.FirstSatellite => NewsCommentators.Topic.Space,
+        NewsKind.SatelliteDown => NewsCommentators.Topic.Reentry,
         _ => null
     };
 
@@ -295,6 +299,17 @@ public static class NewsDesk
                 return $"{opener} {Possessive(subject)} {item.SubjectUnit?.ToLowerInvariant() ?? "aircraft"} has gone down out of fuel. No survivors are expected.";
             case NewsKind.RoadsOpened:
                 return $"{opener} {subject} has opened roads between every city and base. Tank crews report the mountain passes are now a scenic drive.";
+            case NewsKind.SatelliteDown:
+            {
+                string satellite = item.SubjectUnit?.ToLowerInvariant() ?? "satellite";
+                string where = item.Place != null ? $"near {item.Place}" : "in open country";
+                string toll = item.Casualties == 0 ? "No losses are reported on the ground."
+                            : item.Casualties == 1 ? "One unit on the ground was lost."
+                            : $"{item.Casualties} units on the ground were lost.";
+                return item.Steered
+                    ? $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} {satellite} has been brought down out of orbit on purpose, {where}. {toll}"
+                    : $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} {satellite} has fallen out of orbit, burning across the sky before coming down {where}. {toll}";
+            }
             case NewsKind.FirstSatellite:
                 return $"ENN SPECIAL REPORT. We interrupt this broadcast: {subject} has put the world's first satellite into orbit. "
                      + "Look up tonight. For the first time, something up there is looking back.";

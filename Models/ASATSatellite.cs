@@ -11,6 +11,7 @@ public class ASATSatellite : Satellite
         Attack = 0;
         Defense = 0;
         VisionRadius = 2;
+        TurnsToLive = LifetimeASAT;
     }
 
     public TilePosition GetNextOrbitPosition(Map map)

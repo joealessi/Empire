@@ -11,6 +11,8 @@ public static class CivicUpgrades
                      CostTreasury = 30, CostMilitary1 = 40, CostMilitary2 = 40, CostConscript = 8,
                      CostRepair = 12, SteelCostMilitary2 = 10,
                      CostHighTechnology = 50, OilCostHighTechnology = 3,
+                     // High Technology 2: starting prices, to be tuned by play
+                     CostHighTechnology2 = 30, OilCostHighTechnology2 = 5, UraniumCostHighTechnology2 = 2,
                      CostHydrogenBomb = 15, UraniumCostHydrogenBomb = 4,
                      CostMarket = 20,
                      // Roads and Highways: empire-wide, like the Market. Starting prices, to be tuned by play.
@@ -37,6 +39,7 @@ public static class CivicUpgrades
     public static string EffectMilitary1 => $"+{MilitaryLife} life for every Army you have or build";
     public static string EffectMilitary2 => $"+{MilitaryLife} life for every Tank you have or build";
     public static string EffectHighTechnology => "Shows uranium on the map and lets you mine it";
+    public static string EffectHighTechnology2 => $"Satellite repair missions add {Game.RepairRoundsAdvanced} rounds, not {Game.RepairRounds}; steer a falling satellite onto a target";
     public static string EffectHydrogenBomb => $"One bombing run that cannot miss: {Game.HydrogenBombDamage} damage";
     public static string EffectConscript => "Raises an Army beside this structure at once";
     public static string EffectRepair => $"Restores up to {RepairAmount} life to this structure";
@@ -209,8 +212,29 @@ public static class CivicUpgrades
         return true;
     }
 
+    /// <summary>High Technology 2, for the whole empire: needs High Technology.</summary>
+    public static bool CanBuyHighTechnology2(Player p, Structure s, out string? reason)
+    {
+        reason = p.HasHighTechnology2 ? "You already have it."
+               : !p.HasHighTechnology ? "Needs High Technology."
+               : p.GetResource(ResourceType.Oil) < OilCostHighTechnology2 ? $"Needs {OilCostHighTechnology2} oil."
+               : p.GetResource(ResourceType.Uranium) < UraniumCostHighTechnology2 ? $"Needs {UraniumCostHighTechnology2} uranium."
+               : s.Population - CostHighTechnology2 < 1 ? $"Needs {CostHighTechnology2 + 1} populace here."
+               : null;
+        return reason == null;
+    }
+
+    public static bool BuyHighTechnology2(Player p, Structure s)
+    {
+        if (!CanBuyHighTechnology2(p, s, out _) || !SpendPop(s, CostHighTechnology2)) return false;
+        p.AddResource(ResourceType.Oil, -OilCostHighTechnology2);
+        p.AddResource(ResourceType.Uranium, -UraniumCostHighTechnology2);
+        p.HasHighTechnology2 = true;
+        return true;
+    }
+
     /// <summary>
-    /// One hydrogen bomb, for one bombing run (Game.DropHydrogenBomb). It needs High
+    /// One hydrogen bomb, for one bombing run(Game.DropHydrogenBomb). It needs High
     /// Technology, Industry at the structure that builds it, uranium and people, and is
     /// spent when a bomber takes off with it: the player holds one at most, and buys again.
     /// Uranium comes in at a quarter a round from each mine, so four is sixteen mine-rounds.

@@ -1,0 +1,31 @@
+<Window x:Class="EmpireGame.MissionControlWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Mission Control"
+        Width="820"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="#141B2B">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="HeadingText" Text="MISSION CONTROL" FontSize="20" FontWeight="Bold" Foreground="#FFD43B"/>
+        <TextBlock x:Name="IntroText" Grid.Row="1" TextWrapping="Wrap" Foreground="#AAB6C6" FontSize="12" Margin="0,4,0,12"/>
+
+        <!-- One card per satellite, least time left first, built in code -->
+        <ScrollViewer x:Name="RowsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="RowsPanel"/>
+        </ScrollViewer>
+
+        <TextBlock x:Name="UpgradeText" Grid.Row="3" TextWrapping="Wrap" FontSize="12" Margin="0,10,0,0"/>
+        <Button x:Name="CloseButton" Grid.Row="4" Content="Close" Width="110" HorizontalAlignment="Right" Margin="0,12,0,0"
+                IsCancel="True" Click="Close_Click"/>
+    </Grid>
+</Window>
