@@ -1,0 +1,38 @@
+<Window x:Class="EmpireGame.LaunchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Launch"
+        Width="560" Height="700"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FontFamily="Segoe UI" KeyDown="Window_KeyDown" MouseLeftButtonDown="Window_MouseLeftButtonDown">
+    <!-- A satellite going up: countdown, liftoff, the climb from blue sky into space, and the satellite
+         unfolding in orbit (LaunchWindow.xaml.cs draws it frame by frame from one clock) -->
+    <Border Margin="16" CornerRadius="16" BorderThickness="1.5" BorderBrush="{StaticResource BorderStrongBrush}"
+            Background="#0D1320">
+        <Border.Effect>
+            <DropShadowEffect Color="Black" BlurRadius="30" ShadowDepth="0" Opacity="0.7"/>
+        </Border.Effect>
+        <Grid Margin="20">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <StackPanel Grid.Row="0" HorizontalAlignment="Center" Margin="0,0,0,10">
+                <TextBlock x:Name="TitleText" Text="LAUNCH" FontSize="26" FontWeight="Bold" Foreground="#FFC061" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="SubtitleText" FontSize="14" Foreground="#AAB6C6" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+            </StackPanel>
+
+            <Border Grid.Row="1" CornerRadius="10" ClipToBounds="True" BorderThickness="1" BorderBrush="#33415A">
+                <Canvas x:Name="Scene" Width="488" Height="480" ClipToBounds="True"/>
+            </Border>
+
+            <TextBlock Grid.Row="2" x:Name="CaptionText" FontSize="15" FontWeight="SemiBold" Foreground="White"
+                       TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" Margin="0,12,0,4" MinHeight="40"/>
+            <Button Grid.Row="3" x:Name="ContinueButton" Content="Skip" Width="140" Height="36" HorizontalAlignment="Center"
+                    Click="ContinueButton_Click"/>
+        </Grid>
+    </Border>
+</Window>

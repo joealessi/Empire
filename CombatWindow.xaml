@@ -200,6 +200,12 @@
                        TextWrapping="Wrap"
                        Margin="0,0,0,0"/>
 
+            <!-- Focus: shows the battle on the map (MainWindow moves the map, and this window aside). Hidden
+                 when nobody has asked to be told (FocusRequested unset, as in the preview stills). -->
+            <Button x:Name="FocusButton" Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                    Height="30" Padding="10,0" Margin="0,2,0,0" Click="FocusButton_Click" Visibility="Collapsed"
+                    ToolTip="Show where this battle is on the map (F)"/>
+
             <!-- Instructions and Buttons -->
             <StackPanel Grid.Row="3" Margin="0,8,0,4">
                 <TextBlock x:Name="SpaceInstruction"

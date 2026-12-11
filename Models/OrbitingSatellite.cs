@@ -1,7 +1,11 @@
 ﻿public class OrbitingSatellite : Satellite
 {
+    /// <summary>Tiles an orbiting satellite moves each round. It was 1: a satellite took a hundred rounds to
+    /// cross a large map and looked parked. The window replays the steps (Game.SatelliteMoves).</summary>
+    public const int StepsPerRound = 10;
+
     public OrbitType Orbit { get; set; }
-    
+
     public OrbitingSatellite()
     {
         MaxMovementPoints = 0; // Moves automatically

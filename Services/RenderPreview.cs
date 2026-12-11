@@ -40,6 +40,10 @@ namespace EmpireGame
             SaveRoadPreviews(folder);
 
             SaveCombatWindow(Path.Combine(folder, "combat_window.png"));
+            SaveCombatWindow(Path.Combine(folder, "combat_window_focus.png"), withFocus: true);
+            SaveLaunch(Path.Combine(folder, "launch_countdown.png"), 1.0);
+            SaveLaunch(Path.Combine(folder, "launch_ascent.png"), LaunchWindow.Countdown + 1.7);
+            SaveLaunch(Path.Combine(folder, "launch_orbit.png"), LaunchWindow.Length);
             SaveIconSheet(Path.Combine(folder, "icons.png"));
             SaveStartForm(Path.Combine(folder, "start_form.png"), new StartChoices());
             SaveStartForm(Path.Combine(folder, "start_form_7.png"), new StartChoices { Opponents = 7 });   // the tallest it gets
@@ -318,7 +322,29 @@ namespace EmpireGame
 
         // The combat window laid out off-screen, frozen after the second round of a made-up
         // fight. A layout check only: the animations cannot be seen in a still.
-        private static void SaveCombatWindow(string path)
+        private static void SaveCombatWindow(string path) => SaveCombatWindow(path, withFocus: false);
+
+        // The launch window at one moment of its show (seconds from the start)
+        private static void SaveLaunch(string path, double seconds)
+        {
+            var game = new Game(4, 4, 2, 0, 0, 0);
+            var satellite = Place(game, new OrbitingSatellite { Orbit = OrbitType.Horizontal }, 0, 1, 1);
+            var window = new LaunchWindow(satellite, null, "Commander");
+            PixelTheme.Apply(window);
+            window.ShowAt(seconds);
+            var root = (System.Windows.FrameworkElement)window.Content;
+            var size = new System.Windows.Size(window.Width, window.Height);
+            root.Measure(size);
+            root.Arrange(new System.Windows.Rect(size));
+            root.UpdateLayout();
+            var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            target.Render(root);
+            Save(target, path);
+            window.Close();
+        }
+
+        // withFocus: as the game opens it, with the Focus button(the plain still stays comparable with earlier runs)
+        private static void SaveCombatWindow(string path, bool withFocus)
         {
             var game = new Game(4, 4, 2, 0, 0, 0);
             game.Players[0].Name = "Commander";
@@ -340,6 +366,7 @@ namespace EmpireGame
             result.Rounds.Add(new CombatRound { AttackerRoll = 22, AttackerScore = 29, DefenderRoll = 88, DefenderScore = 92, AttackerWon = false, AttackerLifeAfter = 3, DefenderLifeAfter = 4 });
 
             var window = new CombatWindow(result, game.Players);
+            if (withFocus) window.FocusRequested = _ => { };
             PixelTheme.Apply(window);   // as the Loaded handler would on screen
             window.ShowRoundForPreview(1);
 

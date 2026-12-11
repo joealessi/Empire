@@ -75,6 +75,8 @@ namespace EmpireGame
             Section("The Resources toggle", ResourcesToggle);
             Section("The Economy window adds up", EconomyAddsUp);
             Section("Resource icons follow the art style", ResourceIconsFollowStyle);
+            Section("The combat window's Focus button", CombatFocus);
+            Section("Satellites: ten squares a round, launches and the first-launch report", SatelliteLaunches);
 Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -2934,6 +2936,70 @@ Section("Aircraft fly in a straight line", AirPaths);
             me.Gold = 41; me.Steel = 12; me.Oil = 7;
             game.UpdateSupplyLines();
             return game;
+        }
+
+        private static void SatelliteLaunches()
+        {
+            // Ten squares a round, every step recorded for the replay, wrapping at the edge of the world
+            Game sky = Plain(30, 8);
+            var sat = Place(sky, new OrbitingSatellite { Orbit = OrbitType.Horizontal }, 0, 2, 2);
+            Round(sky);
+            Check(sat.Position.Equals(new TilePosition(2 + OrbitingSatellite.StepsPerRound, 2)), $"an orbiting satellite moves {OrbitingSatellite.StepsPerRound} squares a round (at x={sat.Position.X})");
+            var steps = sky.SatelliteMoves.Where(m => m.Unit == sat).ToList();
+            Check(steps.Count == OrbitingSatellite.StepsPerRound && steps.All(m => Math.Max(Math.Abs(m.To.X - m.From.X), Math.Abs(m.To.Y - m.From.Y)) == 1)
+                  && steps.Zip(steps.Skip(1)).All(p => p.First.To.Equals(p.Second.From)),
+                "and every step is recorded, one square at a time, for the window to animate");
+            sat.Position = new TilePosition(25, 2);
+            sky.Map.GetTile(new TilePosition(12, 2)).Units.Remove(sat);
+            sky.Map.GetTile(sat.Position).Units.Add(sat);
+            Round(sky);
+            Check(sat.Position.Equals(new TilePosition(5, 2)) && sky.Map.GetTile(sat.Position).Units.Contains(sat),
+                "it wraps round the edge of the world and ends on the right tile");
+
+            // A satellite finished at a city is a launch; the game's first is ENN news for everyone
+            Game game = Plain(12, 8);
+            var mine = AddCity(game, 0, 2, 2);
+            var theirs = AddCity(game, 1, 9, 5);
+            ((City)mine).ProductionQueue.Enqueue(new MainWindow.SatelliteProductionOrder(typeof(OrbitingSatellite), "Orbiting Satellite", OrbitType.Vertical));
+            ((City)mine).CurrentProductionProgress = 100000;
+            Round(game);
+            Check(game.Launches.Count == 1 && game.Launches.Peek().Satellite is OrbitingSatellite && game.Launches.Peek().Site == mine,
+                "a satellite built at a city is recorded as a launch from that city, for the window to show");
+            Check(game.SatellitesLaunched == 1 && game.News.Any(n => n.Kind == NewsKind.FirstSatellite && n.SubjectId == 0),
+                "the game's first satellite is news");
+            var headlines = NewsDesk.Compose(game, humanId: 1, new Random(3));
+            Check(headlines.Any(h => h.Contains("SPECIAL REPORT") && h.Contains("first satellite") && h.Contains("Curie") || h.Contains("SPECIAL REPORT") && h.Length > 160),
+                "it is an ENN special report, heard by every player, with a commentator on it: " + string.Join(" / ", headlines));
+
+            ((City)theirs).ProductionQueue.Enqueue(new MainWindow.SatelliteProductionOrder(typeof(OrbitingSatellite), "Orbiting Satellite", OrbitType.Horizontal));
+            ((City)theirs).CurrentProductionProgress = 100000;
+            Round(game);
+            Check(game.SatellitesLaunched == 2 && !game.News.Any(n => n.Kind == NewsKind.FirstSatellite), "the second launch is not a special report");
+        }
+
+        private static void CombatFocus()
+        {
+            Game game = Plain(10, 6);
+            var attacker = Place(game, new Tank(), 0, 2, 2);
+            var defender = Place(game, new Army(), 1, 3, 2);
+            CombatResult Fight(Unit? against, Structure? structure)
+            {
+                var result = new CombatResult { Attacker = attacker, AttackerInitialLife = attacker.Life, AttackerOriginalPosition = attacker.Position };
+                if (against != null) { result.Defender = against; result.DefenderInitialLife = against.Life; }
+                if (structure != null) result.DefendingStructure = structure;
+                return result;
+            }
+
+            var fight = new CombatWindow(Fight(defender, null), game.Players);
+            Check(fight.BattleTile.Equals(defender.Position), "the battle is where the defender stands");
+            Check(fight.FocusButton.Visibility != System.Windows.Visibility.Visible, "with nobody to show it, there is no Focus button");
+            TilePosition? asked = null;
+            fight.FocusRequested = at => asked = at;
+            Check(fight.FocusButton.Visibility == System.Windows.Visibility.Visible, "once the map can show it, the button appears");
+            fight.FocusButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Check(asked.HasValue && asked.Value.Equals(defender.Position), "pressing it asks the map to show the battle's tile");
+            fight.Close();
+            // (Attacks on a city or base never open the combat window: they are shown on the map.)
         }
 
         private static void ResourceIconsFollowStyle()

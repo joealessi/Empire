@@ -33,7 +33,23 @@ Empire Remastered is a turn-based strategy game built with C# / .NET 8.0 and WPF
 - **AI movement is replayed, not drawn live.** An AI turn runs in one synchronous call with nothing rendered. `AIController` records every tile-to-tile move in `MovesThisTurn` through `RecordMove` (leaving storage, ordinary movement, advancing after combat, boarding and landing), and `MainWindow.ReplayAiMovesAsync` then shows the steps the player could see: each unit involved is placed at its start, hidden from the bitmap (`_hiddenUnits`), and slid along its steps in turn; Space or Escape skips. Any new AI code that changes a unit's position must call `RecordMove`, or that move will not be shown; the self-test checks the record has no gaps. The replay shows the map as the AI left it, so a unit destroyed during the turn is already gone when the replay starts; combat replays still follow after all AI turns.
 - **`Services/MapEffects.cs`** plays self-removing effects on the effects layer: `Impact`, `Blast`, `CapturePulse`, `FloatingText`. `MainWindow.ShowStructureHit` uses them for attacks on bases, cities and mines. AI hits on a human player's structure and bombing-run strikes reach it through `Game.PendingCombatReplays`: a result with no `Defender` but a `DefendingStructure` is played on the map instead of in the combat window (`CombatResult.DamageDealt` carries the amount).
 
-**Combat window** (`CombatWindow.xaml(.cs)`) replays a fight already resolved by `Game.CalculateCombat`: life as pips, each round's scores as two opposing bars, lunge and recoil animations. Its contract with callers is fixed and is spelled out in the class comment — in particular the constructor rewinds both units' `Life`, and the callers read `Life`, `AttackerWon`, `DefenderWon` and `AttackerRetreated` afterwards. Change the presentation freely; do not change what those hold when the window closes.
+**Satellites going up and going round.** An orbiting satellite moves `OrbitingSatellite.StepsPerRound` (10) tiles a
+round; `Game.MoveOrbitingSatellite` records every step in `Game.SatelliteMoves` (cleared at the start of each round's
+mechanics, not saved), and `MainWindow` replays them through `ReplayAiMovesAsync` once the AI turns are done. That
+replay slides only one-tile steps: an orbit wrapping round the world's edge jumps instead of sliding across the map.
+A satellite finished in `ProcessProduction` calls `RecordLaunch`, which queues it on `Game.Launches` and, for the
+game's first satellite by anyone (`Game.SatellitesLaunched`, saved), reports `NewsKind.FirstSatellite`: world news,
+told as an ENN special report with a commentator always on it (`Topic.Space`). `ShowLaunches` opens a
+`LaunchWindow` for each of the human's own launches, then plays the news. `LaunchWindow` draws its whole show from
+one clock (`Show(seconds)`), so a click or key skips to the end and the preview can draw any moment (`launch_*.png`).
+
+**Combat window Focus** (top right, or F): `CombatWindow.BattleTile` (the defender's tile, taken when the window
+opens) is passed to `FocusRequested`, which both callers in `MainWindow` set to `FocusOnBattle`. The window is modal
+and covers the middle of the screen, so the map brings the battle in a quarter of the way across rather than to the
+centre, flashes the tile, and moves the combat window to the other side of the screen. The button shows only when
+`FocusRequested` is set (not in the preview stills).
+
+**Combat window** (`CombatWindow.xaml(.cs)`) replays a fight already resolved by `Game.CalculateCombat`:life as pips, each round's scores as two opposing bars, lunge and recoil animations. Its contract with callers is fixed and is spelled out in the class comment — in particular the constructor rewinds both units' `Life`, and the callers read `Life`, `AttackerWon`, `DefenderWon` and `AttackerRetreated` afterwards. Change the presentation freely; do not change what those hold when the window closes.
 
 **Cargo: transports and carriers.** The rules are in `Game.cs` (`CanBoard`, `BoardTransport`, `GetUnloadTiles`, `UnloadFromTransport`, `LaunchFromCarrier`), so the player's interface and the AI use the same ones. A unit aboard is off the map at (-1,-1), stays in its owner's `Units`, and has `Unit.CarriedBy` set to its vessel. Boarding and landing each end the unit's move for the turn; a unit lands only on a free neighbouring tile it can stand on (no enemy unit, no structure that is not its owner's), so an assault from the sea takes a turn ashore first. Combat removes a sunk ship in several places; each calls `Game.PurgeLostCargo()` afterwards, which is what removes its passengers. Any new code path that destroys a unit must do the same. In the interface, a land unit boards by right-clicking its own adjacent transport, and a transport puts a passenger ashore by right-clicking adjacent land or through the cargo panel buttons.
 
