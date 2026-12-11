@@ -46,6 +46,10 @@ public class Player
     // bombing run. One at a time: it must be used before another can be bought.
     public int HydrogenBombs { get; set; }
 
+    // ICBMs this player has fired, ever (Game.FireICBM). The strike queue is drained every round, so an AI deciding
+    // whether an enemy has used one needs a count that lasts; saved with the other plain values.
+    public int ICBMsFired { get; set; }
+
     // Upkeep (Services/Upkeep.cs). UpkeepCredit holds the part of a unit of gold or oil
     // already taken from the stockpile and not yet used, the counterpart of
     // ResourceAccumulators for income. InDeficit: some unit went unpaid this turn, and

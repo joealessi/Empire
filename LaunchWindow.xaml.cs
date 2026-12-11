@@ -87,10 +87,11 @@ namespace EmpireGame
             satelliteName = NameOf(unit);
             string orbitLine = unit switch
             {
-                OrbitingSatellite orbiting => $"{orbiting.Orbit} orbit, {OrbitingSatellite.StepsPerRound} squares a round",
-                OrbitalStation station => $"{station.Orbit} orbit, {OrbitingSatellite.StepsPerRound} squares a round, docks for {OrbitalStation.DockCapacity} shuttles",
+                OrbitingSatellite orbiting => $"{Game.OrbitName(orbiting.Orbit)} orbit, {OrbitingSatellite.StepsPerRound} squares a round",
+                OrbitalStation station => $"{Game.OrbitName(station.Orbit)} orbit, {OrbitingSatellite.StepsPerRound} squares a round, docks for {OrbitalStation.DockCapacity} shuttles",
                 ASATSatellite => "Polar orbit, hunting enemy satellites",
                 GeosynchronousSatellite => "Geosynchronous: choose where over the world it will hold station",
+                MissileDefenceSatellite => $"Choose the square it guards: it stops {MissileDefenceSatellite.InterceptChance * 100:0}% of enemy ICBMs aimed within {MissileDefenceSatellite.FootprintRadius} squares",
                 _ => "In orbit"
             };
             if (unit is Satellite up) orbitLine += $", {up.TurnsToLive} rounds of life";

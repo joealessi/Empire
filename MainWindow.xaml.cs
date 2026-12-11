@@ -126,6 +126,9 @@ namespace EmpireGame
             crashTargetSatellite = null;
             dropShuttle = null;
             dropStation = null;
+            icbmToFire = null;
+            icbmSite = null;
+            icbmTarget = null;
 
             // Use settings from the start form
             int mapSize = gameSettings.MapSize;
@@ -1542,6 +1545,7 @@ namespace EmpireGame
             RenderWaypointOverlay();
             RenderCrashSight();
             RenderDropSight();
+            RenderIcbmSight();
             UpdateMinimap(humanPlayer);
         }
 
@@ -2108,6 +2112,12 @@ namespace EmpireGame
                 // A double-click on a valid target chooses it and launches
                 if (clickCount == 2 && StartBombingRunButton.IsEnabled && _pendingBombTarget.HasValue && _pendingBombTarget.Value.Equals(tilePos))
                     StartBombingRunButton_Click(this, new RoutedEventArgs());
+                return;
+            }
+
+            if (icbmToFire != null)
+            {
+                HandleIcbmTargetClick(tilePos, clickCount);
                 return;
             }
 
@@ -3722,11 +3732,14 @@ namespace EmpireGame
         }
         private void MotorPoolList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            // A shuttle stands on no ground: it leaves the motor pool only by launch
-            bool shuttle = GetSelectedMotorUnit() is Shuttle;
-            DeployMotorButton.IsEnabled = MotorPoolList.SelectedIndex >= 0 && !shuttle;
+            // A shuttle or an ICBM stands on no ground: it leaves the motor pool only by launch
+            Unit? chosen = GetSelectedMotorUnit();
+            bool shuttle = chosen is Shuttle, missile = chosen is ICBM;
+            DeployMotorButton.IsEnabled = MotorPoolList.SelectedIndex >= 0 && !(chosen != null && Game.LeavesOnlyByLaunch(chosen));
             LaunchShuttleButton.Visibility = shuttle ? Visibility.Visible : Visibility.Collapsed;
             LaunchShuttleButton.IsEnabled = shuttle && game.StationOf(game.CurrentPlayer) != null;
+            LaunchICBMButton.Visibility = missile ? Visibility.Visible : Visibility.Collapsed;
+            LaunchICBMButton.IsEnabled = missile && selectedStructure?.OwnerId == game.CurrentPlayer.PlayerId;
         }
 
         private void BarracksList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -4484,6 +4497,13 @@ namespace EmpireGame
             }
             if (city != null && game.StationOf(player) != null)
                 AddUnit("Shuttle", typeof(Shuttle));
+
+            // The nuclear missile needs High Technology; it waits in this structure's motor pool until it is fired. The
+            // missile defence satellite holds station like the geosynchronous one and, like it, needs no upgrade: its
+            // uranium is the bar.
+            if (player.HasHighTechnology)
+                AddUnit("ICBM", typeof(ICBM));
+            AddUnit("Missile Defence Satellite", typeof(MissileDefenceSatellite));
 
             // A repair mission, once there is a satellite up to repair. The satellite is chosen at liftoff.
             if (game.SatellitesInOrbit(player).Count > 0)
@@ -6288,6 +6308,9 @@ namespace EmpireGame
             // So is a landing square half chosen: the station moves on, and the next turn starts clean
             if (dropShuttle != null)
                 EndShuttleDrop();
+            // And a missile's target half chosen: the missile stays in its motor pool
+            if (icbmToFire != null)
+                EndIcbmTargeting();
 
             // Check if any units still have movement points remaining
             List<Unit> unitsWithMovement = game.CurrentPlayer.Units
@@ -6394,6 +6417,7 @@ namespace EmpireGame
                 await ReplayAiMovesAsync(game.SatelliteMoves.ToList(), "Satellites", "Satellites in orbit...  (Space to skip)");
             await ShowCrashesAsync();
             await ShowShuttleDropsAsync();
+            await ShowMissileStrikesAsync();   // the AI's ICBMs, after the AI turns as the falls are
             foreach (Unit satellite in arriving)
             {
                 _hiddenUnits.Remove(satellite);
@@ -6549,6 +6573,9 @@ namespace EmpireGame
             crashTargetSatellite = null;
             dropShuttle = null;
             dropStation = null;
+            icbmToFire = null;
+            icbmSite = null;
+            icbmTarget = null;
 
             gameSettings = loaded.Settings;
             game = loaded.Game;
@@ -7462,6 +7489,20 @@ namespace EmpireGame
                 return;
             }
 
+            // While an ICBM's target is being chosen, Enter fires and Esc calls it off. Enter is taken here even with
+            // no target yet, or it would end the turn.
+            if (icbmToFire != null && !IsTypingTarget(Keyboard.FocusedElement) && (e.Key == Key.Enter || e.Key == Key.Escape))
+            {
+                if (e.Key == Key.Escape)
+                {
+                    EndIcbmTargeting();
+                    AddMessage("Missile launch cancelled. It stays in the motor pool.", MessageType.Info);
+                }
+                else FireChosenIcbm();
+                e.Handled = true;
+                return;
+            }
+
             // Esc calls off choosing where a shuttle lands
             if (dropShuttle != null && e.Key == Key.Escape)
             {
@@ -8165,6 +8206,10 @@ namespace EmpireGame
             Row(UpgHydrogenBombButton, "H-Bomb", CivicUpgrades.EffectHydrogenBomb, p.HydrogenBombs > 0, noBomb?.TrimEnd('.'),
                 ("People", CivicUpgrades.CostHydrogenBomb), ("Atom", CivicUpgrades.UraniumCostHydrogenBomb));
 
+            CivicUpgrades.CanBuyMissileDefence(p, s, out string? noShield);
+            Row(UpgMissileDefenceButton, "Missile Defence", CivicUpgrades.EffectMissileDefence, s.HasMissileDefence, noShield?.TrimEnd('.'),
+                ("People", CivicUpgrades.CostMissileDefence), ("Gear", CivicUpgrades.SteelCostMissileDefence));
+
             Row(UpgMarketButton, "Market", CivicUpgrades.EffectMarket, p.HasMarket, People(CivicUpgrades.CostMarket), ("People", CivicUpgrades.CostMarket));
 
             CivicUpgrades.CanBuyRoads(p, s, out string? noRoads);
@@ -8224,7 +8269,7 @@ namespace EmpireGame
                 // A mix for the civic upgrades still: one owned, some affordable, some not
                 home.HasIndustry = true;
                 game.Map.GetTile(home.Position).Resource = ResourceType.Oil;   // so the panel shows a resource chip too
-                CivicUpgradesContainer.MaxHeight = 1100;
+                CivicUpgradesContainer.MaxHeight = 1200;
                 SelectStructure(home);
             }
             else
@@ -8288,7 +8333,7 @@ namespace EmpireGame
             get
             {
                 CivicUpgradesContainer.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
-                CivicUpgradesContainer.MaxHeight = 1100;
+                CivicUpgradesContainer.MaxHeight = 1200;
                 CivicUpgradesContainer.UpdateLayout();
                 return CivicUpgradesContainer;
             }
@@ -8350,8 +8395,8 @@ namespace EmpireGame
             CivicUpgradesToggleIcon.Text = _civicUpgradesExpanded ? "−" : "+";
 
             var anim = new System.Windows.Media.Animation.DoubleAnimation(
-                _civicUpgradesExpanded ? 0 : 1100,     // room for every row with its three lines
-                _civicUpgradesExpanded ? 1100 : 0,
+                _civicUpgradesExpanded ? 0 : 1200,     // room for every row with its three lines (sixteen since Missile Defence)
+                _civicUpgradesExpanded ? 1200 : 0,
                 TimeSpan.FromMilliseconds(220))
             {
                 EasingFunction = new System.Windows.Media.Animation.CubicEase
@@ -8429,6 +8474,15 @@ namespace EmpireGame
             if (selectedStructure != null && CivicUpgrades.BuyHydrogenBomb(game.CurrentPlayer, selectedStructure))
             {
                 AddMessage($"☢️ Hydrogen bomb built. Arm it on a bomber's next bombing run: a certain hit for {Game.HydrogenBombDamage} damage.", MessageType.Success);
+                AfterUpgrade();
+            }
+        }
+
+        private void UpgMissileDefence_Click(object sender, RoutedEventArgs e)
+        {
+            if (selectedStructure != null && CivicUpgrades.BuyMissileDefence(game.CurrentPlayer, selectedStructure))
+            {
+                AddMessage($"🛡 Missile Defence built at {selectedStructure.GetName()}: it stops {CivicUpgrades.MissileDefenceChance * 100:0}% of enemy ICBMs aimed within {CivicUpgrades.MissileDefenceRange} squares.", MessageType.Success);
                 AfterUpgrade();
             }
         }
@@ -8811,8 +8865,23 @@ namespace EmpireGame
             }
         }
 
-        // The 5 by 5 square lighting up and fading where it hit
-        private async Task AnimateCrashAsync(TilePosition at)
+        // The 5 by 5 square lighting up and fading where it hit. A nuclear strike lights the centre white, with a
+        // white flash swelling over the whole blast: the same rule as a fall, but it should not look like one.
+        private async Task AnimateCrashAsync(TilePosition at, bool nuclear = false)
+        {
+            List<UIElement> squares = AddBlastSquares(at, nuclear);
+            foreach (UIElement square in squares)
+                square.BeginAnimation(UIElement.OpacityProperty,
+                    new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(nuclear ? 1600 : 1100)) { BeginTime = TimeSpan.FromMilliseconds(150) });
+            FlashTile(at);
+            await Task.Delay(nuclear ? 1800 : 1300);
+            foreach (UIElement square in squares) EffectsLayer.Children.Remove(square);
+            RenderMap();
+        }
+
+        // The blast's squares at full strength, on the effects layer; the caller fades and removes them (or, for the
+        // preview, leaves them)
+        private List<UIElement> AddBlastSquares(TilePosition at, bool nuclear)
         {
             var squares = new List<UIElement>();
             foreach (TilePosition p in game.BlastZone(at))
@@ -8821,7 +8890,8 @@ namespace EmpireGame
                 var square = new System.Windows.Shapes.Rectangle
                 {
                     Width = TILE_SIZE, Height = TILE_SIZE, IsHitTestVisible = false,
-                    Fill = new SolidColorBrush(centre ? System.Windows.Media.Color.FromArgb(0xE0, 0xFF, 0xE0, 0x80)
+                    Fill = new SolidColorBrush(centre ? (nuclear ? System.Windows.Media.Color.FromArgb(0xF8, 0xFF, 0xFF, 0xFF)
+                                                                 : System.Windows.Media.Color.FromArgb(0xE0, 0xFF, 0xE0, 0x80))
                                                       : System.Windows.Media.Color.FromArgb(0xB0, 0xFF, 0x6A, 0x1E))
                 };
                 Canvas.SetLeft(square, p.X * TILE_SIZE);
@@ -8829,14 +8899,390 @@ namespace EmpireGame
                 Canvas.SetZIndex(square, 90);
                 EffectsLayer.Children.Add(square);
                 squares.Add(square);
-                square.BeginAnimation(UIElement.OpacityProperty,
-                    new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(1100)) { BeginTime = TimeSpan.FromMilliseconds(150) });
             }
-            FlashTile(at);
-            await Task.Delay(1300);
-            foreach (UIElement square in squares) EffectsLayer.Children.Remove(square);
+            if (nuclear)
+            {
+                double size = TILE_SIZE * (2 * Game.ICBMBlastRadius + 2.5);
+                var flash = new System.Windows.Shapes.Ellipse
+                {
+                    Width = size, Height = size, IsHitTestVisible = false,
+                    Fill = new RadialGradientBrush(System.Windows.Media.Color.FromArgb(0xF0, 0xFF, 0xFF, 0xFF), System.Windows.Media.Color.FromArgb(0x00, 0xFF, 0xF0, 0xC0))
+                };
+                Canvas.SetLeft(flash, (at.X + 0.5) * TILE_SIZE - size / 2);
+                Canvas.SetTop(flash, (at.Y + 0.5) * TILE_SIZE - size / 2);
+                Canvas.SetZIndex(flash, 91);
+                EffectsLayer.Children.Add(flash);
+                squares.Add(flash);
+            }
+            return squares;
+        }
+
+        // ───────── Nuclear missiles: choosing a target, and showing the flight ─────────
+
+        // While an ICBM's target is being chosen: every square in range is marked, a click chooses one, and Enter or a
+        // double-click on it fires, as a bombing run's sight does. Esc calls it off; so does End Turn.
+        private ICBM? icbmToFire;
+        private Structure? icbmSite;
+        private TilePosition? icbmTarget;
+
+        private void LaunchICBMButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(GetSelectedMotorUnit() is ICBM missile) || selectedStructure == null || !IsHumanInputAllowed()) return;
+            BeginIcbmTargeting(missile, selectedStructure);
+        }
+
+        private void BeginIcbmTargeting(ICBM missile, Structure site)
+        {
+            if (crashTargetSatellite != null) EndCrashTargeting();
+            if (dropShuttle != null) EndShuttleDrop();
+            icbmToFire = missile;
+            icbmSite = site;
+            icbmTarget = null;
+            MapCanvas.Cursor = Cursors.Cross;
+            CenterOnPosition(site.Position);
+            RenderMap();
+            AddMessage($"☢ Choose the missile's target: click a marked square within {ICBM.Range} of {site.GetName()}, then Enter or a double-click fires. "
+                     + $"Everything on that square is destroyed and a structure there takes {Game.HydrogenBombDamage}; "
+                     + $"everything within {Game.ICBMBlastRadius} squares takes {Game.ICBMBlastDamage}, yours included. Esc to cancel.", MessageType.Info);
+        }
+
+        private void EndIcbmTargeting()
+        {
+            icbmToFire = null;
+            icbmSite = null;
+            icbmTarget = null;
+            MapCanvas.Cursor = Cursors.Arrow;
             RenderMap();
         }
+
+        // A click chooses the target; a second press of a double-click on the chosen square fires
+        private void HandleIcbmTargetClick(TilePosition tilePos, int clickCount)
+        {
+            if (icbmToFire == null || icbmSite == null) return;
+            if (clickCount == 2 && icbmTarget is TilePosition chosen && chosen.Equals(tilePos))
+            {
+                FireChosenIcbm();
+                return;
+            }
+            if (!game.CanFireICBM(icbmToFire, icbmSite, tilePos, out string? reason))
+            {
+                AddMessage($"⚠ {reason}", MessageType.Warning);
+                return;
+            }
+            icbmTarget = tilePos;
+            RenderMap();
+            AddMessage($"🎯 Target ({tilePos.X},{tilePos.Y}): {DescribeIcbmTarget(tilePos)} Enter or a double-click fires.", MessageType.Info);
+        }
+
+        // What the player knows of a target: what stands there, and the enemy defences known to cover it
+        private string DescribeIcbmTarget(TilePosition at)
+        {
+            Player human = game.Players[0];
+            Tile tile = game.Map.GetTile(at);
+            string what = !IsVisibleToHuman(at) && !(human.FogOfWar.TryGetValue(at, out var seen) && seen != VisibilityLevel.Hidden)
+                ? "unexplored ground."
+                : tile.Structure != null && tile.Structure.Life > 0
+                    ? (tile.Structure.OwnerId == human.PlayerId ? $"your own {tile.Structure.GetName()}!" : $"{tile.Structure.GetName()} ({OwnerName(tile.Structure.OwnerId)}).")
+                : "open ground.";
+            List<Game.MissileDefence> known = game.KnownMissileDefences(at, human);
+            double through = known.Aggregate(1.0, (left, d) => left * (1 - d.Chance));
+            return what + (known.Count == 0 ? " No enemy missile defences known to cover it."
+                         : $" Known defences covering it: {string.Join(", ", known.Select(d => d.Name))}; about {through:P0} chance it gets through.");
+        }
+
+        private async void FireChosenIcbm()
+        {
+            if (icbmToFire == null || icbmSite == null) return;
+            if (!(icbmTarget is TilePosition target))
+            {
+                AddMessage("Click a marked square to choose the target first.", MessageType.Info);
+                return;
+            }
+            Player human = game.Players[0];
+            bool ownInBlast = game.BlastZone(target, Game.ICBMBlastRadius).Any(p =>
+                game.Map.GetTile(p).Units.Any(u => u.OwnerId == human.PlayerId && !(u is Satellite))
+                || game.Map.GetTile(p).Structure?.OwnerId == human.PlayerId);
+            if (ownInBlast && !MessageDialog.Confirm(this, "Your own units or structures are within the blast. Fire anyway?", "Launch ICBM"))
+                return;
+
+            ICBM missile = icbmToFire;
+            Structure site = icbmSite;
+            Game.MissileStrike? strike = game.FireICBM(missile, site, target, out string? reason);
+            EndIcbmTargeting();
+            if (strike == null)
+            {
+                AddMessage($"⚠ {reason}", MessageType.Warning);
+                return;
+            }
+
+            // Shown now, so it leaves the queue the window plays after the AI turns
+            game.MissileStrikes = new Queue<Game.MissileStrike>(game.MissileStrikes.Where(s => s != strike));
+            // Input waits for the show, as it does for a unit's move: the targeting mode has already ended, so a held or
+            // repeated Enter would otherwise reach End Turn in the middle of the strike
+            _unitMoveAnimating = true;
+            try { await PlayMissileStrikeAsync(strike); }
+            finally { _unitMoveAnimating = false; }
+            AddMessage(DescribeStrike(strike), strike.Intercepted ? MessageType.Warning : MessageType.Success);
+            SelectStructure(site);
+            human.UpdateVision(game.Map);
+            UpdateResourceDisplay();
+            RenderMap();
+            ShowNews();
+            CheckForGameOver();
+        }
+
+        // One line for the log on what a strike did
+        private string DescribeStrike(Game.MissileStrike strike)
+        {
+            string who = strike.OwnerId == game.Players[0].PlayerId ? "Your" : $"{OwnerName(strike.OwnerId)}'s";
+            string aim = strike.Place != null ? $"{strike.Place} ({strike.Target.X},{strike.Target.Y})" : $"({strike.Target.X},{strike.Target.Y})";
+            if (strike.InterceptedBy is Game.MissileDefence stopper)
+                return $"☢ {who} missile aimed at {aim} was shot down by {OwnerName(stopper.OwnerId)}'s {stopper.Name}.";
+            var hits = new List<string>();
+            if (strike.StructureStruck != null) hits.Add($"{strike.StructureStruck.GetName()} took {strike.StructureDamage} ({strike.StructureStruck.Life}/{strike.StructureStruck.MaxLife} left)");
+            if (strike.UnitsLost.Count > 0) hits.Add(strike.UnitsLost.Count == 1 ? "1 unit lost" : $"{strike.UnitsLost.Count} units lost");
+            if (strike.UnitsDamaged > 0) hits.Add(strike.UnitsDamaged == 1 ? "1 unit damaged" : $"{strike.UnitsDamaged} units damaged");
+            return $"☢ {who} missile struck {aim}: " + (hits.Count > 0 ? string.Join(", ", hits) + "." : "nothing on the ground was hit.");
+        }
+
+        /// <summary>Other powers' missiles this round that the player could see either end of, or that their own
+        /// defences stopped: each flies, then is stopped or lands. The player's own were shown when fired.</summary>
+        private async Task ShowMissileStrikesAsync()
+        {
+            int me = game.Players[0].PlayerId;
+            while (game.MissileStrikes.Count > 0)
+            {
+                Game.MissileStrike strike = game.MissileStrikes.Dequeue();
+                if (strike.OwnerId == me) continue;
+                bool seen = IsVisibleToHuman(strike.From) || game.BlastZone(strike.Target, Game.ICBMBlastRadius).Any(IsVisibleToHuman)
+                            || strike.InterceptedBy?.OwnerId == me || strike.StructureStruck?.OwnerId == me;
+                if (!seen) continue;
+                AddMessage(DescribeStrike(strike), MessageType.Combat);
+                await PlayMissileStrikeAsync(strike);
+            }
+        }
+
+        // The flight, then the interception or the blast
+        private async Task PlayMissileStrikeAsync(Game.MissileStrike strike)
+        {
+            CenterOnPosition(strike.Target);
+            RenderMap();
+            double end = strike.Intercepted ? InterceptAt : 1.0;
+            var frame = new List<UIElement>();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            const double flight = 1300;   // milliseconds for a whole flight, however far: it should read as one gesture
+            while (true)
+            {
+                double t = Math.Min(end, clock.Elapsed.TotalMilliseconds / flight);
+                foreach (UIElement old in frame) EffectsLayer.Children.Remove(old);
+                frame = DrawMissileFrame(strike.From, strike.Target, t);
+                if (t >= end) break;
+                await Task.Delay(16);
+            }
+            foreach (UIElement old in frame) EffectsLayer.Children.Remove(old);
+
+            if (strike.InterceptedBy is Game.MissileDefence stopper)
+            {
+                clock.Restart();
+                const double burst = 900;
+                while (true)
+                {
+                    double phase = Math.Min(1, clock.Elapsed.TotalMilliseconds / burst);
+                    foreach (UIElement old in frame) EffectsLayer.Children.Remove(old);
+                    frame = DrawInterception(strike.From, strike.Target, stopper.At, phase);
+                    if (phase >= 1) break;
+                    await Task.Delay(16);
+                }
+                foreach (UIElement old in frame) EffectsLayer.Children.Remove(old);
+                Point caught = MissilePoint(strike.From, strike.Target, InterceptAt);
+                Effects.FloatingText(new TilePosition(Math.Max(0, (int)(caught.X / TILE_SIZE)), Math.Max(0, (int)(caught.Y / TILE_SIZE))), "Intercepted", Colors.Cyan);
+                await Task.Delay(500);
+            }
+            else
+                await AnimateCrashAsync(strike.Target, nuclear: true);
+        }
+
+        /// <summary>Where along its flight an intercepted missile is caught: most of the way down, in sight of its target.</summary>
+        private const double InterceptAt = 0.82;
+
+        // The arc a missile flies, in map pixels at progress t (0 at launch, 1 on the target): a curve over the
+        // straight line between them, higher the further it goes, so a long shot reads as a ballistic flight.
+        private Point MissilePoint(TilePosition from, TilePosition to, double t)
+        {
+            var a = new Point((from.X + 0.5) * TILE_SIZE, (from.Y + 0.5) * TILE_SIZE);
+            var b = new Point((to.X + 0.5) * TILE_SIZE, (to.Y + 0.5) * TILE_SIZE);
+            double length = (b - a).Length;
+            var peak = new Point((a.X + b.X) / 2, (a.Y + b.Y) / 2 - Math.Max(3 * TILE_SIZE, length * 0.45));
+            double u = 1 - t;
+            return new Point(u * u * a.X + 2 * u * t * peak.X + t * t * b.X, u * u * a.Y + 2 * u * t * peak.Y + t * t * b.Y);
+        }
+
+        /// <summary>One frame of a missile's flight at progress <paramref name="t"/>: the trail so far and the warhead
+        /// at its head. Added to the effects layer; the caller removes them. Drawn from t alone, so the preview can show
+        /// any moment of it.</summary>
+        internal List<UIElement> DrawMissileFrame(TilePosition from, TilePosition to, double t, bool withHead = true)
+        {
+            var added = new List<UIElement>();
+            var trail = new System.Windows.Shapes.Polyline
+            {
+                Stroke = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xF0, 0xD0)), StrokeThickness = Math.Max(2, TILE_SIZE / 8.0),
+                StrokeLineJoin = PenLineJoin.Round, IsHitTestVisible = false
+            };
+            int steps = Math.Max(2, (int)(t * 40));
+            for (int i = 0; i <= steps; i++) trail.Points.Add(MissilePoint(from, to, t * i / steps));
+            Canvas.SetZIndex(trail, 95);
+            EffectsLayer.Children.Add(trail);
+            added.Add(trail);
+
+            if (!withHead) return added;
+            Point head = MissilePoint(from, to, t);
+            foreach (var (size, colour) in new[] { (TILE_SIZE * 0.9, Color.FromArgb(0x90, 0xFF, 0x8A, 0x1E)), (TILE_SIZE * 0.4, Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF)) })
+            {
+                var glow = new System.Windows.Shapes.Ellipse { Width = size, Height = size, Fill = new SolidColorBrush(colour), IsHitTestVisible = false };
+                Canvas.SetLeft(glow, head.X - size / 2);
+                Canvas.SetTop(glow, head.Y - size / 2);
+                Canvas.SetZIndex(glow, 96);
+                EffectsLayer.Children.Add(glow);
+                added.Add(glow);
+            }
+            return added;
+        }
+
+        /// <summary>The interception at <paramref name="phase"/> (0 to 1): the missile held where it is caught until the
+        /// defence's shot, climbing from where it stands, reaches it; then a burst in the air that swells and fades, and
+        /// the trail fading with it. Drawn from phase alone, for the preview.</summary>
+        internal List<UIElement> DrawInterception(TilePosition from, TilePosition to, TilePosition defence, double phase)
+        {
+            List<UIElement> added = DrawMissileFrame(from, to, InterceptAt, withHead: phase < 0.35);
+            if (phase >= 0.35) added[0].Opacity = 1 - (phase - 0.35) / 0.65;   // the trail, fading with the burst
+            Point caught = MissilePoint(from, to, InterceptAt);
+            var start = new Point((defence.X + 0.5) * TILE_SIZE, (defence.Y + 0.5) * TILE_SIZE);
+            double climb = Math.Min(1, phase / 0.35);
+            var shot = new System.Windows.Shapes.Line
+            {
+                X1 = start.X, Y1 = start.Y, X2 = start.X + (caught.X - start.X) * climb, Y2 = start.Y + (caught.Y - start.Y) * climb,
+                Stroke = new SolidColorBrush(Color.FromArgb((byte)(0xE0 * (1 - Math.Max(0, phase - 0.35) / 0.65)), 0x6A, 0xE8, 0xFF)),
+                StrokeThickness = Math.Max(2, TILE_SIZE / 10.0), IsHitTestVisible = false
+            };
+            Canvas.SetZIndex(shot, 95);
+            EffectsLayer.Children.Add(shot);
+            added.Add(shot);
+            if (phase > 0.3)
+            {
+                double swell = (phase - 0.3) / 0.7;
+                double size = TILE_SIZE * (0.8 + 2.6 * swell);
+                var burst = new System.Windows.Shapes.Ellipse
+                {
+                    Width = size, Height = size, IsHitTestVisible = false,
+                    Fill = new RadialGradientBrush(Color.FromArgb((byte)(0xF0 * (1 - swell)), 0xFF, 0xFF, 0xFF), Color.FromArgb(0, 0x6A, 0xE8, 0xFF)),
+                    Stroke = new SolidColorBrush(Color.FromArgb((byte)(0xD0 * (1 - swell)), 0x6A, 0xE8, 0xFF)), StrokeThickness = 2
+                };
+                Canvas.SetLeft(burst, caught.X - size / 2);
+                Canvas.SetTop(burst, caught.Y - size / 2);
+                Canvas.SetZIndex(burst, 96);
+                EffectsLayer.Children.Add(burst);
+                added.Add(burst);
+            }
+            return added;
+        }
+
+        // The squares in range while a target is being chosen: one small bitmap, a pixel a square, stretched over the
+        // map as the drop sight is (a 61 by 61 reach is thousands of squares). The chosen square's blast is brighter.
+        private void RenderIcbmSight()
+        {
+            if (icbmToFire == null || icbmSite == null) return;
+            int w = game.Map.Width, h = game.Map.Height;
+            var pixels = new byte[w * h * 4];
+            void Tint(TilePosition p, byte r, byte g, byte b, byte a)
+            {
+                int i = (p.Y * w + p.X) * 4;
+                pixels[i] = (byte)(b * a / 255); pixels[i + 1] = (byte)(g * a / 255); pixels[i + 2] = (byte)(r * a / 255); pixels[i + 3] = a;   // premultiplied
+            }
+            foreach (TilePosition p in game.BlastZone(icbmSite.Position, ICBM.Range)) Tint(p, 0xFF, 0x7A, 0x1E, 0x24);
+            if (icbmTarget is TilePosition target)
+            {
+                foreach (TilePosition p in game.BlastZone(target, Game.ICBMBlastRadius)) Tint(p, 0xFF, 0x50, 0x1E, 0x90);
+                Tint(target, 0xFF, 0xF0, 0xC0, 0xD0);
+            }
+            var bitmap = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, pixels, w * 4);
+            var image = new Image { Source = bitmap, Width = w * TILE_SIZE, Height = h * TILE_SIZE, Stretch = Stretch.Fill, IsHitTestVisible = false };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+            _overlayLayer.Children.Add(image);
+
+            // The edge of its reach, so it reads over fog as well as over ground
+            int left = Math.Max(0, icbmSite.Position.X - ICBM.Range), top = Math.Max(0, icbmSite.Position.Y - ICBM.Range);
+            int right = Math.Min(w - 1, icbmSite.Position.X + ICBM.Range), bottom = Math.Min(h - 1, icbmSite.Position.Y + ICBM.Range);
+            var edge = new System.Windows.Shapes.Rectangle
+            {
+                Width = (right - left + 1) * TILE_SIZE, Height = (bottom - top + 1) * TILE_SIZE, IsHitTestVisible = false,
+                Stroke = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0x7A, 0x1E)), StrokeThickness = 2, StrokeDashArray = new DoubleCollection { 6, 4 }
+            };
+            Canvas.SetLeft(edge, left * TILE_SIZE);
+            Canvas.SetTop(edge, top * TILE_SIZE);
+            _overlayLayer.Children.Add(edge);
+        }
+
+        /// <summary>
+        /// Developer aid for the render-preview switch: one of the player's cities with an ICBM in its motor pool and
+        /// an enemy city in range, at one moment of a strike: "target" (the sight with the city chosen), "flight" (the
+        /// missile on its way), "intercept" (stopped by the city's own defences) or "strike" (the blast on the city).
+        /// </summary>
+        internal void PrepareMissilePreview(string stage)
+        {
+            Player human = game.Players[0];
+            Structure home = human.Structures.First(st => st is City);
+            var missile = new ICBM { UnitId = game.NextUnitId(), OwnerId = 0, Position = new TilePosition(-1, -1), HomeStructureId = home.StructureId };
+            human.Units.Add(missile);
+            ((City)home).MotorPool.Add(missile);
+
+            var site = new TilePosition(Math.Min(game.Map.Width - 3, home.Position.X + 9), Math.Max(2, home.Position.Y - 4));
+            for (int dx = -2; dx <= 2; dx++)
+                for (int dy = -2; dy <= 2; dy++)
+                {
+                    var p = new TilePosition(site.X + dx, site.Y + dy);
+                    if (!game.Map.IsValidPosition(p)) continue;
+                    game.Map.GetTile(p).Terrain = TerrainType.Plains;
+                    human.FogOfWar[p] = VisibilityLevel.Visible;
+                }
+            Structure target = game.CreateStructure(typeof(City), site, 1);
+            target.CustomName = "Carthage";
+            target.HasMissileDefence = stage == "intercept";
+            game.Players[1].Structures.Add(target);
+            game.Map.GetTile(site).Structure = target;
+            foreach (var (unit, dx, dy) in new (Unit, int, int)[] { (new Tank(), 1, 1), (new Army(), -1, 2), (new Army(), 2, -1) })
+            {
+                unit.UnitId = game.NextUnitId(); unit.OwnerId = 1; unit.Position = new TilePosition(site.X + dx, site.Y + dy);
+                game.Players[1].Units.Add(unit);
+                game.Map.GetTile(unit.Position).Units.Add(unit);
+            }
+
+            SelectStructure(home);
+            if (stage == "target")
+            {
+                BeginIcbmTargeting(missile, home);
+                HandleIcbmTargetClick(site, 1);
+                return;
+            }
+            if (stage == "flight")
+            {
+                RenderMap();
+                CenterOnPosition(site);
+                DrawMissileFrame(home.Position, site, 0.6);
+                return;
+            }
+            game.Roll = () => stage == "intercept" ? 0.1 : 0.9;
+            Game.MissileStrike strike = game.FireICBM(missile, home, site, out _)!;
+            game.MissileStrikes.Clear();
+            SelectStructure(home);   // its motor pool now empty
+            RenderMap();
+            CenterOnPosition(site);
+            if (stage == "intercept")
+                DrawInterception(strike.From, strike.Target, strike.InterceptedBy!.At, 0.55);
+            else
+                AddBlastSquares(strike.Target, nuclear: true);
+            AddMessage(DescribeStrike(strike), stage == "intercept" ? MessageType.Warning : MessageType.Success);
+        }
+
 
         private void MarketButton_Click(object sender, RoutedEventArgs e)
         {

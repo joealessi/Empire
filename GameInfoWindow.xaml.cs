@@ -144,9 +144,9 @@ namespace EmpireGame
             ASATSatellite a => $"Polar orbit; destroys an enemy satellite within {ASATSatellite.InterceptRange} — requires 2 ☢️",
             OrbitalStation s => $"Vision radius {s.VisionRadius}, orbiting; docks shuttles with troops aboard — requires 2 ☢️",
             CommsSatellite c => $"Vision radius {c.VisionRadius}, fixed position; protects supply lines within {CommsSatellite.FootprintRadius} — requires 1 ☢️",
-            MissileDefenceSatellite m => $"Vision radius {m.VisionRadius}, fixed position; intercepts ICBMs within {MissileDefenceSatellite.FootprintRadius} — requires 1 ☢️",
+            MissileDefenceSatellite m => $"Vision radius {m.VisionRadius}, fixed position; intercepts {MissileDefenceSatellite.InterceptChance * 100:0}% of enemy ICBMs within {MissileDefenceSatellite.FootprintRadius} — requires 1 ☢️",
             Shuttle    _ => "Carries 2 land units to your orbital station, then lands them anywhere",
-            ICBM       _ => "Nuclear missile fired from a city or base — requires 4 ☢️",
+            ICBM       _ => $"Fired from a city or base at a square within {ICBM.Range}: {Game.HydrogenBombDamage} to a structure, all units on it lost, {Game.ICBMBlastDamage} round it — High Technology, 4 ☢️",
             _          => ""
         };
 
@@ -284,6 +284,9 @@ namespace EmpireGame
                 ("☢️  Hydrogen Bomb",
                  $"{CivicUpgrades.CostHydrogenBomb} 👥 + {CivicUpgrades.UraniumCostHydrogenBomb} ☢️",
                  $"One bombing run that cannot miss: {Game.HydrogenBombDamage} damage to the structure and every enemy unit on the tile destroyed. Requires High Technology, and Industry at the structure that builds it. Spent when the bomber takes off; buy it again for another."),
+                ("🛡  Missile Defence",
+                 $"{CivicUpgrades.CostMissileDefence} 👥 + {CivicUpgrades.SteelCostMissileDefence} ⚙️",
+                 $"Requires High Technology. For this city or base only, and kept with it if it changes hands. Every enemy ICBM aimed within {CivicUpgrades.MissileDefenceRange} squares of it is stopped in the air {CivicUpgrades.MissileDefenceChance * 100:0}% of the time. A Missile Defence Satellite does the same over {MissileDefenceSatellite.FootprintRadius} squares round its station, {MissileDefenceSatellite.InterceptChance * 100:0}% of the time; every defence covering the target rolls, and one success is enough."),
             };
 
             alt = false;

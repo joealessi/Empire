@@ -86,10 +86,11 @@ namespace EmpireGame
         /// <summary>What kind of satellite it is and how it moves, in a line.</summary>
         internal static string Describe(Satellite satellite) => satellite switch
         {
-            OrbitingSatellite o => $"{o.Orbit} orbit, {OrbitingSatellite.StepsPerRound} squares a round",
-            OrbitalStation s => $"{s.Orbit} orbit, {OrbitingSatellite.StepsPerRound} squares a round; {s.Docked.Count} of {OrbitalStation.DockCapacity} shuttle docks in use",
+            OrbitingSatellite o => $"{Game.OrbitName(o.Orbit)} orbit, {OrbitingSatellite.StepsPerRound} squares a round",
+            OrbitalStation s => $"{Game.OrbitName(s.Orbit)} orbit, {OrbitingSatellite.StepsPerRound} squares a round; {s.Docked.Count} of {OrbitalStation.DockCapacity} shuttle docks in use",
             ASATSatellite => $"Polar orbit, 1 square a round; destroys an enemy satellite within {ASATSatellite.InterceptRange}",
             GeosynchronousSatellite => "Geosynchronous: holds station",
+            MissileDefenceSatellite => $"Holds station; stops {MissileDefenceSatellite.InterceptChance * 100:0}% of enemy ICBMs aimed within {MissileDefenceSatellite.FootprintRadius} squares",
             _ => "In orbit"
         };
 

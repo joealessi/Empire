@@ -67,6 +67,9 @@ namespace EmpireGame
             SaveMainWindow(Path.Combine(folder, "window_unit.png"), showStructure: false);
             SaveMainWindow(Path.Combine(folder, "window_bombsight.png"), showStructure: false, bombSight: true);
             SaveMainWindow(Path.Combine(folder, "window_deficit.png"), showStructure: false, deficit: true);
+            // An ICBM: the sight with a target chosen, the missile in flight, stopped by a city's defences, and the blast
+            foreach (string stage in new[] { "target", "flight", "intercept", "strike" })
+                SaveMainWindow(Path.Combine(folder, $"window_icbm_{stage}.png"), showStructure: false, missile: stage);
 
             report.AppendLine(TimeRenders());
             File.WriteAllText(Path.Combine(folder, "timing.txt"), report.ToString());
@@ -520,13 +523,14 @@ namespace EmpireGame
         // The whole main window with a small game in progress, laid out off-screen: the
         // message log with one message of each kind, the resource chips, and an info panel.
         private static void SaveMainWindow(string path, bool showStructure, bool bombSight = false, bool deficit = false,
-                                           int windowWidth = 1600, int windowHeight = 1000)
+                                           int windowWidth = 1600, int windowHeight = 1000, string? missile = null)
         {
-            var settings = new GameSettings { MapSize = 50, NumberOfOpponents = 1, InitialTileSize = bombSight ? 32 : 24, CommanderName = "Commander", Seed = 7 };
+            var settings = new GameSettings { MapSize = 50, NumberOfOpponents = 1, InitialTileSize = bombSight || missile != null ? 32 : 24, CommanderName = "Commander", Seed = 7 };
             var window = new MainWindow(settings);
             PixelTheme.Apply(window);   // as the Loaded handler would on screen
             if (bombSight) window.PrepareBombSightPreview(reachForPreview: 8);
             else if (deficit) window.PrepareDeficitPreview();
+            else if (missile != null) window.PrepareMissilePreview(missile);
             else window.PrepareForPreview(showStructure);
 
             var size = new System.Windows.Size(windowWidth, windowHeight);

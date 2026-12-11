@@ -56,13 +56,13 @@ namespace EmpireGame
             {
                 AddUnits(b.Barracks.Cast<Unit>(), "Barracks");
                 AddUnits(b.Airport.Cast<Unit>(), "Airport");
-                AddUnits(b.MotorPool.Where(u => !(u is Shuttle)), "Motor Pool");   // a shuttle leaves only by launch: the convoy's arrival would put it in a barracks
+                AddUnits(b.MotorPool.Where(u => !Game.LeavesOnlyByLaunch(u)), "Motor Pool");   // a shuttle or an ICBM leaves only by launch: the convoy's arrival would put it in a barracks
             }
             else if (_source is City c)
             {
                 AddUnits(c.Barracks.Cast<Unit>(), "Barracks");
                 AddUnits(c.Airport.Cast<Unit>(), "Airport");
-                AddUnits(c.MotorPool.Where(u => !(u is Shuttle)), "Motor Pool");
+                AddUnits(c.MotorPool.Where(u => !Game.LeavesOnlyByLaunch(u)), "Motor Pool");
             }
         }
 
