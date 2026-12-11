@@ -304,4 +304,221 @@ public static class CivicUpgrades
         p.Units.Add(army);
         return army;
     }
+
+    // ───────── One list of upgrades for the Civic Upgrades window, the Codex and the self-test ─────────
+    // The keys are the AI's own (AIController.HasUpgrade / TryBuyUpgrade), so one name means one upgrade
+    // everywhere; "hbomb" is new, because the AI neither buys nor uses the bomb. The window, the Codex and
+    // the old structure-panel rows each kept their own list, wording and blocked-reason logic, and the
+    // Codex had already filed Missile Defence, a per-structure upgrade, under the whole empire.
+
+    /// <summary>Upgrades bought for one city or base and kept by it (the hydrogen bomb is held by the
+    /// player, but needs Industry at the structure that builds it).</summary>
+    public static readonly string[] StructureKeys =
+        { "industry", "fortify", "watchtower", "housing", "treasury", "conscript", "repair", "hbomb", "missiledefence" };
+
+    /// <summary>Upgrades for the whole empire, paid for with one city or base's populace.</summary>
+    public static readonly string[] EmpireKeys =
+        { "mil1", "mil2", "hightech", "hightech2", "market", "roads", "highways" };
+
+    public static string[] AllKeys => [.. StructureKeys, .. EmpireKeys];
+
+    public static string Name(string key) => key switch
+    {
+        "industry" => "Industry", "fortify" => "Fortify", "watchtower" => "Watchtower", "housing" => "Housing",
+        "treasury" => "Treasury", "conscript" => "Conscript", "repair" => "Repair", "hbomb" => "Hydrogen Bomb",
+        "missiledefence" => "Missile Defence", "mil1" => "Military I", "mil2" => "Military II",
+        "hightech" => "High Technology", "hightech2" => "High Technology 2", "market" => "Market",
+        "roads" => "Roads", "highways" => "Highways",
+        _ => throw new ArgumentException($"No civic upgrade \"{key}\"", nameof(key))
+    };
+
+    /// <summary>The upgrade's icon, an <c>Icon.*</c> key in Themes/Icons.xaml.</summary>
+    public static string Icon(string key) => key switch
+    {
+        "industry" => "Factory", "fortify" => "Wall", "watchtower" => "Tower", "housing" => "House",
+        "treasury" => "Bank", "conscript" => "Helmet", "repair" => "Wrench", "hbomb" => "Bomb",
+        "missiledefence" => "Shield", "mil1" or "mil2" => "Medal", "hightech" => "Atom",
+        "hightech2" => "Satellite", "market" => "Recycle", "roads" or "highways" => "Truck",
+        _ => throw new ArgumentException($"No civic upgrade \"{key}\"", nameof(key))
+    };
+
+    /// <summary>The one-line effect, as the structure panel's rows used to show it.</summary>
+    public static string Effect(string key) => key switch
+    {
+        "industry" => EffectIndustry, "fortify" => EffectFortify, "watchtower" => EffectWatchtower,
+        "housing" => EffectHousing, "treasury" => EffectTreasury, "conscript" => EffectConscript,
+        "repair" => EffectRepair, "hbomb" => EffectHydrogenBomb, "missiledefence" => EffectMissileDefence,
+        "mil1" => EffectMilitary1, "mil2" => EffectMilitary2, "hightech" => EffectHighTechnology,
+        "hightech2" => EffectHighTechnology2, "market" => EffectMarket, "roads" => EffectRoads,
+        "highways" => EffectHighways,
+        _ => throw new ArgumentException($"No civic upgrade \"{key}\"", nameof(key))
+    };
+
+    /// <summary>
+    /// What the upgrade does, in full: the Civic Upgrades window's paragraph and the Codex's Effect column.
+    /// The empire-wide texts are the Codex's own, moved here; the per-structure ones were a few words in the
+    /// Codex and are written out now that a card has room. Built from the constants the Buy methods apply.
+    /// </summary>
+    public static string Describe(string key) => key switch
+    {
+        "industry" => $"Workshops at this city or base: its production rises by {IndustryProduction * 100:0.#}%. A single unit is seldom finished sooner, but a queue of several is. A hydrogen bomb can be built only where there is Industry.",
+        "fortify" => $"Walls round this city or base: {FortifyLife} more maximum life, and those {FortifyLife} restored at once. The walls stay with the structure if it changes hands.",
+        "watchtower" => $"This city or base sees {WatchtowerVision} tile further in every direction, so what comes at it is seen a turn sooner.",
+        "housing" => $"This city or base grows {HousingGrowth:0.#} populace a turn faster. Bought for {CostHousing} populace, it has paid for itself after about {CostHousing / HousingGrowth:0} turns.",
+        "treasury" => $"This city or base pays {TreasuryGold} more gold a turn.",
+        "conscript" => "Raises an Army at once on a free square beside this city or base, with this structure as its home. It cannot move on the turn it is raised. Can be bought again and again while there are people to spare.",
+        "repair" => $"Restores up to {RepairAmount} life to this city or base, never past full. Not while it is under attack: wait a round after the last hit. Can be bought again whenever it is damaged.",
+        "hbomb" => $"One bombing run that cannot miss: {Game.HydrogenBombDamage} damage to the structure and every enemy unit on the tile destroyed. Requires High Technology, and Industry at the structure that builds it. Spent when the bomber takes off; buy it again for another.",
+        "missiledefence" => $"Requires High Technology. For this city or base only, and kept with it if it changes hands. Every enemy ICBM aimed within {MissileDefenceRange} squares of it is stopped in the air {MissileDefenceChance * 100:0}% of the time. A Missile Defence Satellite does the same over {MissileDefenceSatellite.FootprintRadius} squares round its station, {MissileDefenceSatellite.InterceptChance * 100:0}% of the time; every defence covering the target rolls, and one success is enough.",
+        "mil1" => $"+{MilitaryLife} life to every Army, those you have and those you build. Prerequisite for Military II.",
+        "mil2" => $"+{MilitaryLife} life to every Tank, those you have and those you build. Requires Military I.",
+        "hightech" => "Reveals uranium deposits on the map. Unlocks uranium mine construction. Required to build Submarines & Satellites.",
+        "hightech2" => $"Requires High Technology. Satellite Repair Missions add {Game.RepairRoundsAdvanced} rounds to a satellite's time in orbit instead of {Game.RepairRounds}, and from Mission Control you can choose where a satellite comes down: any square on its flight path it reaches before its time runs out. Wherever a satellite falls, everything within {Game.CrashRadius} squares takes {Game.CrashDamage} damage.",
+        "market" => "Trade steel, oil and uranium for gold from the Market button, by hand or by setting an amount to keep of each, above which it is sold every turn. Prices follow scarcity: the less of a resource the world holds, the more it is worth.",
+        "roads" => $"Roads join all your cities and bases by the cheapest network that reaches them all (not mines), laid at once and kept up to date as you gain or lose them. Your land units pay {Roads.RoadCost:0.##} a square on them whatever the ground, and tanks, artillery and anti-aircraft can cross mountains by road. Enemy units pay the ground's own price.",
+        "highways" => $"Requires Roads. Every road link between two cities or bases more than {Roads.HighwayDistance} squares apart becomes a highway: {Roads.HighwayCost:0.##} a square. On the map a road is a narrow brown track, a highway a wide grey road with a yellow centre line.",
+        _ => throw new ArgumentException($"No civic upgrade \"{key}\"", nameof(key))
+    };
+
+    /// <summary>The price as cost chips: an <c>Icon.*</c> key (People, Gear for steel, Drop for oil, Atom for
+    /// uranium) and an amount. The window and the Codex both show these.</summary>
+    public static (string Icon, int Amount)[] Costs(string key) => key switch
+    {
+        "industry" => [("People", CostIndustry)],
+        "fortify" => [("People", CostFortify), ("Gear", SteelCostFortify)],
+        "watchtower" => [("People", CostWatchtower), ("Gear", SteelCostWatchtower)],
+        "housing" => [("People", CostHousing)],
+        "treasury" => [("People", CostTreasury)],
+        "conscript" => [("People", CostConscript)],
+        "repair" => [("People", CostRepair), ("Gear", SteelCostRepair)],
+        "hbomb" => [("People", CostHydrogenBomb), ("Atom", UraniumCostHydrogenBomb)],
+        "missiledefence" => [("People", CostMissileDefence), ("Gear", SteelCostMissileDefence)],
+        "mil1" => [("People", CostMilitary1)],
+        "mil2" => [("People", CostMilitary2), ("Gear", SteelCostMilitary2)],
+        "hightech" => [("People", CostHighTechnology), ("Drop", OilCostHighTechnology)],
+        "hightech2" => [("People", CostHighTechnology2), ("Drop", OilCostHighTechnology2), ("Atom", UraniumCostHighTechnology2)],
+        "market" => [("People", CostMarket)],
+        "roads" => [("People", CostRoads), ("Gear", SteelCostRoads)],
+        "highways" => [("People", CostHighways), ("Gear", SteelCostHighways), ("Drop", OilCostHighways)],
+        _ => throw new ArgumentException($"No civic upgrade \"{key}\"", nameof(key))
+    };
+
+    /// <summary>Where an upgrade stands for one player at one city or base: owned, or the reason it cannot be
+    /// bought (null when it can), and its price.</summary>
+    public sealed record CivicOffer(string Key, bool Owned, string? Blocked, (string Icon, int Amount)[] Costs)
+    {
+        public bool CanBuy => !Owned && Blocked == null;
+    }
+
+    /// <summary>
+    /// The structure panel's blocked-reason logic (the old MainWindow.RefreshCivicUpgrades), moved here unchanged so the
+    /// window and the self-test read one rule. Conscript and Repair are never "owned": they can be bought again.
+    /// </summary>
+    public static CivicOffer Offer(string key, Player p, Structure s, int turn)
+    {
+        double pop = s.Population;
+        int steel = p.GetResource(ResourceType.Steel);
+        string? People(int cost) => pop - cost >= 1 ? null : $"Needs {cost + 1} populace here (has {Math.Floor(pop)})";
+        string? Steel(int cost) => steel >= cost ? null : $"Needs {cost} steel (have {steel})";
+        string? Why(bool _, string? reason) => reason?.TrimEnd('.');
+
+        (bool owned, string? blocked) = key switch
+        {
+            "industry" => (s.HasIndustry, People(CostIndustry)),
+            "fortify" => (s.HasFortifications, Steel(SteelCostFortify) ?? People(CostFortify)),
+            "watchtower" => (s.HasWatchtower, Steel(SteelCostWatchtower) ?? People(CostWatchtower)),
+            "housing" => (s.HasHousing, People(CostHousing)),
+            "treasury" => (s.HasTreasury, People(CostTreasury)),
+            "conscript" => (false, People(CostConscript)),
+            "repair" => (false, s.Life >= s.MaxLife ? "Not damaged"
+                                : !CanRepair(s, turn) ? "Under attack: wait a round after the last hit"
+                                : Steel(SteelCostRepair) ?? People(CostRepair)),
+            "hbomb" => (p.HydrogenBombs > 0, Why(CanBuyHydrogenBomb(p, s, out string noBomb), noBomb)),
+            "missiledefence" => (s.HasMissileDefence, Why(CanBuyMissileDefence(p, s, out string? noShield), noShield)),
+            "mil1" => (p.HasMilitary1, People(CostMilitary1)),
+            "mil2" => (p.HasMilitary2, !p.HasMilitary1 ? "Needs Military I first"
+                                       : steel < SteelCostMilitary2 ? $"Needs {SteelCostMilitary2} steel (have {steel})"
+                                       : People(CostMilitary2)),
+            "hightech" => (p.HasHighTechnology, p.GetResource(ResourceType.Oil) < OilCostHighTechnology
+                                                ? $"Needs {OilCostHighTechnology} oil (have {p.GetResource(ResourceType.Oil)})"
+                                                : People(CostHighTechnology)),
+            "hightech2" => (p.HasHighTechnology2, Why(CanBuyHighTechnology2(p, s, out string? noHighTech2), noHighTech2)),
+            "market" => (p.HasMarket, People(CostMarket)),
+            "roads" => (p.HasRoads, Why(CanBuyRoads(p, s, out string? noRoads), noRoads)),
+            "highways" => (p.HasHighways, Why(CanBuyHighways(p, s, out string? noHighways), noHighways)),
+            _ => throw new ArgumentException($"No civic upgrade \"{key}\"", nameof(key))
+        };
+        if (s.OwnerId != p.PlayerId) blocked = "Not your city or base";   // the old rows were disabled for these, whatever else held
+        return new CivicOffer(key, owned, blocked, Costs(key));
+    }
+
+    /// <summary>What a purchase did, for the window to show: the log line (green when bought, orange when it
+    /// was refused for a reason worth telling), and whether to put the news on the ticker straight away.</summary>
+    public sealed record CivicPurchase(bool Bought, string? Message, bool ShowNews = false);
+
+    /// <summary>
+    /// Buys one upgrade with everything the engine side of the old structure-panel buttons did (Upg*_Click):
+    /// the Buy method, and for Roads and Highways laying the network at once and the ENN report. The log line
+    /// is each button's own, word for word. MainWindow.BuyCivicUpgrade adds the window's part (the message,
+    /// AfterUpgrade and ShowNews); it is split so --self-test can check the state change without a window.
+    /// </summary>
+    public static CivicPurchase Purchase(string key, Game game, Player p, Structure s)
+    {
+        static CivicPurchase Done(string message, bool news = false) => new CivicPurchase(true, message, news);
+        CivicPurchase none = new CivicPurchase(false, null);
+        switch (key)
+        {
+            case "industry":
+                return BuyIndustry(s) ? Done($"🏭 Industry built (+{IndustryProduction * 100:0.#}% production).") : none;
+            case "fortify":
+                return BuyFortify(p, s) ? Done("🧱 Fortifications built (+5 max life).") : none;
+            case "watchtower":
+                return BuyWatchtower(p, s) ? Done("🗼 Watchtower built (+1 vision).") : none;
+            case "housing":
+                return BuyHousing(s) ? Done("🏘️ Housing built (+0.5 populace/turn).") : none;
+            case "treasury":
+                return BuyTreasury(s) ? Done("🏦 Treasury built (+1 gold/turn).") : none;
+            case "mil1":
+                return BuyMilitary1(p, s) ? Done("🎖️ Military I researched (+1 Army health, all armies).") : none;
+            case "mil2":
+                return BuyMilitary2(p, s) ? Done("🎖️ Military II researched (+1 Tank health, all tanks).") : none;
+            case "hightech":
+                return BuyHighTechnology(p, s) ? Done("☢️ High Technology researched — uranium deposits are now visible on the map and can be mined.") : none;
+            case "hightech2":
+                return BuyHighTechnology2(p, s)
+                    ? Done($"🛰️ High Technology 2 researched: repair missions add {Game.RepairRoundsAdvanced} rounds, and Mission Control can bring a satellite down where you choose.")
+                    : none;
+            case "hbomb":
+                return BuyHydrogenBomb(p, s)
+                    ? Done($"☢️ Hydrogen bomb built. Arm it on a bomber's next bombing run: a certain hit for {Game.HydrogenBombDamage} damage.")
+                    : none;
+            case "missiledefence":
+                return BuyMissileDefence(p, s)
+                    ? Done($"🛡 Missile Defence built at {s.GetName()}: it stops {MissileDefenceChance * 100:0}% of enemy ICBMs aimed within {MissileDefenceRange} squares.")
+                    : none;
+            case "market":
+                return BuyMarket(p, s) ? Done("🏦 Market opened. Use the Market button above the map to trade, or to set what is sold automatically.") : none;
+            case "roads":
+                if (!BuyRoads(p, s)) return none;
+                Roads.Update(game);   // laid at once, not at the end of the round
+                game.Report(new NewsEvent { Kind = NewsKind.RoadsOpened, SubjectId = p.PlayerId });
+                return Done($"🚛 Roads laid between your cities and bases. Your land units pay {Roads.RoadCost:0.##} a square on them, and vehicles can cross mountains by road.", news: true);
+            case "highways":
+                if (!BuyHighways(p, s)) return none;
+                Roads.Update(game);
+                game.Report(new NewsEvent { Kind = NewsKind.HighwaysOpened, SubjectId = p.PlayerId });
+                return Done($"🚛 Highways built: road links over {Roads.HighwayDistance} squares long now cost {Roads.HighwayCost:0.##} a square.", news: true);
+            case "conscript":
+                return Conscript(game, p, s) != null ? Done("🪖 Conscripted an Army.") : none;
+            case "repair":
+                int before = s.Life;
+                if (Repair(p, s, game.TurnNumber))
+                    return Done($"🔧 Repairs made: +{s.Life - before} life ({s.Life}/{s.MaxLife}).");
+                if (s.Life < s.MaxLife && !CanRepair(s, game.TurnNumber))
+                    return new CivicPurchase(false, "Repairs cannot be made while the structure is under attack. Wait a round after the last hit.");
+                return none;
+            default:
+                throw new ArgumentException($"No civic upgrade \"{key}\"", nameof(key));
+        }
+    }
 }

@@ -232,72 +232,46 @@ namespace EmpireGame
         {
             // Per-structure upgrades
             CivicsPanel.Children.Add(MakeSectionHeader("🏛️  Per-Structure Upgrades"));
-            CivicsPanel.Children.Add(MakeNote("Bought with populace at any owned City or Base. Effects apply only to that structure."));
+            CivicsPanel.Children.Add(MakeNote("Bought with populace at any owned City or Base. Effects apply only to that structure; a hydrogen bomb, once built, is yours to drop anywhere."));
             CivicsPanel.Children.Add(MakeTableHeader(CivicCols, "Upgrade", "Cost", "Effect"));
 
-            var structureUpgrades = new[]
+            // Names, prices and texts come from CivicUpgrades, which the Civic Upgrades window reads too, so the
+            // two cannot drift apart. This table had its own words, and had filed Missile Defence, kept by one
+            // city or base, under the whole empire.
+            void Rows(string[] keys)
             {
-                ("🏭  Industry",    $"{CivicUpgrades.CostIndustry} 👥",    "+12.5% production (shows when several units are queued)"),
-                ("🧱  Fortify",     $"{CivicUpgrades.CostFortify} 👥 + {CivicUpgrades.SteelCostFortify} ⚙️",     "+5 max structure HP"),
-                ("🗼  Watchtower",  $"{CivicUpgrades.CostWatchtower} 👥 + {CivicUpgrades.SteelCostWatchtower} ⚙️",  "+1 tile vision range"),
-                ("🏘️  Housing",    $"{CivicUpgrades.CostHousing} 👥",     "+0.5 populace growth per turn"),
-                ("🏦  Treasury",   $"{CivicUpgrades.CostTreasury} 👥",    "+1 gold income per turn"),
-                ("🔧  Repair",     $"{CivicUpgrades.CostRepair} 👥 + {CivicUpgrades.SteelCostRepair} ⚙️",      $"Restore up to {CivicUpgrades.RepairAmount} HP. Not while under attack"),
-                ("🪖  Conscript",  $"{CivicUpgrades.CostConscript} 👥",   "Immediately deploy 1 Army to an adjacent tile"),
-            };
-
-            bool alt = false;
-            foreach (var (name, cost, effect) in structureUpgrades)
-            {
-                CivicsPanel.Children.Add(MakeTableRow(CivicCols, alt, name, cost, effect));
-                alt = !alt;
+                bool alt = false;
+                foreach (string key in keys)
+                {
+                    CivicsPanel.Children.Add(MakeTableRow(CivicCols, alt, $"{CivicEmoji(key)}  {CivicUpgrades.Name(key)}",
+                        string.Join(" + ", CivicUpgrades.Costs(key).Select(c => $"{c.Amount} {CostEmoji(c.Icon)}")),
+                        CivicUpgrades.Describe(key)));
+                    alt = !alt;
+                }
             }
+            Rows(CivicUpgrades.StructureKeys);
 
             // Player-wide upgrades
             CivicsPanel.Children.Add(MakeSectionHeader("🌐  Player-Wide Upgrades"));
             CivicsPanel.Children.Add(MakeNote("Bought at any owned City or Base. Effect applies globally to all your units or structures."));
             CivicsPanel.Children.Add(MakeTableHeader(CivicCols, "Upgrade", "Cost", "Effect"));
-
-            var playerUpgrades = new[]
-            {
-                ("🎖️  Military I",
-                 $"{CivicUpgrades.CostMilitary1} 👥",
-                 "+1 HP to all Armies (current and future). Prerequisite for Military II."),
-                ("🎖️  Military II",
-                 $"{CivicUpgrades.CostMilitary2} 👥 + {CivicUpgrades.SteelCostMilitary2} ⚙️",
-                 "+1 HP to all Tanks (current and future). Requires Military I."),
-                ("☢️  High Technology",
-                 $"{CivicUpgrades.CostHighTechnology} 👥 + {CivicUpgrades.OilCostHighTechnology} 🛢️",
-                 "Reveals uranium deposits on the map. Unlocks uranium mine construction. Required to build Submarines & Satellites."),
-                ("🛰️  High Technology 2",
-                 $"{CivicUpgrades.CostHighTechnology2} 👥 + {CivicUpgrades.OilCostHighTechnology2} 🛢️ + {CivicUpgrades.UraniumCostHighTechnology2} ☢️",
-                 $"Requires High Technology. Satellite Repair Missions add {Game.RepairRoundsAdvanced} rounds to a satellite's time in orbit instead of {Game.RepairRounds}, and from Mission Control you can choose where a satellite comes down: any square on its flight path it reaches before its time runs out. Wherever a satellite falls, everything within {Game.CrashRadius} squares takes {Game.CrashDamage} damage."),
-                ("🏦  Market",
-                 $"{CivicUpgrades.CostMarket} 👥",
-                 "Trade steel, oil and uranium for gold from the Market button, by hand or by setting an amount to keep of each, above which it is sold every turn. Prices follow scarcity: the less of a resource the world holds, the more it is worth."),
-                ("🚛  Roads",
-                 $"{CivicUpgrades.CostRoads} 👥 + {CivicUpgrades.SteelCostRoads} ⚙️",
-                 $"Roads join all your cities and bases by the cheapest network that reaches them all (not mines), laid at once and kept up to date as you gain or lose them. Your land units pay {Roads.RoadCost:0.##} a square on them whatever the ground, and tanks, artillery and anti-aircraft can cross mountains by road. Enemy units pay the ground's own price."),
-                ("🚛  Highways",
-                 $"{CivicUpgrades.CostHighways} 👥 + {CivicUpgrades.SteelCostHighways} ⚙️ + {CivicUpgrades.OilCostHighways} 🛢️",
-                 $"Requires Roads. Every road link between two cities or bases more than {Roads.HighwayDistance} squares apart becomes a highway: {Roads.HighwayCost:0.##} a square. On the map a road is a narrow brown track, a highway a wide grey road with a yellow centre line."),
-                ("☢️  Hydrogen Bomb",
-                 $"{CivicUpgrades.CostHydrogenBomb} 👥 + {CivicUpgrades.UraniumCostHydrogenBomb} ☢️",
-                 $"One bombing run that cannot miss: {Game.HydrogenBombDamage} damage to the structure and every enemy unit on the tile destroyed. Requires High Technology, and Industry at the structure that builds it. Spent when the bomber takes off; buy it again for another."),
-                ("🛡  Missile Defence",
-                 $"{CivicUpgrades.CostMissileDefence} 👥 + {CivicUpgrades.SteelCostMissileDefence} ⚙️",
-                 $"Requires High Technology. For this city or base only, and kept with it if it changes hands. Every enemy ICBM aimed within {CivicUpgrades.MissileDefenceRange} squares of it is stopped in the air {CivicUpgrades.MissileDefenceChance * 100:0}% of the time. A Missile Defence Satellite does the same over {MissileDefenceSatellite.FootprintRadius} squares round its station, {MissileDefenceSatellite.InterceptChance * 100:0}% of the time; every defence covering the target rolls, and one success is enough."),
-            };
-
-            alt = false;
-            foreach (var (name, cost, effect) in playerUpgrades)
-            {
-                CivicsPanel.Children.Add(MakeTableRow(CivicCols, alt, name, cost, effect));
-                alt = !alt;
-            }
+            Rows(CivicUpgrades.EmpireKeys);
 
             CivicsPanel.Children.Add(MakeNote("👥  Populace grows naturally each turn (City +2/turn, Base +1/turn). Housing upgrade adds +0.5. Populace can never drop below 1."));
         }
+
+        // The Codex writes in emoji (swapped for icons as it is shown); the window draws the icons themselves
+        private static string CivicEmoji(string key) => key switch
+        {
+            "industry" => "🏭", "fortify" => "🧱", "watchtower" => "🗼", "housing" => "🏘️", "treasury" => "🏦",
+            "conscript" => "🪖", "repair" => "🔧", "hbomb" or "hightech" => "☢️", "missiledefence" => "🛡",
+            "mil1" or "mil2" => "🎖️", "hightech2" => "🛰️", "market" => "🏦", _ => "🚛"
+        };
+
+        private static string CostEmoji(string icon) => icon switch
+        {
+            "People" => "👥", "Gear" => "⚙️", "Drop" => "🛢️", "Atom" => "☢️", _ => icon
+        };
 
         // ── Column width presets ─────────────────────────────────────────────
 

@@ -49,6 +49,8 @@ namespace EmpireGame
             Section("Civic upgrades do what they say, and no more", CivicUpgradeEffects);
             Section("The AI buys civic upgrades", AiCivicUpgrades);
             Section("Civic upgrades say what they do", CivicUpgradesSayWhatTheyDo);
+            Section("Every civic upgrade has a description and an offer", CivicUpgradeCatalogue);
+            Section("Buying a civic upgrade does what its old button did", CivicPurchaseMatchesOldButtons);
             Section("A unit on a route uses its whole move", RouteProgress);
             Section("Patrolling aircraft refuel", PatrolRefuelling);
             Section("A patrol visits each waypoint in turn", PatrolVisitsEachWaypoint);
@@ -1630,6 +1632,166 @@ namespace EmpireGame
                 "ENN's first words in a new game: \"" + NewsDesk.Welcome("Hannibal") + "\"");
         }
 
+
+        // A city with every prerequisite for the upgrade met (rich) or with nothing to spare (poor), a second
+        // city of the same player so Roads has something to join, and an enemy city
+        private static (Game game, Player me, City city) CivicWorld(string key, bool rich)
+        {
+            Game game = Plain(20, 8);
+            Player me = game.Players[0];
+            var city = (City)AddCity(game, 0, 3, 4);
+            AddCity(game, 0, 12, 4);
+            AddCity(game, 1, 18, 6);
+            Place(game, new Army(), 0, 3, 3);
+            Place(game, new Tank(), 0, 4, 3);
+            if (!rich) { city.Population = 4; return (game, me, city); }
+            city.Population = 400;
+            me.AddResource(ResourceType.Steel, 100);
+            me.AddResource(ResourceType.Oil, 100);
+            me.AddResource(ResourceType.Uranium, 100);
+            me.HasMilitary1 = key == "mil2";
+            me.HasHighTechnology = key is "hightech2" or "hbomb" or "missiledefence";
+            city.HasIndustry = key == "hbomb";
+            me.HasRoads = key == "highways";
+            if (key == "repair") { city.Life = city.MaxLife - 25; city.LastAttackedTurn = game.TurnNumber - 5; }
+            return (game, me, city);
+        }
+
+        private static void CivicUpgradeCatalogue()
+        {
+            string[] all = CivicUpgrades.AllKeys;
+            var expected = new[] { "industry", "fortify", "watchtower", "housing", "treasury", "conscript", "repair", "hbomb", "missiledefence",
+                                   "mil1", "mil2", "hightech", "hightech2", "market", "roads", "highways" };
+            Check(all.Length == 16 && all.Distinct().Count() == 16 && expected.All(all.Contains)
+                  && !CivicUpgrades.StructureKeys.Intersect(CivicUpgrades.EmpireKeys).Any(),
+                "sixteen upgrades, each listed once, either for a city or base or for the whole empire");
+            Check(new[] { "industry", "fortify", "watchtower", "housing", "treasury", "conscript", "repair", "hbomb", "missiledefence" }
+                      .All(CivicUpgrades.StructureKeys.Contains),
+                "Missile Defence and the hydrogen bomb are with the city or base's own upgrades");
+
+            var texts = all.Select(CivicUpgrades.Describe).ToList();
+            Check(texts.All(t => !string.IsNullOrWhiteSpace(t) && t.Length >= 40) && texts.Distinct().Count() == all.Length,
+                "every upgrade the window and the Codex show has a paragraph of its own (CivicUpgrades.Describe)");
+            Check(all.All(k => !string.IsNullOrWhiteSpace(CivicUpgrades.Name(k)) && !string.IsNullOrWhiteSpace(CivicUpgrades.Icon(k))
+                               && !string.IsNullOrWhiteSpace(CivicUpgrades.Effect(k))),
+                "and a name, an icon and a one-line effect");
+            Check(CivicUpgrades.Describe("fortify").Contains($"{CivicUpgrades.FortifyLife} more")
+                  && CivicUpgrades.Describe("industry").Contains($"{CivicUpgrades.IndustryProduction * 100:0.#}%")
+                  && CivicUpgrades.Describe("repair").Contains(CivicUpgrades.RepairAmount.ToString()),
+                "the paragraphs quote the constants the purchases apply");
+
+            bool offers = true, agree = true, refusedQuietly = true, ownedAfter = true;
+            var disagreements = new List<string>();
+            foreach (string key in all)
+            {
+                var (game, me, city) = CivicWorld(key, rich: true);
+                CivicUpgrades.CivicOffer offer = CivicUpgrades.Offer(key, me, city, game.TurnNumber);
+                offers &= offer.Costs.Length > 0 && offer.Costs[0].Icon == "People"
+                          && offer.Costs.SequenceEqual(CivicUpgrades.Costs(key));
+                bool bought = CivicUpgrades.Purchase(key, game, me, city).Bought;
+                if (offer.CanBuy != bought) { agree = false; disagreements.Add($"{key} rich: offered {offer.CanBuy}, bought {bought}"); }
+                bool again = key is "conscript" or "repair";
+                if (!again && !CivicUpgrades.Offer(key, me, city, game.TurnNumber).Owned) { ownedAfter = false; disagreements.Add($"{key} not owned after buying"); }
+
+                var poor = CivicWorld(key, rich: false);
+                string before = GraphDump.Of(poor.game);
+                CivicUpgrades.CivicOffer refused = CivicUpgrades.Offer(key, poor.me, poor.city, poor.game.TurnNumber);
+                bool poorBought = CivicUpgrades.Purchase(key, poor.game, poor.me, poor.city).Bought;
+                if (refused.CanBuy || refused.Blocked == null || poorBought) { agree = false; disagreements.Add($"{key} poor: offered {refused.CanBuy}, bought {poorBought}"); }
+                refusedQuietly &= GraphDump.Of(poor.game) == before;
+            }
+            Check(offers, "every upgrade has an offer, priced in populace first, as the cost chips show it");
+            Check(agree, "an offer is open exactly when the purchase goes through, and gives a reason when it is not"
+                         + (disagreements.Count > 0 ? ": " + string.Join("; ", disagreements) : ""));
+            Check(ownedAfter, "a one-time upgrade shows as owned once bought");
+            Check(refusedQuietly, "a refused purchase changes nothing");
+
+            var (g, p, c) = CivicWorld("industry", rich: true);
+            var enemy = g.Players[1].Structures[0];
+            Check(CivicUpgrades.Offer("industry", p, enemy, g.TurnNumber).Blocked == "Not your city or base", "another power's city is not for sale");
+            Check(CivicUpgrades.Offer("repair", p, c, g.TurnNumber).Blocked == "Not damaged"
+                  && CivicUpgrades.Offer("mil2", p, c, g.TurnNumber).Blocked == "Needs Military I first"
+                  && CivicUpgrades.Offer("highways", p, c, g.TurnNumber).Blocked == "Needs Roads",
+                "the reasons are the structure panel's: \"Not damaged\", \"Needs Military I first\", \"Needs Roads\"");
+        }
+
+        // The structure panel's Upg*_Click handlers as they were before the Civic Upgrades window, less the
+        // window's own part (AfterUpgrade, ShowNews): the engine calls in order, and the log line
+        private static string? OldButton(string key, Game game, Player p, Structure s)
+        {
+            switch (key)
+            {
+                case "industry": return CivicUpgrades.BuyIndustry(s) ? $"🏭 Industry built (+{CivicUpgrades.IndustryProduction * 100:0.#}% production)." : null;
+                case "fortify": return CivicUpgrades.BuyFortify(p, s) ? "🧱 Fortifications built (+5 max life)." : null;
+                case "watchtower": return CivicUpgrades.BuyWatchtower(p, s) ? "🗼 Watchtower built (+1 vision)." : null;
+                case "housing": return CivicUpgrades.BuyHousing(s) ? "🏘️ Housing built (+0.5 populace/turn)." : null;
+                case "treasury": return CivicUpgrades.BuyTreasury(s) ? "🏦 Treasury built (+1 gold/turn)." : null;
+                case "mil1": return CivicUpgrades.BuyMilitary1(p, s) ? "🎖️ Military I researched (+1 Army health, all armies)." : null;
+                case "mil2": return CivicUpgrades.BuyMilitary2(p, s) ? "🎖️ Military II researched (+1 Tank health, all tanks)." : null;
+                case "hightech": return CivicUpgrades.BuyHighTechnology(p, s) ? "☢️ High Technology researched — uranium deposits are now visible on the map and can be mined." : null;
+                case "hightech2": return CivicUpgrades.BuyHighTechnology2(p, s) ? $"🛰️ High Technology 2 researched: repair missions add {Game.RepairRoundsAdvanced} rounds, and Mission Control can bring a satellite down where you choose." : null;
+                case "hbomb": return CivicUpgrades.BuyHydrogenBomb(p, s) ? $"☢️ Hydrogen bomb built. Arm it on a bomber's next bombing run: a certain hit for {Game.HydrogenBombDamage} damage." : null;
+                case "missiledefence": return CivicUpgrades.BuyMissileDefence(p, s) ? $"🛡 Missile Defence built at {s.GetName()}: it stops {CivicUpgrades.MissileDefenceChance * 100:0}% of enemy ICBMs aimed within {CivicUpgrades.MissileDefenceRange} squares." : null;
+                case "market": return CivicUpgrades.BuyMarket(p, s) ? "🏦 Market opened. Use the Market button above the map to trade, or to set what is sold automatically." : null;
+                case "roads":
+                    if (!CivicUpgrades.BuyRoads(p, s)) return null;
+                    Roads.Update(game);
+                    game.Report(new NewsEvent { Kind = NewsKind.RoadsOpened, SubjectId = p.PlayerId });
+                    return $"🚛 Roads laid between your cities and bases. Your land units pay {Roads.RoadCost:0.##} a square on them, and vehicles can cross mountains by road.";
+                case "highways":
+                    if (!CivicUpgrades.BuyHighways(p, s)) return null;
+                    Roads.Update(game);
+                    game.Report(new NewsEvent { Kind = NewsKind.HighwaysOpened, SubjectId = p.PlayerId });
+                    return $"🚛 Highways built: road links over {Roads.HighwayDistance} squares long now cost {Roads.HighwayCost:0.##} a square.";
+                case "conscript": return CivicUpgrades.Conscript(game, p, s) != null ? "🪖 Conscripted an Army." : null;
+                case "repair":
+                    int before = s.Life;
+                    return CivicUpgrades.Repair(p, s, game.TurnNumber) ? $"🔧 Repairs made: +{s.Life - before} life ({s.Life}/{s.MaxLife})." : null;
+            }
+            throw new ArgumentException(key);
+        }
+
+        private static void CivicPurchaseMatchesOldButtons()
+        {
+            Check(GraphDump.Of(CivicWorld("roads", true).game) == GraphDump.Of(CivicWorld("roads", true).game),
+                "(set-up) two worlds built alike are alike");
+            var different = new List<string>();
+            bool messages = true, news = true, changed = true;
+            foreach (string key in CivicUpgrades.AllKeys)
+            {
+                var old = CivicWorld(key, rich: true);
+                var now = CivicWorld(key, rich: true);
+                string fresh = GraphDump.Of(now.game);
+                string? said = OldButton(key, old.game, old.me, old.city);
+                CivicUpgrades.CivicPurchase result = CivicUpgrades.Purchase(key, now.game, now.me, now.city);
+                if (GraphDump.Of(old.game) != GraphDump.Of(now.game)) different.Add(key);
+                changed &= GraphDump.Of(now.game) != fresh;
+                messages &= said != null && result.Bought && result.Message == said;
+                news &= result.ShowNews == (key is "roads" or "highways");
+            }
+            Check(different.Count == 0, "each of the sixteen leaves the game exactly as its old button did: units, structures, players, tiles (roads) and the news queue"
+                                        + (different.Count > 0 ? ": not " + string.Join(", ", different) : ""));
+            Check(changed, "and each one changes something (so the comparison is not of two untouched games)");
+            Check(messages, "with the old button's log line, word for word");
+            Check(news, "and the ticker at once for Roads and Highways only, as before");
+
+            var roads = CivicWorld("roads", rich: true);
+            CivicUpgrades.Purchase("roads", roads.game, roads.me, roads.city);
+            int laid = 0;
+            for (int x = 0; x < roads.game.Map.Width; x++)
+                for (int y = 0; y < roads.game.Map.Height; y++)
+                    if (roads.game.Map.GetTile(new TilePosition(x, y)).RoadOwnerId == 0) laid++;
+            Check(laid > 0 && roads.game.News.Any(n => n.Kind == NewsKind.RoadsOpened),
+                $"Roads are laid at once ({laid} squares) and reported to ENN");
+
+            var fire = CivicWorld("repair", rich: true);
+            fire.city.LastAttackedTurn = fire.game.TurnNumber;
+            string untouched = GraphDump.Of(fire.game);
+            CivicUpgrades.CivicPurchase refused = CivicUpgrades.Purchase("repair", fire.game, fire.me, fire.city);
+            Check(!refused.Bought && refused.Message == "Repairs cannot be made while the structure is under attack. Wait a round after the last hit."
+                  && GraphDump.Of(fire.game) == untouched,
+                "a repair under fire is refused with the old warning, and costs nothing");
+        }
 
         private static void VehiclesKeepOffMountains()
         {

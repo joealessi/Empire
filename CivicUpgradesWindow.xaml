@@ -1,0 +1,41 @@
+<Window x:Class="EmpireGame.CivicUpgradesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Civic Upgrades"
+        Width="940"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="#141B2B">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Text="CIVIC UPGRADES" FontSize="20" FontWeight="Bold" Foreground="#FFD43B"/>
+        <TextBlock Grid.Row="1" TextWrapping="Wrap" Foreground="#AAB6C6" FontSize="12" Margin="0,4,0,12"
+                   Text="Bought with the people of one city or base; some take steel, oil or uranium as well. A city or base's upgrades stay with it. Empire-wide upgrades are bought once, for everything you hold, with the populace of the city or base chosen here."/>
+
+        <!-- Which city or base pays, and what it and the treasury hold -->
+        <DockPanel Grid.Row="2" Margin="0,0,0,12" LastChildFill="True">
+            <TextBlock Text="Buy at" Foreground="White" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <ComboBox x:Name="StructurePicker" Width="300" VerticalAlignment="Center" SelectionChanged="StructurePicker_SelectionChanged"/>
+            <TextBlock x:Name="StoresText" Foreground="#AAB6C6" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0" TextWrapping="Wrap"/>
+        </DockPanel>
+
+        <!-- Two sections of cards, two to a row, built in code -->
+        <ScrollViewer x:Name="CardsScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="CardsPanel"/>
+        </ScrollViewer>
+
+        <DockPanel Grid.Row="4" Margin="0,12,0,0" LastChildFill="True">
+            <Button DockPanel.Dock="Right" Content="Close" Width="110" IsCancel="True" IsDefault="True" Click="Close_Click"/>
+            <TextBlock x:Name="NotNowText" Foreground="Orange" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Visibility="Collapsed" Text="Wait until it is your turn and nothing is moving to buy."/>
+        </DockPanel>
+    </Grid>
+</Window>
