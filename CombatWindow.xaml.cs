@@ -48,6 +48,30 @@ namespace EmpireGame
 
         public bool AttackerRetreated { get; private set; }
 
+        /// <summary>
+        /// Where the fight is: the defender's tile, or the structure's when a structure was attacked, taken when
+        /// the window opens, before the outcome moves anyone. (The attacker's tile only if there is neither.)
+        /// </summary>
+        public TilePosition BattleTile { get; }
+
+        private Action<TilePosition>? focusRequested;
+
+        /// <summary>
+        /// Set by the main window to show the battle on the map when the player presses Focus (or F). The button
+        /// appears only once this is set.
+        /// </summary>
+        public Action<TilePosition>? FocusRequested
+        {
+            get => focusRequested;
+            set
+            {
+                focusRequested = value;
+                FocusButton.Visibility = value != null ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void FocusButton_Click(object sender, RoutedEventArgs e) => focusRequested?.Invoke(BattleTile);
+
         public CombatWindow(CombatResult result, List<Player> players, bool allowRetreat = true)
         {
             InitializeComponent();
@@ -62,6 +86,11 @@ namespace EmpireGame
             combatResult.Attacker.Life = combatResult.AttackerInitialLife;
             if (combatResult.Defender != null)
                 combatResult.Defender.Life = combatResult.DefenderInitialLife;
+
+            BattleTile = combatResult.Defender != null && combatResult.Defender.Position.X >= 0 ? combatResult.Defender.Position
+                       : combatResult.DefendingStructure != null ? combatResult.DefendingStructure.Position
+                       : combatResult.Attacker.Position;
+            FocusButton.Content = MakeFocusLabel();
 
             attackerMaxLife = Math.Max(1, Math.Max(combatResult.Attacker.MaxLife, combatResult.AttackerInitialLife));
             defenderMaxLife = combatResult.Defender == null ? 1
@@ -554,11 +583,29 @@ namespace EmpireGame
             Close();
         }
 
+        // The game's target icon and the word, as on the top-bar buttons
+        private FrameworkElement MakeFocusLabel()
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            if (TryFindResource("Icon.Target") is Geometry target)
+                row.Children.Add(new System.Windows.Shapes.Path
+                {
+                    Data = target, Fill = (Brush)FindResource("TextBrush"), Width = 14, Height = 14,
+                    Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center
+                });
+            row.Children.Add(new TextBlock { Text = "Focus", VerticalAlignment = VerticalAlignment.Center });
+            return row;
+        }
+
         private void Window_KeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Space)
             {
                 skipAnimation = true;
+            }
+            else if (e.Key == Key.F && focusRequested != null)
+            {
+                focusRequested(BattleTile);
             }
             else if (e.Key == Key.Escape && allowEscape && !combatComplete && currentRoundIndex > 0 && combatResult.Attacker.Life > 0)
             {

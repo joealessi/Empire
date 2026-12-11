@@ -165,6 +165,27 @@ public class Game
     // AI resource-income multiplier from the difficulty setting (1.0 = no advantage).
     public double AIIncomeMultiplier { get; set; } = 1.0;
 
+    /// <summary>How many satellites have gone up this game, by anyone. The first gets an ENN special report.</summary>
+    public int SatellitesLaunched { get; set; }
+
+    /// <summary>Satellites that went up this round, with where from: the window shows a launch for the player's
+    /// own (LaunchWindow). Drained by the window; not saved, like the other turn-resolution queues.</summary>
+    public Queue<(Unit Satellite, Structure Site)> Launches = new Queue<(Unit, Structure)>();
+
+    /// <summary>Every step orbiting satellites took this round, in order, for the window to replay. Cleared at
+    /// the start of each round's mechanics; not saved.</summary>
+    public List<(Unit Unit, TilePosition From, TilePosition To)> SatelliteMoves = new List<(Unit, TilePosition, TilePosition)>();
+
+    // A satellite has been built: show the launch, and on the game's first, interrupt the news
+    private void RecordLaunch(Unit unit, Structure site, Player player)
+    {
+        if (!(unit is Satellite)) return;
+        Launches.Enqueue((unit, site));
+        if (SatellitesLaunched == 0)
+            Report(new NewsEvent { Kind = NewsKind.FirstSatellite, SubjectId = player.PlayerId, SubjectUnit = unit.GetName() });
+        SatellitesLaunched++;
+    }
+
     public void NextTurn()
     {
         CurrentPlayerIndex++;
@@ -183,6 +204,7 @@ public class Game
 
     private void ProcessTurnMechanics()
     {
+        SatelliteMoves.Clear();
         // Clean up destroyed mines and recompute supply lines before income is applied.
         RemoveDestroyedMines();
         UpdateSupplyLines();
@@ -507,24 +529,20 @@ public class Game
         var keep = AutomaticOrdersQueue.Where(o => o.Unit.UnitId != unit.UnitId).ToList();
         AutomaticOrdersQueue = new Queue<AutomaticOrder>(keep);
     }
+    // OrbitingSatellite.StepsPerRound tiles along its orbit, each step recorded for the window's replay. (It used to
+    // sleep 100 ms here "for visual tracking", which only froze the whole game while nothing was drawn.)
     private void MoveOrbitingSatellite(OrbitingSatellite satellite, Player player)
     {
-        // Remove from current tile
-        var currentTile = Map.GetTile(satellite.Position);
-        currentTile.Units.Remove(satellite);
-
-        // Get next position based on orbit type
-        var nextPos = satellite.GetNextOrbitPosition(Map);
-        // Move satellite to new position
-        satellite.Position = nextPos;
-        var newTile = Map.GetTile(nextPos);
-        newTile.Units.Add(satellite);
-
-        // Update vision for the player
+        for (int step = 0; step < OrbitingSatellite.StepsPerRound; step++)
+        {
+            TilePosition from = satellite.Position;
+            Map.GetTile(from).Units.Remove(satellite);
+            TilePosition to = satellite.GetNextOrbitPosition(Map);
+            satellite.Position = to;
+            Map.GetTile(to).Units.Add(satellite);
+            SatelliteMoves.Add((satellite, from, to));
+        }
         player.UpdateVision(Map);
-
-        // Add delay for visual tracking (if needed in MainWindow)
-        System.Threading.Thread.Sleep(100);
     }
 
     private void MoveASATSatellite(ASATSatellite satellite, Player player)
@@ -818,6 +836,7 @@ public class Game
             var unit = CreateUnit(currentOrder.UnitType, baseStructure.Position, player.PlayerId);
             unit.HomeStructureId = baseStructure.StructureId;
             player.Units.Add(unit);
+            RecordLaunch(unit, baseStructure, player);
 
             // Handle satellite orbit type registration and message
             if (currentOrder is SatelliteProductionOrder satOrder && unit is OrbitingSatellite orbitSat)
@@ -956,6 +975,7 @@ public class Game
             var unit = CreateUnit(currentOrder.UnitType, city.Position, player.PlayerId);
             unit.HomeStructureId = city.StructureId;
             player.Units.Add(unit);
+            RecordLaunch(unit, city, player);
 
             // Handle satellite orbit type registration and message
             if (currentOrder is SatelliteProductionOrder satOrder && unit is OrbitingSatellite orbitSat)

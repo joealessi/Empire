@@ -371,6 +371,33 @@ ApplyShortcutTooltips();
             MapScrollViewer.ScrollToVerticalOffset(Math.Max(0, offsetY));
         }
 
+        /// <summary>
+        /// The combat window's Focus button. The window is modal and sits over the middle of the screen, so
+        /// centring the map on the battle would hide it behind the window. Instead the battle is brought into
+        /// view a quarter of the way across the map (from whichever side gives room), the tile is flashed, and
+        /// the combat window is moved to the other side of the screen, clear of it.
+        /// </summary>
+        internal void FocusOnBattle(TilePosition at, Window combat)
+        {
+            RenderMap();
+            double tx = at.X * TILE_SIZE + TILE_SIZE / 2.0, ty = at.Y * TILE_SIZE + TILE_SIZE / 2.0;
+            double viewWidth = MapScrollViewer.ViewportWidth, viewHeight = MapScrollViewer.ViewportHeight;
+            MapScrollViewer.ScrollToHorizontalOffset(Math.Max(0, tx - viewWidth * 0.25));
+            MapScrollViewer.ScrollToVerticalOffset(Math.Max(0, ty - viewHeight / 2));
+            MapScrollViewer.UpdateLayout();
+            FlashTile(at);
+
+            // Where the tile ended up on this window, and so which side the combat window should go to
+            Point onWindow = MapScrollViewer.TranslatePoint(
+                new Point(tx - MapScrollViewer.HorizontalOffset, ty - MapScrollViewer.VerticalOffset), this);
+            Rect bounds = WindowState == WindowState.Maximized
+                ? SystemParameters.WorkArea
+                : new Rect(Left, Top, ActualWidth, ActualHeight);
+            double width = combat.ActualWidth > 0 ? combat.ActualWidth : combat.Width;
+            bool battleOnLeft = onWindow.X < ActualWidth / 2;
+            combat.Left = battleOnLeft ? bounds.Right - width - 8 : bounds.Left + 8;
+        }
+
         private void UnitIconBorder_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (selectedUnit != null)
@@ -1971,7 +1998,24 @@ ApplyShortcutTooltips();
             }
         }
 
-        // Shows where the selected unit's multi-turn move is heading: a dotted line along
+        /// <summary>
+        /// A launch for each satellite of the player's own that went up this round (LaunchWindow), with the map
+        /// centred on the site behind it, then the news. Other players' launches are not shown; the game's first
+        /// launch, by anyone, reaches the player as an ENN special report.
+        /// </summary>
+        private void ShowLaunches()
+        {
+            while (game.Launches.Count > 0)
+            {
+                var (satellite, site) = game.Launches.Dequeue();
+                if (satellite.OwnerId != game.Players[0].PlayerId || satellite.Life <= 0) continue;
+                if (site != null) CenterOnPosition(site.Position);
+                new LaunchWindow(satellite, site, game.Players[0].Name) { Owner = this }.ShowDialog();
+            }
+            ShowNews();
+        }
+
+        // Shows where the selected unit's multi-turn move is heading:a dotted line along
         // the rest of its path and a marker on the destination. Until now the only sign of
         // a waypoint was a line of text in the side panel.
         private void RenderWaypointOverlay()
@@ -4896,6 +4940,7 @@ ApplyShortcutTooltips();
                 // Show combat window
                 CombatWindow combatWindow = new CombatWindow(combatResult, game.Players);
                 combatWindow.Owner = this;
+                combatWindow.FocusRequested = at => FocusOnBattle(at, combatWindow);
                 bool? result = combatWindow.ShowDialog();
                 Dispatcher.BeginInvoke(new Action(ShowNews), System.Windows.Threading.DispatcherPriority.Background);   // once the outcome below is applied
 
@@ -5358,7 +5403,8 @@ ApplyShortcutTooltips();
             Canvas.SetTop(visual, tile.Y * TILE_SIZE);
         }
 
-        private async Task ReplayAiMovesAsync(IReadOnlyList<(Unit Unit, TilePosition From, TilePosition To)> moves, string playerName)
+        private async Task ReplayAiMovesAsync(IReadOnlyList<(Unit Unit, TilePosition From, TilePosition To)> moves, string playerName,
+                                              string? status = null)
         {
             // Each unit's steps, units in the order they first moved
             var order = new List<Unit>();
@@ -5386,7 +5432,7 @@ ApplyShortcutTooltips();
             var visuals = new Dictionary<Unit, FrameworkElement>();
             _aiReplayRunning = true;
             _skipAiReplay = false;
-            AIStatusText.Text = $"{playerName} is moving...  (Space to skip)";
+            AIStatusText.Text = status ?? $"{playerName} is moving...  (Space to skip)";
             try
             {
                 foreach (Unit unit in shown)
@@ -5409,7 +5455,10 @@ ApplyShortcutTooltips();
                         if (_skipAiReplay) break;
 
                         TurnVisual(visual, unit, step.From, step.To);
-                        if (Seen(step))
+                        // A step to a neighbouring tile slides; a jump (a satellite's orbit wrapping round the
+                        // edge of the world) is not drawn as a slide across the whole map
+                        bool neighbour = Math.Max(Math.Abs(step.To.X - step.From.X), Math.Abs(step.To.Y - step.From.Y)) <= 1;
+                        if (Seen(step) && neighbour)
                         {
                             visual.Visibility = Visibility.Visible;
                             await AnimateTo(visual, step.From.X * TILE_SIZE, step.From.Y * TILE_SIZE,
@@ -6287,6 +6336,13 @@ ApplyShortcutTooltips();
             // automatic orders and combat replays are shown (not only at the very end).
             UpdateResourceDisplay();
 
+            // The round's satellite orbits (10 squares each), as far as the player can see them, then the
+            // launch of any satellite of the player's own that went up, then the news (a first launch is a
+            // special report)
+            if (game.SatelliteMoves.Count > 0)
+                await ReplayAiMovesAsync(game.SatelliteMoves.ToList(), "Satellites", "Satellites in orbit...  (Space to skip)");
+            ShowLaunches();
+
             // AFTER all AI turns complete, process human automatic orders again
             if (!game.CurrentPlayer.IsAI && game.AutomaticOrdersQueue.Count > 0)
             {
@@ -6320,6 +6376,7 @@ ApplyShortcutTooltips();
                 RenderMap();
                 CombatWindow combatWindow = new CombatWindow(pendingCombat, game.Players, allowRetreat: false);
                 combatWindow.Owner = this;
+                combatWindow.FocusRequested = at => FocusOnBattle(at, combatWindow);
                 combatWindow.ShowDialog();
             }
 

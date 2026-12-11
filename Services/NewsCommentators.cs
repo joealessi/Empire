@@ -27,7 +27,7 @@ public static class NewsCommentators
     public enum Topic
     {
         BattleLost, BattleWon, CityFallen, CityDestroyed, PowerEliminated, HydrogenBomb,
-        SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, QuietTurn
+        SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, QuietTurn, Space
     }
 
     public sealed class Commentator
@@ -70,6 +70,11 @@ public static class NewsCommentators
             [Topic.PowerEliminated] = new[]
             {
                 "\"Nature's going to reclaim all of it. Nature's patient like that.\""
+            },
+            [Topic.Space] = new[]
+            {
+                "\"Up there? Fine. As long as nobody tries to pave the Moon. I am watching the Moon, man.\"",
+                "\"No birds up there to bother, I checked. That is the first good news I have had all year.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
@@ -129,6 +134,11 @@ public static class NewsCommentators
             [Topic.PowerEliminated] = new[]
             {
                 "\"A whole people, gone. I've written a strongly worded poem.\""
+            },
+            [Topic.Space] = new[]
+            {
+                "\"I just hope whoever is up there remembers to look down sometimes. And wave.\"",
+                "\"It is very beautiful. I am sure it will only be used for beautiful things. I am almost sure.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
@@ -193,6 +203,11 @@ public static class NewsCommentators
             {
                 "Sagen: \"Extinction is the rule. Survival is the exception.\" Curie: \"He says that at parties.\""
             },
+            [Topic.Space] = new[]
+            {
+                "Sagen: \"For the first time, our world has a new moon of its own making.\" Curie: \"A small one. With a battery.\"",
+                "Sagen: \"We have reached for the heavens, and the heavens have let us in.\" Curie: \"Orbital mechanics let us in, Albert.\""
+            },
             [Topic.HydrogenBomb] = new[]
             {
                 "Sagen: \"For one instant, a star was born on the surface of our world.\" Curie: \"It was fusion, Albert. It is always fusion.\"",
@@ -251,6 +266,11 @@ public static class NewsCommentators
             [Topic.PowerEliminated] = new[]
             {
                 "\"They fought, they lost. That's the whole history of warfare, minus the footnotes.\""
+            },
+            [Topic.Space] = new[]
+            {
+                "\"High ground. The highest there is. Every general since Caesar has wanted it, and some fool built it before me.\"",
+                "\"A tank cannot climb up there, I have been told. Repeatedly. I have asked for that to be looked into.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
