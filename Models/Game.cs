@@ -22,6 +22,16 @@ public class Game
     /// not saved. A game loaded mid-turn simply has nothing waiting to be read.
     public readonly Queue<NewsEvent> News = new Queue<NewsEvent>();
 
+    /// <summary>
+    /// Every promotion since the window (or the playthrough) last looked: the unit, the rank it reached, and the
+    /// battle report of the fight that earned it. The window asks the player to name each of their own
+    /// (MainWindow.NamePromotedUnits) and writes the name into that report before ENN reads it. A computer power's
+    /// unit is already named when it is listed. Recorded in CalculateCombat, the only caller of AwardExperience.
+    /// A field like News: passing work for the window, not game state, and not saved (as a property holding units
+    /// the save's reflection pass would try to write it).
+    /// </summary>
+    public readonly List<UnitPromotion> Promotions = new List<UnitPromotion>();
+
     // ===================== Market =====================
 
     /// <summary>
@@ -192,7 +202,8 @@ public class Game
             {
                 Count(fight.SubjectId, fight.ActorId);
                 if (IsCapitalShip(fight.SubjectUnit))
-                    Report(new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = fight.ActorId, SubjectId = fight.SubjectId, ActorUnit = fight.ActorUnit, SubjectUnit = fight.SubjectUnit });
+                    Report(new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = fight.ActorId, SubjectId = fight.SubjectId, ActorUnit = fight.ActorUnit, SubjectUnit = fight.SubjectUnit,
+                                           ActorDesignation = fight.ActorDesignation, SubjectDesignation = fight.SubjectDesignation });
             }
             else
             {
@@ -200,9 +211,11 @@ public class Game
                 Count(fight.SubjectId, fight.OtherId);
                 Count(fight.OtherId, fight.SubjectId);
                 if (fight.OtherId >= 0 && IsCapitalShip(fight.SubjectUnit))
-                    Report(new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = fight.OtherId, SubjectId = fight.SubjectId, ActorUnit = fight.ActorUnit, SubjectUnit = fight.SubjectUnit });
+                    Report(new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = fight.OtherId, SubjectId = fight.SubjectId, ActorUnit = fight.ActorUnit, SubjectUnit = fight.SubjectUnit,
+                                           ActorDesignation = fight.ActorDesignation, SubjectDesignation = fight.SubjectDesignation });
                 if (fight.OtherId >= 0 && IsCapitalShip(fight.ActorUnit))
-                    Report(new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = fight.SubjectId, SubjectId = fight.OtherId, ActorUnit = fight.SubjectUnit, SubjectUnit = fight.ActorUnit });
+                    Report(new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = fight.SubjectId, SubjectId = fight.OtherId, ActorUnit = fight.SubjectUnit, SubjectUnit = fight.ActorUnit,
+                                           ActorDesignation = fight.SubjectDesignation, SubjectDesignation = fight.ActorDesignation });
             }
         }
 
@@ -3162,7 +3175,9 @@ public class Game
             AttackerExperienceBefore = attacker.Experience,
             DefenderExperienceBefore = defender.Experience,
             AttackerWasElite = attacker.IsElite,
-            DefenderWasElite = defender.IsElite
+            DefenderWasElite = defender.IsElite,
+            AttackerDesignationBefore = attacker.Designation,
+            DefenderDesignationBefore = defender.Designation
         };
 
         // Firing gives a submarine's position away: it is on the surface from here on
@@ -3269,17 +3284,33 @@ public class Game
             Unit winner = result.AttackerWon ? attacker : defender, loser = result.AttackerWon ? defender : attacker;
             bool wasVeteran = result.AttackerWon ? result.AttackerWasVeteran : result.DefenderWasVeteran;
             bool wasElite = result.AttackerWon ? result.AttackerWasElite : result.DefenderWasElite;
+            string? promotion = winner.IsElite && !wasElite ? "Elite" : winner.IsVeteran && !wasVeteran ? "Veteran" : null;
+
+            // A computer power names its unit at once, before the report is written, so ENN can use the name; an
+            // Elite keeps the name it was given as a Veteran. The player's is named by the window afterwards.
+            Player? owner = Players.FirstOrDefault(p => p.PlayerId == winner.OwnerId);
+            if (promotion != null && owner != null && owner.IsAI && string.IsNullOrWhiteSpace(winner.Designation))
+                winner.Designation = EmpireGame.Services.UnitNames.ForPower(owner);
+
             result.News = new NewsEvent
             {
                 Kind = NewsKind.Battle, ActorId = winner.OwnerId, SubjectId = loser.OwnerId,
                 ActorUnit = winner.GetType().Name, SubjectUnit = loser.GetType().Name,
-                Promotion = winner.IsElite && !wasElite ? "Elite" : winner.IsVeteran && !wasVeteran ? "Veteran" : null
+                ActorDesignation = winner.Designation, SubjectDesignation = loser.Designation,
+                Promotion = promotion!   // null: nobody promoted (NewsEvent.Promotion predates nullable)
             };
             Report(result.News);
+            if (promotion != null)
+                Promotions.Add(new UnitPromotion(winner, promotion, result.News));
         }
         else if (attacker.Life <= 0 && defender.Life <= 0)
         {
-            result.News = new NewsEvent { Kind = NewsKind.Battle, SubjectId = attacker.OwnerId, OtherId = defender.OwnerId, ActorUnit = defender.GetType().Name, SubjectUnit = attacker.GetType().Name };
+            result.News = new NewsEvent
+            {
+                Kind = NewsKind.Battle, SubjectId = attacker.OwnerId, OtherId = defender.OwnerId,
+                ActorUnit = defender.GetType().Name, SubjectUnit = attacker.GetType().Name,
+                ActorDesignation = defender.Designation, SubjectDesignation = attacker.Designation
+            };
             Report(result.News);
         }
 

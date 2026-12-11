@@ -109,10 +109,10 @@ namespace EmpireGame
                 LoadUnitIcon(DefenderIcon, combatResult.Defender, combatResult.DefenderWasVeteran);
 
             // Set up initial display with player identification
-            AttackerName.Text = $"{GetPlayerName(combatResult.Attacker.OwnerId)} {combatResult.Attacker.GetName()}";
+            AttackerName.Text = UnitLabel(combatResult.Attacker, combatResult.AttackerDesignationBefore, card: true);
             if (combatResult.Defender != null)
             {
-                DefenderName.Text = $"{GetPlayerName(combatResult.Defender.OwnerId)} {combatResult.Defender.GetName()}";
+                DefenderName.Text = UnitLabel(combatResult.Defender, combatResult.DefenderDesignationBefore, card: true);
                 DefenderName.Foreground = new SolidColorBrush(GetPlayerColor(combatResult.Defender.OwnerId));
             }
             else if (combatResult.DefendingStructure != null)
@@ -394,13 +394,13 @@ namespace EmpireGame
                 }
                 else if (round.AttackerWon)
                 {
-                    RoundResult.Text = $"{GetPlayerName(combatResult.Attacker.OwnerId)} {combatResult.Attacker.GetName()} wins this round!";
+                    RoundResult.Text = $"{AttackerLabel} wins this round!";
                     RoundResult.Foreground = new SolidColorBrush(GetPlayerColor(combatResult.Attacker.OwnerId));
                     Recoil(DefenderShift, DefenderHitFlash);
                 }
                 else
                 {
-                    RoundResult.Text = $"{GetPlayerName(combatResult.Defender.OwnerId)} {combatResult.Defender.GetName()} wins this round!";
+                    RoundResult.Text = $"{DefenderLabel} wins this round!";
                     RoundResult.Foreground = new SolidColorBrush(GetPlayerColor(combatResult.Defender.OwnerId));
                     Recoil(AttackerShift, AttackerHitFlash);
                 }
@@ -468,6 +468,16 @@ namespace EmpireGame
             iconHost.Effect = new DropShadowEffect { Color = color, BlurRadius = 30, ShadowDepth = 0, Opacity = 0.95 };
         }
 
+        // Napoleon Tank "The Old Guard": the names the units carried into the fight. A computer power's winner is
+        // named the moment CalculateCombat promotes it, before this window opens; its new name would give the
+        // ending away, as its veteran icon once did. On a card the name takes a line of its own (the cards are
+        // narrow; a 27-letter name from the computer's lists ran off both edges in the preview still).
+        private string AttackerLabel => UnitLabel(combatResult.Attacker, combatResult.AttackerDesignationBefore);
+        private string DefenderLabel => UnitLabel(combatResult.Defender, combatResult.DefenderDesignationBefore);
+
+        private string UnitLabel(Unit unit, string? designation, bool card = false) =>
+            $"{GetPlayerName(unit.OwnerId)} {unit.GetName()}" + (string.IsNullOrWhiteSpace(designation) ? "" : $"{(card ? "\n" : " ")}\"{designation}\"");
+
         // A unit earns the veteran banner only by being promoted in THIS fight. It used to be
         // shown for any veteran that won, including one that had been a veteran for years.
         private async Task ShowPromotion(Image icon, Unit unit)
@@ -509,13 +519,13 @@ namespace EmpireGame
 
             if (AttackerRetreated)
             {
-                RoundResult.Text = $"{GetPlayerName(combatResult.Attacker.OwnerId)} {combatResult.Attacker.GetName()} retreated!";
+                RoundResult.Text = $"{AttackerLabel} retreated!";
                 RoundResult.Foreground = Brushes.Yellow;
             }
             else if (combatResult.AttackerWon)
             {
                 Color color = GetPlayerColor(combatResult.Attacker.OwnerId);
-                RoundResult.Text = $"{GetPlayerName(combatResult.Attacker.OwnerId)} {combatResult.Attacker.GetName()} WINS!";
+                RoundResult.Text = $"{AttackerLabel} WINS!";
                 RoundResult.Foreground = new SolidColorBrush(color);
                 Celebrate(AttackerIconHost, AttackerBackdrop, color);
 
@@ -533,14 +543,14 @@ namespace EmpireGame
                 bool volley = combatResult.Rounds.Count == 1
                               && combatResult.Rounds[0].DefenderRoll == 0 && combatResult.Rounds[0].DefenderScore == 0;
                 RoundResult.Text = bothDestroyed ? "Both units destroyed!"
-                    : volley ? $"{GetPlayerName(combatResult.Defender.OwnerId)} {combatResult.Defender.GetName()} survives the attack"
+                    : volley ? $"{DefenderLabel} survives the attack"
                     : "The fight breaks off — both units hold";
                 RoundResult.Foreground = Brushes.Yellow;
             }
             else
             {
                 Color color = GetPlayerColor(combatResult.Defender.OwnerId);
-                RoundResult.Text = $"{GetPlayerName(combatResult.Defender.OwnerId)} {combatResult.Defender.GetName()} WINS!";
+                RoundResult.Text = $"{DefenderLabel} WINS!";
                 RoundResult.Foreground = new SolidColorBrush(color);
                 Celebrate(DefenderIconHost, DefenderBackdrop, color);
 

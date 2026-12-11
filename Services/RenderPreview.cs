@@ -41,6 +41,8 @@ namespace EmpireGame
 
             SaveCombatWindow(Path.Combine(folder, "combat_window.png"));
             SaveCombatWindow(Path.Combine(folder, "combat_window_focus.png"), withFocus: true);
+            // Named units, with names as long as the computer's lists give, to see that they fit
+            SaveCombatWindow(Path.Combine(folder, "combat_window_named.png"), withFocus: false, named: true);
             SaveLaunch(Path.Combine(folder, "launch_countdown.png"), 1.0);
             SaveLaunch(Path.Combine(folder, "launch_ascent.png"), LaunchWindow.Countdown + 1.7);
             SaveLaunch(Path.Combine(folder, "launch_orbit.png"), LaunchWindow.Length);
@@ -61,6 +63,9 @@ namespace EmpireGame
             SaveStartForm(Path.Combine(folder, "start_form_7.png"), new StartChoices { Opponents = 7 });   // the tallest it gets
             SaveSplash(Path.Combine(folder, "splash.png"));
             SaveMarketWindow(Path.Combine(folder, "market_window.png"));
+            // The promotion question: a unit with no name yet (a suggestion offered), and one renamed at Elite
+            SaveNameUnitDialog(Path.Combine(folder, "name_unit_veteran.png"), new Army(), "Veteran", "1st Iron Battalion");
+            SaveNameUnitDialog(Path.Combine(folder, "name_unit_elite.png"), new Tank { Designation = "The Fighting Parrots" }, "Elite", "The Fighting Parrots");
             SaveEconomyWindow(Path.Combine(folder, "economy_window.png"));
             SaveMainWindow(Path.Combine(folder, "window_structure.png"), showStructure: true);
             // A laptop screen: the city panel is taller than the column, and the turn controls must stay in view
@@ -142,6 +147,7 @@ namespace EmpireGame
             try
             {
                 SaveCombatWindow(Path.Combine(folder, "pixel_combat_window.png"));
+                SaveCombatWindow(Path.Combine(folder, "pixel_combat_window_named.png"), withFocus: false, named: true);
                 SaveMainWindow(Path.Combine(folder, "pixel_window_structure.png"), showStructure: true);
                 SaveMainWindow(Path.Combine(folder, "pixel_window_unit.png"), showStructure: false);
                 SaveStartForm(Path.Combine(folder, "pixel_start_form.png"), new StartChoices { ArtStyle = (int)ArtStyle.Pixel });
@@ -278,6 +284,27 @@ namespace EmpireGame
             var backdrop = new System.Windows.Media.DrawingVisual();
             using (var context = backdrop.RenderOpen())
                 context.DrawRectangle(window.Background, null, new System.Windows.Rect(size));
+            target.Render(backdrop);
+            target.Render(root);
+            Save(target, path);
+            window.Close();
+        }
+
+        // Laid out off-screen like the market window. The dialog's own background is transparent (its frame has a
+        // shadow), so the still is drawn over the game's dark blue to read as it does over the map.
+        private static void SaveNameUnitDialog(string path, Unit unit, string rank, string offered)
+        {
+            var window = new NameUnitDialog(unit, rank, offered);
+            var root = (System.Windows.FrameworkElement)window.Content;
+            root.Measure(new System.Windows.Size(window.MaxWidth, double.PositiveInfinity));
+            var size = new System.Windows.Size(Math.Ceiling(Math.Max(root.DesiredSize.Width, window.MinWidth)), Math.Ceiling(root.DesiredSize.Height));
+            root.Arrange(new System.Windows.Rect(size));
+            root.UpdateLayout();
+
+            var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            var backdrop = new System.Windows.Media.DrawingVisual();
+            using (var context = backdrop.RenderOpen())
+                context.DrawRectangle(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x14, 0x1C, 0x2B)), null, new System.Windows.Rect(size));
             target.Render(backdrop);
             target.Render(root);
             Save(target, path);
@@ -512,7 +539,7 @@ namespace EmpireGame
         }
 
         // withFocus: as the game opens it, with the Focus button(the plain still stays comparable with earlier runs)
-        private static void SaveCombatWindow(string path, bool withFocus)
+        private static void SaveCombatWindow(string path, bool withFocus, bool named = false)
         {
             var game = new Game(4, 4, 2, 0, 0, 0);
             game.Players[0].Name = "Commander";
@@ -530,6 +557,11 @@ namespace EmpireGame
                 DefenderInitialLife = 5,
                 AttackerOriginalPosition = attacker.Position
             };
+            if (named)
+            {
+                result.AttackerDesignationBefore = attacker.Designation = "The Grenadiers of the Guard";
+                result.DefenderDesignationBefore = defender.Designation = "The Fighting Parrots";
+            }
             result.Rounds.Add(new CombatRound { AttackerRoll = 71, AttackerScore = 78, DefenderRoll = 40, DefenderScore = 44, AttackerWon = true, AttackerLifeAfter = 4, DefenderLifeAfter = 4 });
             result.Rounds.Add(new CombatRound { AttackerRoll = 22, AttackerScore = 29, DefenderRoll = 88, DefenderScore = 92, AttackerWon = false, AttackerLifeAfter = 3, DefenderLifeAfter = 4 });
 

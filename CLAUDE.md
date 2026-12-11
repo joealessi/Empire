@@ -454,6 +454,36 @@ roll, as before); at `Unit.EliteAt` (6) it is elite and `Attack` and `Defense` a
 `Game.AwardExperience` is the only place that promotes. The combat window precomputes a fight, so a fight the
 player breaks off calls `CombatResult.UndoPromotions`, which must undo anything a promotion changes.
 
+**Named units** (the user's request: "Emperor Alessi's unit designated The Fighting Parrots..."). `Unit.Designation`
+(a string, saved by reflection) is a unit's name; `Unit.Title` is the name or the spaced type ("Patrol Boat").
+`GetName()` stays the type name, because rules, pictures and the sprite table look units up by it. `CalculateCombat`,
+the only caller of `AwardExperience` (the player's attack, the AI's `ExecuteCombat`, bombers and escorts all go
+through it), compares the winner's rank before and after and adds a `UnitPromotion` (unit, "Veteran" or "Elite",
+the fight's `NewsEvent`) to `Game.Promotions`, a field like `News` (not saved; a property holding units would reach
+the save's reflection pass and `GraphDump`). A computer power's unit is named there at once, before the report is
+written, from its commander's list (`Services/UnitNames.ForPower`, keyed by `Player.CommanderName`, `Fallback` for
+none): the first name none of its living units carries, then the list again with a numeral; an Elite keeps the name
+it got as a Veteran. The player is asked at **every** promotion, Veteran and Elite (the user's choice), by
+`MainWindow.NamePromotedUnits`: `NameUnitDialog` ("Your Army has been promoted to Veteran. Name it:"), the current
+name filled in or `UnitNames.Suggest` (themed by land, sea or air: "1st Iron Battalion", "The Sea Wolves"); Skip,
+Escape or an emptied box keeps it as it is. It writes the name into the fight's `NewsEvent.ActorDesignation`. It is
+called after the player's own fight, **before** `ShowNews` is queued (a modal dialog opened after the `BeginInvoke`
+would let the ticker run inside its message loop), and after the combat replays that follow the AI turns, then
+`ShowNews` again. Because the news after the AI turns runs before those replays, `ShowNews` holds back (before `GatherNews`, so a
+capital-ship report is not copied from it early) any battle report whose promotion of the player's unit is still
+waiting for a name, so the defender is named after its fight is
+shown and the report still carries the name. Promotions taken back (`UndoPromotions` restores the designation too:
+`CombatResult.AttackerDesignationBefore`/`DefenderDesignationBefore`) or of a unit lost since are passed over by
+comparing `RankName`; a unit promoted twice is asked once. `NewsEvent` carries `ActorDesignation` and
+`SubjectDesignation`; a one-fight story makes the named units its sides, a merged story names them after ("Emperor
+Napoleon's losses include the unit designated The Old Guard"), the both-lost and capital-ship reports name them too.
+The name shows in the unit panel's title ("The Fighting Parrots (Army)", wrapped), the hover strip (`Tank "The Old
+Guard"`, never for a disguised spy) and the combat window (on its own line on the cards, which wrap: a 27-letter name
+ran off both edges), which shows the names the units had **before** the fight so a computer's newly named winner does
+not give the ending away. The playthrough names the human seat's promoted
+units with the suggestion and counts promotions; `--render-preview` writes `name_unit_veteran.png`,
+`name_unit_elite.png` and `combat_window_named.png` / `pixel_combat_window_named.png`.
+
 **Supply lines**: a mine pays only while `IsConnected` (a land route to one of its owner's bases or cities, with
 no enemy sapper *disrupting* on it; an enemy unit merely standing on the route does not cut it, by the player's
 decision: cutting a line is a sapper's job; nor does a sapper inside one of the owner's comms satellite footprints)

@@ -22,16 +22,22 @@
     public bool AttackerWasElite { get; set; }
     public bool DefenderWasElite { get; set; }
 
-    /// <summary>Puts both units' experience and rank back as they were before this fight.</summary>
+    // Names before the fight: a computer power's unit is named the moment it is promoted (Game.CalculateCombat),
+    // so the combat window shows these rather than give the ending away, and a broken-off fight puts them back.
+    public string? AttackerDesignationBefore { get; set; }
+    public string? DefenderDesignationBefore { get; set; }
+
+    /// <summary>Puts both units' experience, rank and name back as they were before this fight.</summary>
     public void UndoPromotions()
     {
-        Undo(Attacker, AttackerExperienceBefore, AttackerWasVeteran, AttackerWasElite);
-        Undo(Defender, DefenderExperienceBefore, DefenderWasVeteran, DefenderWasElite);
+        Undo(Attacker, AttackerExperienceBefore, AttackerWasVeteran, AttackerWasElite, AttackerDesignationBefore);
+        Undo(Defender, DefenderExperienceBefore, DefenderWasVeteran, DefenderWasElite, DefenderDesignationBefore);
     }
 
-    private static void Undo(Unit unit, int experience, bool wasVeteran, bool wasElite)
+    private static void Undo(Unit unit, int experience, bool wasVeteran, bool wasElite, string? designation)
     {
         if (unit == null) return;
+        unit.Designation = designation;
         if (unit.IsElite && !wasElite)
         {
             unit.Attack--;      // the +1 Power and +1 Toughness that came with the promotion
@@ -57,3 +63,9 @@
         Rounds = new List<CombatRound>();
     }
 }
+
+/// <summary>
+/// A unit promoted in a fight (Game.Promotions): the rank it reached ("Veteran" or "Elite") and the battle report
+/// that tells of it, which the window updates with the name the player gives.
+/// </summary>
+public record UnitPromotion(Unit Unit, string Rank, NewsEvent? News);
