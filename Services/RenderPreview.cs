@@ -50,6 +50,7 @@ namespace EmpireGame
             SaveSpaceShow(Path.Combine(folder, "reentry_after.png"), LaunchWindow.ReentryLength, repair: false);
             SaveMissionControl(Path.Combine(folder, "mission_control.png"));
             SaveStationMissionControl(Path.Combine(folder, "mission_control_station.png"));
+            SaveCommsMissionControl(Path.Combine(folder, "mission_control_comms.png"));
             SaveShuttleShow(Path.Combine(folder, "shuttle_ascent.png"), LaunchWindow.Countdown + 1.7, landing: false);
             SaveShuttleShow(Path.Combine(folder, "shuttle_docked.png"), LaunchWindow.Length, landing: false);
             SaveShuttleShow(Path.Combine(folder, "landing_burn.png"), LaunchWindow.Burn * 0.7, landing: true);
@@ -430,6 +431,33 @@ namespace EmpireGame
                 station.Docked.Add(shuttle);
             }
             Place(game, new OrbitingSatellite { Orbit = OrbitType.Horizontal }, 0, 3, 4).TurnsToLive = 12;
+            var window = new MissionControlWindow(game, player);
+            PixelTheme.Apply(window);
+            var root = (System.Windows.FrameworkElement)window.Content;
+            root.Measure(new System.Windows.Size(window.Width - 16, double.PositiveInfinity));
+            var size = new System.Windows.Size(window.Width - 16, Math.Ceiling(root.DesiredSize.Height));
+            root.Arrange(new System.Windows.Rect(size));
+            root.UpdateLayout();
+            var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            var backdrop = new System.Windows.Media.DrawingVisual();
+            using (var context = backdrop.RenderOpen())
+                context.DrawRectangle(window.Background, null, new System.Windows.Rect(size));
+            target.Render(backdrop);
+            target.Render(root);
+            Save(target, path);
+            window.Close();
+        }
+
+        // Mission Control with the two station-holding satellites of the space plan, a comms satellite and a missile
+        // defence satellite, beside a geosynchronous one, so the three "holds station" cards can be compared
+        private static void SaveCommsMissionControl(string path)
+        {
+            var game = new Game(40, 30, 2, 0, 0, 0);
+            Player player = game.Players[0];
+            player.HasHighTechnology = true;
+            Place(game, new CommsSatellite(), 0, 12, 15).TurnsToLive = 33;
+            Place(game, new MissileDefenceSatellite(), 0, 25, 10).TurnsToLive = 5;
+            Place(game, new GeosynchronousSatellite(), 0, 30, 20);
             var window = new MissionControlWindow(game, player);
             PixelTheme.Apply(window);
             var root = (System.Windows.FrameworkElement)window.Content;

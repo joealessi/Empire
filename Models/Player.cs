@@ -50,6 +50,12 @@ public class Player
     // whether an enemy has used one needs a count that lasts; saved with the other plain values.
     public int ICBMsFired { get; set; }
 
+    // This player's supply lines found cut by a sapper at a round's start (Game.UpdateSupplyLines), one for each line
+    // each round, ever. The AI hunts a blocker down within a round or two, so "has a line been cut" asked of the
+    // present would almost never be true when it chooses what to build; a comms satellite is ordered on the memory of
+    // it. Saved with the plain values.
+    public int SupplyLinesCut { get; set; }
+
     // Upkeep (Services/Upkeep.cs). UpkeepCredit holds the part of a unit of gold or oil
     // already taken from the stockpile and not yet used, the counterpart of
     // ResourceAccumulators for income. InDeficit: some unit went unpaid this turn, and
@@ -137,7 +143,7 @@ public class Player
             if (unit is Satellite)
                 UpdateSatelliteVision(map, unit.Position, GetUnitVisionRange(unit));
             else
-                UpdateVisionFromPosition(map, unit.Position, GetUnitVisionRange(unit));
+                UpdateVisionFromPosition(map, unit.Position, VisionRangeOf(unit));
         }
 
         // Update vision from all structures
@@ -198,6 +204,26 @@ public class Player
             _ => 2
         };
     }
+
+    /// <summary>
+    /// What one of this player's units sees from where it stands: the table's range, and one more for a unit on the
+    /// ground, at sea or in the air inside one of its owner's comms footprints (the plan's Part 3). Fog of war, sentry
+    /// wake-ups and a moving unit's stop-on-contact all ask this, so the bonus never shows a contact a sentry then
+    /// ignores. A satellite gets nothing: it sees from orbit by its own radius.
+    /// </summary>
+    public int VisionRangeOf(Unit unit)
+    {
+        int range = GetUnitVisionRange(unit);
+        if (unit is not Satellite && unit.OwnerId == PlayerId && CommsCovers(unit.Position)) range++;
+        return range;
+    }
+
+    /// <summary>Whether <paramref name="at"/> lies within the footprint of one of this player's comms satellites that
+    /// is up and on its station (the larger of the x and y gaps, as every footprint is measured). One still waiting
+    /// off the map covers nothing, as a missile defence satellite there defends nothing.</summary>
+    public bool CommsCovers(TilePosition at) =>
+        at.X >= 0 && Units.OfType<CommsSatellite>().Any(s => s.Life > 0 && s.Position.X >= 0
+            && Math.Max(Math.Abs(s.Position.X - at.X), Math.Abs(s.Position.Y - at.Y)) <= CommsSatellite.FootprintRadius);
 
     public void CalculateResourceIncome(Map map, double multiplier = 1.0)
     {

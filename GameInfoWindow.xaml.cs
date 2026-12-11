@@ -143,7 +143,7 @@ namespace EmpireGame
             GeosynchronousSatellite g => $"Vision radius {g.VisionRadius}, fixed position — requires 1 ☢️",
             ASATSatellite a => $"Polar orbit; destroys an enemy satellite within {ASATSatellite.InterceptRange} — requires 2 ☢️",
             OrbitalStation s => $"Vision radius {s.VisionRadius}, orbiting; docks shuttles with troops aboard — requires 2 ☢️",
-            CommsSatellite c => $"Vision radius {c.VisionRadius}, fixed position; protects supply lines within {CommsSatellite.FootprintRadius} — requires 1 ☢️",
+            CommsSatellite c => $"Vision radius {c.VisionRadius}, fixed position; protects your supply lines within {CommsSatellite.FootprintRadius} from sappers and gives your units there +1 vision — requires 1 ☢️",
             MissileDefenceSatellite m => $"Vision radius {m.VisionRadius}, fixed position; intercepts {MissileDefenceSatellite.InterceptChance * 100:0}% of enemy ICBMs within {MissileDefenceSatellite.FootprintRadius} — requires 1 ☢️",
             Shuttle    _ => "Carries 2 land units to your orbital station, then lands them anywhere",
             ICBM       _ => $"Fired from a city or base at a square within {ICBM.Range}: {Game.HydrogenBombDamage} to a structure, all units on it lost, {Game.ICBMBlastDamage} round it — High Technology, 4 ☢️",

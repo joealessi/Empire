@@ -91,6 +91,7 @@ namespace EmpireGame
             ASATSatellite => $"Polar orbit, 1 square a round; destroys an enemy satellite within {ASATSatellite.InterceptRange}",
             GeosynchronousSatellite => "Geosynchronous: holds station",
             MissileDefenceSatellite => $"Holds station; stops {MissileDefenceSatellite.InterceptChance * 100:0}% of enemy ICBMs aimed within {MissileDefenceSatellite.FootprintRadius} squares",
+            CommsSatellite => $"Holds station; protects your supply lines within {CommsSatellite.FootprintRadius} squares",
             _ => "In orbit"
         };
 

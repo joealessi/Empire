@@ -92,6 +92,7 @@ namespace EmpireGame
                 ASATSatellite => "Polar orbit, hunting enemy satellites",
                 GeosynchronousSatellite => "Geosynchronous: choose where over the world it will hold station",
                 MissileDefenceSatellite => $"Choose the square it guards: it stops {MissileDefenceSatellite.InterceptChance * 100:0}% of enemy ICBMs aimed within {MissileDefenceSatellite.FootprintRadius} squares",
+                CommsSatellite => $"Choose the square it serves: no sapper cuts your supply lines within {CommsSatellite.FootprintRadius} squares",
                 _ => "In orbit"
             };
             if (unit is Satellite up) orbitLine += $", {up.TurnsToLive} rounds of life";

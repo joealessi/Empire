@@ -232,7 +232,11 @@ namespace EmpireGame
                 log.Count("satellites launched");
                 if (up is OrbitalStation) log.Count("stations launched");
                 if (up is MissileDefenceSatellite) log.Count("missile defence satellites launched");
+                if (up is CommsSatellite) log.Count("comms satellites launched");
             }
+            // Counted by the round's supply-line pass: a line a disrupting sapper would have cut, once for each round
+            if (game.LinesKeptOpenByComms > 0) log.Count("supply line-rounds kept open by a comms satellite", game.LinesKeptOpenByComms);
+            game.LinesKeptOpenByComms = 0;
             while (game.ShuttleLaunches.Count > 0) { game.ShuttleLaunches.Dequeue(); log.Count("shuttles launched"); }
             while (game.ShuttleDrops.Count > 0) { game.ShuttleDrops.Dequeue(); log.Count("shuttle drops"); }
             while (game.RepairLaunches.Count > 0)
