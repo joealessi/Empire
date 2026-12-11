@@ -89,6 +89,7 @@ namespace EmpireGame
             Section("The AI builds and fires ICBMs, and defends against them", AiNuclearMissiles);
             Section("Comms satellites: supply lines kept open and one more square of sight", CommsSatellites);
             Section("The AI builds and stations a comms satellite", AiCommsSatellite);
+            Section("AI sappers do not sit on lines a comms satellite protects", AiSappersAndComms);
             Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Named units: promotions recorded, the computer's named, ENN uses the names", NamedUnits);
@@ -4505,6 +4506,78 @@ namespace EmpireGame
 
             Check(MissionControlWindow.Describe(new CommsSatellite()).Contains($"Protects your supply lines within {CommsSatellite.FootprintRadius} squares", StringComparison.OrdinalIgnoreCase),
                 "Mission Control's card says what it does");
+        }
+
+        private static void AiSappersAndComms()
+        {
+            int Gap(TilePosition a, TilePosition b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+
+            // The line of the comms checks: a city at (2,3), a steel mine at (32,3), one square of line in every
+            // column between, and the line owner's comms satellite over (17,3) covering columns 7 to 27. The AI
+            // (player 1) has a sapper at (20,5), three squares from the nearest covered square of the line.
+            Game Setting(out Player owner, out Player ai, out Mine mine, out CommsSatellite comms)
+            {
+                Game game = Plain(40, 7);
+                owner = game.Players[0];
+                ai = game.Players[1];
+                ai.IsAI = true;
+                AddCity(game, 0, 2, 3);
+                AddCity(game, 1, 38, 6);
+                game.Map.GetTile(new TilePosition(32, 3)).Resource = ResourceType.Steel;
+                mine = game.BuildMine(Place(game, new Miner(), 0, 32, 3), owner);
+                comms = Place(game, new CommsSatellite(), 0, 17, 3);
+                game.UpdateSupplyLines();
+                return game;
+            }
+            var over = new TilePosition(17, 3);
+
+            // The satellite in sight: no covered square is chosen
+            Game seen = Setting(out Player seenOwner, out Player seenAi, out Mine seenMine, out _);
+            var seenSapper = Place(seen, new Sapper(), 1, 20, 5);
+            seenAi.FogOfWar[over] = VisibilityLevel.Visible;
+            var seenBrain = new AIController(seen);
+            TilePosition? aim = seenBrain.DisruptionTarget(seenSapper, seenAi, out bool seenOnLine);
+            Check(aim is TilePosition a1 && Gap(a1, over) > CommsSatellite.FootprintRadius && !seenOnLine,
+                $"with the comms satellite in sight, an AI sapper heads for a square outside its footprint ({(aim is TilePosition x1 ? $"{x1.X},{x1.Y}" : "none")})");
+
+            // Not in sight and nothing learned: the AI cannot know, and takes the nearest square as before
+            Game blind = Setting(out _, out Player blindAi, out Mine blindMine, out _);
+            var blindSapper = Place(blind, new Sapper(), 1, 20, 5);
+            var blindBrain = new AIController(blind);
+            TilePosition? guess = blindBrain.DisruptionTarget(blindSapper, blindAi, out _);
+            Check(guess is TilePosition g1 && Gap(g1, over) <= CommsSatellite.FootprintRadius,
+                "with the satellite out of sight the AI is not told of it: it takes the nearest square, a covered one");
+
+            // Its sapper sits on that covered square, disrupting, and the line still delivers: it stands down, and
+            // its next choice is clear of the footprint's reach round that square
+            TilePosition covered = blindMine.SupplyPath.First(p => p.X == 20);
+            var sitting = Place(blind, new Sapper(), 1, covered.X, covered.Y);
+            sitting.IsDisruptingSupply = true;
+            blind.UpdateSupplyLines();
+            Check(blind.SupplyBlocker(blindMine) == null && blindMine.IsConnected, "(the covered sapper does not cut the line)");
+            blind.Players[1].Units.Remove(blindSapper);
+            blind.Map.GetTile(blindSapper.Position).Units.Remove(blindSapper);
+            blindBrain.HandleSapperDisruption(blindAi);
+            TilePosition? next = blindBrain.DisruptionTarget(sitting, blindAi, out bool stillOn);
+            Check(!sitting.IsDisruptingSupply,
+                "an AI sapper whose line keeps delivering stands down and moves on");
+            Check(next is TilePosition n1 && Gap(n1, covered) > CommsSatellite.FootprintRadius && !stillOn,
+                $"and the AI then looks for a square beyond a footprint's reach of it ({(next is TilePosition x2 ? $"{x2.X},{x2.Y}" : "none")})");
+
+            // A sapper on an uncovered square of the same line still disrupts, and cuts it
+            Game open = Setting(out _, out Player openAi, out Mine openMine, out _);
+            TilePosition clear = openMine.SupplyPath.First(p => Gap(p, over) > CommsSatellite.FootprintRadius && p.X > 17);
+            var cutter = Place(open, new Sapper(), 1, clear.X, clear.Y);
+            new AIController(open).HandleSapperDisruption(openAi);
+            open.UpdateSupplyLines();
+            Check(cutter.IsDisruptingSupply && open.SupplyBlocker(openMine) == cutter,
+                "an AI sapper on a square outside the footprint still sets to work and cuts the line");
+
+            // What is learned is forgotten after CoverMemory rounds: a satellite may have fallen by then
+            blind.TurnNumber += AIController.CoverMemory + 1;
+            TilePosition? later = blindBrain.DisruptionTarget(sitting, blindAi, out _);
+            Check(later is TilePosition l1 && Gap(l1, covered) <= CommsSatellite.FootprintRadius,
+                $"after {AIController.CoverMemory} rounds the AI tries the covered stretch again");
         }
 
         private static void AiCommsSatellite()

@@ -53,7 +53,7 @@ namespace EmpireGame.Services
             "Good hits. Come on home, boys.",
             "ALPHA STRIKE returning to base. Well done.",
             "All birds RTB. Outstanding work today.",
-            "Mission complete. Fuel state?  RTB now.",
+            "Mission complete. Fuel state? RTB now.",
         });
 
         // ── Satellite ────────────────────────────────────────────────────────────

@@ -178,8 +178,12 @@ supply lines within 10 squares". The AI (`AIController.Space.cs`) orders one, af
 before its orbiting ones, once `SupplyLinesCut > 0` or it has `CommsMinMines` (6) mines, and stations it with
 `CommsStation`: the square, among its line squares and mines, whose footprint covers the most squares of its own
 supply lines not already covered, nearest the middle of its mines among equals, then by x and y (the middle alone
-fell between two groups of mines and covered neither). Its sappers do not know of enemy comms satellites
-(`HandleSapperDisruption`) and will sit on a covered line. The playthrough counts comms satellites launched and the
+fell between two groups of mines and covered neither). Its sappers avoid enemy comms cover only as far as a player
+could know it (`AIController.KnownCovered`): a comms satellite of the line's owner in sight, or a square within a
+footprint's reach of one where its own disrupting sapper left the line still delivering (the map shows that line
+uncut). That sapper stands down and moves on (`HandleSapperDisruption`), and the square is remembered for
+`CoverMemory` (20) rounds, not saved. An unseen satellite's true position is never used. Before this an AI sapper sat
+on a covered line for the rest of the game. The playthrough counts comms satellites launched and the
 supply line-rounds a comms satellite kept open.
 
 **Combat window Focus** (top right, or F): `CombatWindow.BattleTile` (the defender's tile, taken when the window
