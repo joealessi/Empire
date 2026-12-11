@@ -254,33 +254,91 @@ namespace EmpireGame
         // Runs AFTER HandleSappers so it only gets sappers with movement left — when it
         // ran first it pinned or walked every sapper toward enemy supply lines and the AI
         // never built another base or bridge.
-        private void HandleSapperDisruption(Player aiPlayer)
+        internal void HandleSapperDisruption(Player aiPlayer)
         {
+            // A sapper already on a line whose every line through its square is still delivering is doing nothing:
+            // an enemy comms satellite covers it. The player sees the same thing on the map (the line is not
+            // marked cut). It stands down, and the square is remembered so the next choice is made elsewhere.
+            // Before this, an AI sapper sat on a covered line for the rest of the game.
+            foreach (var sapper in aiPlayer.Units.OfType<Sapper>().Where(s => s.IsDisruptingSupply && s.Position.X >= 0).ToList())
+            {
+                var lines = game.Players.Where(p => p.PlayerId != aiPlayer.PlayerId).SelectMany(p => p.Structures.OfType<Mine>())
+                    .Where(m => m.SupplyPath != null && m.SupplyPath.Contains(sapper.Position)).ToList();
+                if (lines.Count == 0 || lines.Any(m => game.SupplyBlocker(m) != null)) continue;
+                foreach (Mine line in lines) LearnCover(aiPlayer, line.OwnerId, sapper.Position);
+                sapper.IsDisruptingSupply = false;
+            }
+
             foreach (var sapper in aiPlayer.Units.OfType<Sapper>().ToList())
             {
                 if (sapper.IsDisruptingSupply || sapper.IsBuildingBase || sapper.IsBuildingBridge) continue;
                 if (sapper.Position.X < 0 || sapper.MovementPoints <= 0) continue;
 
-                bool onLine = false;
-                TilePosition? nearestLineTile = null;
-                int bestDist = int.MaxValue;
-                foreach (var p in game.Players)
+                TilePosition? target = DisruptionTarget(sapper, aiPlayer, out bool onLine);
+                if (onLine) { sapper.IsDisruptingSupply = true; sapper.MovementPoints = 0; }
+                else if (target != null) MoveToward(sapper, target.Value, aiPlayer);
+            }
+        }
+
+        /// <summary>
+        /// The enemy supply-line square nearest a sapper that the AI does not know to be covered by the line owner's
+        /// comms satellite (KnownCovered), and whether the sapper already stands on one.
+        /// </summary>
+        internal TilePosition? DisruptionTarget(Sapper sapper, Player aiPlayer, out bool onLine)
+        {
+            onLine = false;
+            TilePosition? nearest = null;
+            int bestDist = int.MaxValue;
+            foreach (var p in game.Players)
+            {
+                if (p.PlayerId == aiPlayer.PlayerId) continue;
+                foreach (var m in p.Structures.OfType<Mine>())
                 {
-                    if (p.PlayerId == aiPlayer.PlayerId) continue;
-                    foreach (var m in p.Structures.OfType<Mine>())
+                    if (m.SupplyPath == null) continue;
+                    foreach (var pt in m.SupplyPath)
                     {
-                        if (m.SupplyPath == null) continue;
-                        foreach (var pt in m.SupplyPath)
-                        {
-                            if (pt.Equals(sapper.Position)) onLine = true;
-                            int d = Math.Abs(pt.X - sapper.Position.X) + Math.Abs(pt.Y - sapper.Position.Y);
-                            if (d < bestDist) { bestDist = d; nearestLineTile = pt; }
-                        }
+                        if (KnownCovered(aiPlayer, p, pt)) continue;
+                        if (pt.Equals(sapper.Position)) onLine = true;
+                        int d = Math.Abs(pt.X - sapper.Position.X) + Math.Abs(pt.Y - sapper.Position.Y);
+                        if (d < bestDist) { bestDist = d; nearest = pt; }
                     }
                 }
-                if (onLine) { sapper.IsDisruptingSupply = true; sapper.MovementPoints = 0; }
-                else if (nearestLineTile != null) MoveToward(sapper, nearestLineTile.Value, aiPlayer);
             }
+            return nearest;
+        }
+
+        // Squares where an AI's own sapper sat on a line that still delivered, by AI player: (line owner, square,
+        // round learned). Not saved; after a load the AI learns again, which costs it a turn per covered line.
+        private readonly Dictionary<int, List<(int Owner, TilePosition At, int Round)>> learnedCover =
+            new Dictionary<int, List<(int, TilePosition, int)>>();
+
+        /// <summary>Rounds the AI keeps a learned covered square in mind. A comms satellite lives 40 rounds and may fall
+        /// or be shot down sooner; 20 keeps the AI from wasting a sapper there without writing the line off for good.</summary>
+        public const int CoverMemory = 20;
+
+        private void LearnCover(Player ai, int lineOwner, TilePosition at)
+        {
+            if (!learnedCover.TryGetValue(ai.PlayerId, out var known))
+                learnedCover[ai.PlayerId] = known = new List<(int, TilePosition, int)>();
+            known.RemoveAll(c => game.TurnNumber - c.Round > CoverMemory);
+            known.Add((lineOwner, at, game.TurnNumber));
+        }
+
+        /// <summary>
+        /// Whether the AI knows <paramref name="at"/> is under <paramref name="lineOwner"/>'s comms cover, from what a
+        /// player in its place would know: a comms satellite of theirs in sight whose footprint covers it, or a square
+        /// within a footprint's reach of one where its own sapper failed to cut the line (LearnCover). The satellite's
+        /// true position is not used when it cannot be seen, so the AI is not told what the fog hides.
+        /// </summary>
+        internal bool KnownCovered(Player ai, Player lineOwner, TilePosition at)
+        {
+            static int Gap(TilePosition a, TilePosition b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+            if (lineOwner.Units.OfType<CommsSatellite>().Any(s => s.Life > 0 && s.Position.X >= 0 && IsVisible(s.Position, ai)
+                                                                  && Gap(s.Position, at) <= CommsSatellite.FootprintRadius))
+                return true;
+            return learnedCover.TryGetValue(ai.PlayerId, out var known)
+                && known.Any(c => c.Owner == lineOwner.PlayerId && game.TurnNumber - c.Round <= CoverMemory
+                                  && Gap(c.At, at) <= CommsSatellite.FootprintRadius);
         }
 
         // ═══════════════════════════════════════════════════════════════════════════
