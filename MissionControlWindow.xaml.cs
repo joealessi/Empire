@@ -15,14 +15,21 @@ namespace EmpireGame
     ///
     /// Opened with <c>pickFor</c>, it is the repair mission's question instead: which satellite the crew goes to.
     /// Each card then has one button, and the choice is <see cref="Chosen"/>.
+    ///
+    /// The orbital station's card also lists its docked shuttles and who is aboard each, with a Drop button per
+    /// loaded shuttle: the window then asks for <see cref="Request.Drop"/> with <see cref="ChosenShuttle"/>, and the
+    /// map picks the landing square.
     /// </summary>
     public partial class MissionControlWindow : Window
     {
-        public enum Request { None, Show, Target }
+        public enum Request { None, Show, Target, Drop }
 
         /// <summary>What the player asked for, and the satellite it is for.</summary>
         public Request Requested { get; private set; } = Request.None;
         public Satellite? Chosen { get; private set; }
+
+        /// <summary>For a Drop: the docked shuttle to land.</summary>
+        public Shuttle? ChosenShuttle { get; private set; }
 
         private readonly Game game;
         private readonly Player player;
@@ -80,6 +87,7 @@ namespace EmpireGame
         internal static string Describe(Satellite satellite) => satellite switch
         {
             OrbitingSatellite o => $"{o.Orbit} orbit, {OrbitingSatellite.StepsPerRound} squares a round",
+            OrbitalStation s => $"{s.Orbit} orbit, {OrbitingSatellite.StepsPerRound} squares a round; {s.Docked.Count} of {OrbitalStation.DockCapacity} shuttle docks in use",
             ASATSatellite => $"Polar orbit, 1 square a round; destroys an enemy satellite within {ASATSatellite.InterceptRange}",
             GeosynchronousSatellite => "Geosynchronous: holds station",
             _ => "In orbit"
@@ -128,6 +136,8 @@ namespace EmpireGame
                 Text = crash, FontSize = 12, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap,
                 Foreground = satellite.CrashTarget != null ? Hex("#FFA94D") : Hex("#AAB6C6")
             });
+            if (satellite is OrbitalStation station && pickFor == null)
+                text.Children.Add(DockedShuttles(station));
             Grid.SetColumn(text, 1);
             grid.Children.Add(text);
 
@@ -157,6 +167,45 @@ namespace EmpireGame
                 Child = grid, Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 8), CornerRadius = new CornerRadius(8),
                 Background = Hex("#1C2538"), BorderBrush = Hex("#33415A"), BorderThickness = new Thickness(1)
             };
+        }
+
+        // The station's docks: each shuttle and its troops, with Drop to choose where they land. If the station
+        // falls or is shot down, everything here is lost with it, so the card says so.
+        private FrameworkElement DockedShuttles(OrbitalStation station)
+        {
+            var panel = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            panel.Children.Add(new TextBlock
+            {
+                Text = station.Docked.Count == 0
+                    ? "No shuttles docked. Build a Shuttle at a city, then launch it with troops from the city's motor pool."
+                    : "Docked shuttles. If the station falls or is shot down, they and their troops are lost with it.",
+                FontSize = 12, Foreground = Hex("#AAB6C6"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4)
+            });
+            int number = 0;
+            foreach (Shuttle shuttle in station.Docked)
+            {
+                number++;
+                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2), LastChildFill = true };
+                var drop = MakeButton("Drop", "Choose a square anywhere on the map to land these troops. The shuttle is lost.", () =>
+                {
+                    ChosenShuttle = shuttle;
+                    Finish(Request.Drop, station);
+                });
+                drop.MinWidth = 80;
+                drop.Height = 24;
+                drop.IsEnabled = shuttle.Cargo.Count > 0;
+                DockPanel.SetDock(drop, Dock.Right);
+                row.Children.Add(drop);
+                string aboard = shuttle.Cargo.Count == 0 ? "empty"
+                    : string.Join(", ", shuttle.Cargo.Select(u => $"{u.GetName()} {u.Life}/{u.MaxLife}"));
+                row.Children.Add(new TextBlock
+                {
+                    Text = $"Shuttle {number}: {aboard}", FontSize = 13, Foreground = Brushes.White,
+                    VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                panel.Children.Add(row);
+            }
+            return panel;
         }
 
         private static FrameworkElement Chip(string label, string value, Brush colour)

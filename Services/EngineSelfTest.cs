@@ -79,6 +79,8 @@ namespace EmpireGame
             Section("Satellites: ten squares a round, launches and the first-launch report", SatelliteLaunches);
             Section("Satellites: time to live, falls, repair missions and steered crashes", SatelliteLifetimes);
             Section("The AI builds and uses satellites", AiSatellites);
+            Section("The orbital station and its shuttles", OrbitalStationAndShuttles);
+            Section("The AI builds and uses an orbital station", AiOrbitalStation);
             Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -568,10 +570,12 @@ namespace EmpireGame
             var wheeled = new[] { typeof(Tank), typeof(Artillery), typeof(AntiAircraft) };
             var ships = new[] { typeof(Carrier), typeof(Battleship), typeof(Destroyer), typeof(Submarine), typeof(PatrolBoat), typeof(Transport) };
             var aircraft = new[] { typeof(Fighter), typeof(Bomber), typeof(Tanker) };
-            var orbit = new[] { typeof(OrbitingSatellite), typeof(GeosynchronousSatellite), typeof(ASATSatellite) };
+            var orbit = new[] { typeof(OrbitingSatellite), typeof(GeosynchronousSatellite), typeof(ASATSatellite),
+                                typeof(OrbitalStation), typeof(CommsSatellite), typeof(MissileDefenceSatellite) };
+            var launched = new[] { typeof(Shuttle), typeof(ICBM) };   // kept in a structure, then launched or fired: never on the ground
 
             var every = typeof(Unit).Assembly.GetTypes().Where(t => typeof(Unit).IsAssignableFrom(t) && !t.IsAbstract && t != typeof(SatelliteRepairMission)).ToList();   // a repair mission is never a piece on the map
-            var covered = foot.Concat(wheeled).Concat(ships).Concat(aircraft).Concat(orbit).ToList();
+            var covered = foot.Concat(wheeled).Concat(ships).Concat(aircraft).Concat(orbit).Concat(launched).ToList();
             Check(every.All(covered.Contains) && covered.Count == every.Count,
                 $"all {every.Count} unit types are accounted for below" + (every.Except(covered).Any() ? ": missing " + string.Join(", ", every.Except(covered).Select(t => t.Name)) : ""));
 
@@ -594,6 +598,11 @@ namespace EmpireGame
                 "aircraft fly over everything at one movement point a tile");
             Check(orbit.All(t => ((Unit)Activator.CreateInstance(t)).MaxMovementPoints == 0),
                 "satellites have no movement of their own: they follow their orbit");
+            Check(launched.All(t => !land.Concat(water).Append(TerrainType.Mountain).Any(x => Enters(t, x)) && ((Unit)Activator.CreateInstance(t)!).MaxMovementPoints == 0),
+                "a shuttle and an ICBM enter no ground and have no movement: they leave a structure only by launch");
+            Check(new Satellite[] { new GeosynchronousSatellite(), new CommsSatellite(), new MissileDefenceSatellite() }.All(s => s.HoldsStation)
+                  && !new Satellite[] { new OrbitingSatellite(), new ASATSatellite(), new OrbitalStation() }.Any(s => s.HoldsStation),
+                "the geosynchronous, comms and missile defence satellites hold station; the orbiting ones and the station do not");
 
             var slowOnHills = new Tile(new TilePosition(0, 0), TerrainType.Hills).GetMovementCost(new Army());
             Check(slowOnHills == 2.0 && new Tile(new TilePosition(0, 0), TerrainType.Forest).GetMovementCost(new Tank()) == 1.5,
@@ -605,7 +614,8 @@ namespace EmpireGame
             Game game = OpenSea();
             bool May(Unit attacker, Unit defender) => game.CanAttack(attacker, defender, out _);
 
-            var unarmed = new Unit[] { new Transport(), new Tanker(), new Sapper(), new Miner(), new OrbitingSatellite(), new GeosynchronousSatellite(), new ASATSatellite() };
+            var unarmed = new Unit[] { new Transport(), new Tanker(), new Sapper(), new Miner(), new OrbitingSatellite(), new GeosynchronousSatellite(), new ASATSatellite(),
+                                       new OrbitalStation(), new CommsSatellite(), new MissileDefenceSatellite(), new Shuttle(), new ICBM() };
             Check(unarmed.All(u => u.Attack == 0 && !May(u, new Army()) && !game.CanAttackStructure(u, out _)),
                 "Transport, Tanker, Sapper, Miner and the satellites are unarmed: they attack neither units nor structures");
 
@@ -1853,8 +1863,9 @@ namespace EmpireGame
             int Cost(Type t, ResourceType r) => UnitProductionOrder.GetCost(t).TryGetValue(r, out int v) ? v : 0;
             Check(foot.All(t => Cost(t, ResourceType.Steel) == 0 && Cost(t, ResourceType.Oil) == 0 && Cost(t, ResourceType.Gold) >= 2),
                 "Army, Miner and Spy are paid for in gold alone");
-            Check(machines.Count == 16 && machines.All(t => Cost(t, ResourceType.Gold) <= 3 && Cost(t, ResourceType.Steel) >= 3 && Cost(t, ResourceType.Steel) > Cost(t, ResourceType.Gold)),
-                "every machine costs more steel than gold, and at most 3 gold: " +
+            // The orbital station alone may cost 4 gold: one a player, and the plan's price for the dearest piece
+            Check(machines.Count == 21 && machines.All(t => Cost(t, ResourceType.Gold) <= (t == typeof(OrbitalStation) ? 4 : 3) && Cost(t, ResourceType.Steel) >= 3 && Cost(t, ResourceType.Steel) > Cost(t, ResourceType.Gold)),
+                "every machine costs more steel than gold, and at most 3 gold (the orbital station 4): " +
                 string.Join(", ", new[] { typeof(Tank), typeof(Bomber), typeof(Battleship) }.Select(t => $"{t.Name} {Cost(t, ResourceType.Gold)}g {Cost(t, ResourceType.Steel)}s {Cost(t, ResourceType.Oil)}o")));
             Check(UnitProductionOrder.PointsToBuild(typeof(Army)) == 20 && UnitProductionOrder.PointsToBuild(typeof(Tank)) == 30
                   && UnitProductionOrder.PointsToBuild(typeof(Battleship)) == 90 && new UnitProductionOrder(typeof(Battleship), "Battleship").TotalCost == 90
@@ -3094,6 +3105,271 @@ namespace EmpireGame
                 $"so a satellite about to fall is brought down on the enemy it can see ({(falling.CrashTarget is TilePosition a ? $"{a.X},{a.Y}" : "none")})");
         }
 
+        // The plan's Part 1: the station takes an orbit but no orbit slot, one per player; shuttles take troops up and
+        // land them; losing the station loses everything docked; the AI's own use of it is in AiOrbitalStation
+        private static void OrbitalStationAndShuttles()
+        {
+            Game game = Plain(30, 12);
+            Player me = game.Players[0];
+            me.HasHighTechnology = true;
+            me.Gold = me.Oil = 100;   // upkeep for the troops and the shuttle kept here: in deficit, nothing is built
+            var city = (City)AddCity(game, 0, 3, 3);
+            T Stored<T>(T unit) where T : Unit   // owned, kept at the city, on no tile
+            {
+                unit.UnitId = game.NextUnitId();
+                unit.OwnerId = 0;
+                unit.Position = new TilePosition(-1, -1);
+                me.Units.Add(unit);
+                return unit;
+            }
+
+            // Troops older than their shuttle: a lost station must still take them (PurgeLostCargo's chain)
+            var tank = Stored(new Tank()); city.MotorPool.Add(tank);
+            var army = Stored(new Army()); city.Barracks.Add(army);
+            var spare = Stored(new Army()); city.Barracks.Add(spare);
+            var shuttle = Stored(new Shuttle()); city.MotorPool.Add(shuttle);
+            Check(city.GetDefenseBonus() == City.WallDefense + 3 * 3, "a shuttle waiting in the motor pool is no garrison (three troops count, the shuttle does not)");
+            Check(new City().CanBuildUnit(typeof(Shuttle)) && !new Base().CanBuildUnit(typeof(Shuttle)), "shuttles are built at cities only");
+            Check(!game.LaunchShuttle(shuttle, city, new List<LandUnit> { tank, army }, out string? why) && why!.Contains("no orbital station"),
+                "with no station up, a shuttle cannot launch: " + why);
+
+            // Ordered on an orbit: one per player, counting the queue; up beside the city; no orbit slot taken
+            Check(!game.HasOrQueuedStation(me), "a player with no station may order one");
+            city.ProductionQueue.Enqueue(new MainWindow.SatelliteProductionOrder(typeof(OrbitalStation), "Orbital Station", OrbitType.Horizontal));
+            Check(game.HasOrQueuedStation(me), "one on order counts, so a second cannot be paid for while the first is built");
+            city.CurrentProductionProgress = 100000;
+            Round(game);
+            OrbitalStation? station = me.Units.OfType<OrbitalStation>().SingleOrDefault();
+            Check(station != null && station.Position.X >= 0 && game.Map.GetTile(station.Position).Units.Contains(station)
+                  && station.Orbit == OrbitType.Horizontal && game.Launches.Any(l => l.Satellite == station),
+                "a station built at a city goes up beside it, on the orbit it was ordered on, and is a launch for the window");
+            Check(me.DeployedOrbitTypes.Count == 0, "it takes none of the four orbit slots the orbiting satellites use");
+            Check(game.HasOrQueuedStation(me) && game.StationOf(me) == station, "and while it is up, that is the player's one station");
+            game.Launches.Clear();
+            TilePosition launchedAt = station!.Position;
+            Round(game);
+            Check(station.Position.Equals(new TilePosition(launchedAt.X + OrbitingSatellite.StepsPerRound, launchedAt.Y))
+                  && game.SatelliteMoves.Count(m => m.Unit == station) == OrbitingSatellite.StepsPerRound,
+                $"from the next round it follows its orbit, {OrbitingSatellite.StepsPerRound} squares a round, every step recorded for the replay");
+            Check(game.FlightPath(station).Count > 1 + OrbitingSatellite.StepsPerRound, "and it has a flight path to be steered along, as an orbiting satellite does");
+
+            city.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(Shuttle), "Shuttle"));
+            city.CurrentProductionProgress = 100000;
+            Round(game);
+            Shuttle? built = me.Units.OfType<Shuttle>().FirstOrDefault(s => s != shuttle);
+            Check(built != null && city.MotorPool.Contains(built) && built.Position.X < 0 && !me.Units.Any(u => u is Shuttle && u.Position.X >= 0),
+                "a shuttle built at a city waits in its motor pool for its launch, off the map");
+
+            // Launch: one or two land units from this city, docked at once
+            Check(!game.LaunchShuttle(shuttle, city, new List<LandUnit> { tank, army, spare }, out why), "a shuttle refuses a third passenger: " + why);
+            Check(game.LaunchShuttle(shuttle, city, new List<LandUnit> { tank, army }, out why), "a shuttle launches with two units" + (why == null ? "" : ": " + why));
+            Check(!city.MotorPool.Contains(shuttle) && !city.MotorPool.Contains(tank) && !city.Barracks.Contains(army) && city.Barracks.Contains(spare)
+                  && station.Docked.SequenceEqual(new[] { shuttle }) && shuttle.Cargo.SequenceEqual(new LandUnit[] { tank, army })
+                  && shuttle.CarriedBy == station && tank.CarriedBy == shuttle && army.CarriedBy == shuttle
+                  && tank.Position.X < 0 && shuttle.Position.X < 0 && me.Units.Contains(tank) && me.Units.Contains(shuttle),
+                "it takes both from the city up to the station, docked at once, still the player's");
+            for (int i = 0; i < OrbitalStation.DockCapacity - 1; i++) { var filler = Stored(new Shuttle()); filler.CarriedBy = station; station.Docked.Add(filler); }
+            var late = Stored(new Shuttle()); city.MotorPool.Add(late);
+            Check(!game.CanLaunchShuttle(late, city, new List<LandUnit> { spare }, out why) && why!.Contains("docks"), "with every dock taken, no more can go up: " + why);
+            foreach (Shuttle filler in station.Docked.Skip(1).ToList()) { station.Docked.Remove(filler); me.Units.Remove(filler); }
+
+            // Landing squares: anywhere empty it can stand, beside an enemy city but not on it
+            Structure enemyCity = AddCity(game, 1, 20, 8);
+            var water = new TilePosition(25, 2);
+            game.Map.GetTile(water).Terrain = TerrainType.Ocean;
+            var peak = new TilePosition(25, 5);
+            game.Map.GetTile(peak).Terrain = TerrainType.Mountain;
+            var guard = Place(game, new Army(), 1, 15, 6);
+            var squares = new HashSet<TilePosition>(game.ShuttleLandingSquares(shuttle));
+            Check(squares.Contains(new TilePosition(19, 8)) && !squares.Contains(enemyCity.Position) && !squares.Contains(water)
+                  && !squares.Contains(peak) && !squares.Contains(guard.Position) && squares.Contains(new TilePosition(1, 10)),
+                "a shuttle may land anywhere on empty ground its troops can stand on: beside an enemy city, not on it, nor on water, a tank on a mountain, or anyone");
+            // The window marks squares as the player knows them: an enemy in fog does not show as a hole
+            var lurker = Place(game, new Army(), 1, 10, 10);
+            me.UpdateVision(game.Map);
+            for (int dx = -1; dx <= 1; dx++)   // ground the player has explored, but cannot see now
+                for (int dy = -1; dy <= 1; dy++)
+                    me.FogOfWar[new TilePosition(lurker.Position.X + dx, lurker.Position.Y + dy)] = VisibilityLevel.Explored;
+            foreach (var p in new[] { new TilePosition(19, 8), new TilePosition(18, 8), enemyCity.Position, water, peak, guard.Position })
+                me.FogOfWar[p] = VisibilityLevel.Visible;
+            var known = new HashSet<TilePosition>(game.ShuttleLandingSquares(shuttle, me));
+            Check(known.Contains(lurker.Position) && !game.ShuttleLandingSquares(shuttle).Contains(lurker.Position) && !known.Contains(guard.Position) && !known.Contains(enemyCity.Position),
+                "the squares marked for the player leave out only what the player can see: an enemy in fog is not given away");
+            Check(!game.DropShuttle(station, shuttle, lurker.Position, out why) && why!.Contains("not clear"), "landing on it is still refused, as the landing zone not clear: " + why);
+            game.Players[1].Units.Remove(lurker); game.Map.GetTile(lurker.Position).Units.Remove(lurker);
+
+            Check(!game.DropShuttle(station, shuttle, enemyCity.Position, out why) && why!.Contains("cannot land on")
+                  && station.Docked.Contains(shuttle) && shuttle.Cargo.Count == 2 && tank.Position.X < 0,
+                "an illegal square is refused, and nothing changes: " + why);
+            Check(!game.DropShuttle(station, shuttle, water, out _) && !game.DropShuttle(station, shuttle, guard.Position, out _),
+                "and so are water and an occupied square");
+
+            game.Players[1].FogOfWar[new TilePosition(19, 8)] = VisibilityLevel.Visible;   // the city's lookouts see the landing
+            game.News.Clear();
+            Check(game.DropShuttle(station, shuttle, new TilePosition(19, 8), out why), "a drop beside the enemy city is allowed" + (why == null ? "" : ": " + why));
+            Check(tank.Position.Equals(new TilePosition(19, 8)) && game.Map.GetTile(tank.Position).Units.Contains(tank)
+                  && Math.Max(Math.Abs(army.Position.X - 19), Math.Abs(army.Position.Y - 8)) == 1 && game.Map.GetTile(army.Position).Units.Contains(army)
+                  && tank.CarriedBy == null && army.CarriedBy == null && tank.MovementPoints == 0 && army.MovementPoints == 0,
+                "the troops land there and beside it, on their own feet, with no movement left this turn");
+            Check(shuttle.Life <= 0 && !me.Units.Contains(shuttle) && !station.Docked.Contains(shuttle), "and the shuttle is lost");
+            NewsEvent? dropNews = game.News.FirstOrDefault(n => n.Kind == NewsKind.OrbitalDrop);
+            Check(game.ShuttleDrops.Count == 1 && game.ShuttleDrops.Peek().Landed.Count == 2 && dropNews != null
+                  && NewsDesk.Reportable(dropNews, 0) && NewsDesk.Reportable(dropNews, 1)
+                  && !NewsDesk.Reportable(new NewsEvent { Kind = NewsKind.OrbitalDrop, ActorId = 0, SeenBy = new List<int>() }, 1),
+                "the landing is recorded for the window, and is news to the lander and to whoever saw the square, no one else");
+            var headlines = NewsDesk.Compose(game, 1, new Random(2));
+            Check(headlines.Any(h => h.Contains("landed troops from orbit") && h.Contains("1 tank")), "it makes a headline: " + string.Join(" / ", headlines));
+
+            // The station falls with a loaded shuttle docked: the shuttle and its troops are lost with it
+            var a1 = Stored(new Army()); city.Barracks.Add(a1);
+            var a2 = Stored(new Army()); city.Barracks.Add(a2);
+            var second = Stored(new Shuttle()); city.MotorPool.Add(second);
+            Check(game.LaunchShuttle(second, city, new List<LandUnit> { a1, a2 }, out why), "a second shuttle goes up" + (why == null ? "" : ": " + why));
+            game.News.Clear();
+            station.TurnsToLive = 1;
+            Round(game);
+            Check(station.Life <= 0 && !me.Units.Contains(station) && !me.Units.Contains(second) && !me.Units.Contains(a1) && !me.Units.Contains(a2)
+                  && me.Units.All(u => u.CarriedBy == null || (u.CarriedBy.Life > 0 && me.Units.Contains(u.CarriedBy))),
+                "when the station falls, its docked shuttle and the troops aboard are lost with it");
+            Check(game.Crashes.Any(c => c.Satellite == station && c.Aboard == 2) && game.News.Any(n => n.Kind == NewsKind.SatelliteDown && n.Aboard == 2),
+                "and the fall's report counts the troops lost aboard");
+            Check(!game.HasOrQueuedStation(me), "with it gone, the player may order another");
+
+            // Shot down by an ASAT: the same, and a special report for everyone
+            Game sky = Plain(12, 14);
+            Player owner = sky.Players[0];
+            var target = Place(sky, new OrbitalStation { Orbit = OrbitType.Vertical }, 0, 5, 0);
+            var hunter = Place(sky, new ASATSatellite(), 1, 5, 9);
+            var up = new Shuttle { UnitId = sky.NextUnitId(), OwnerId = 0, Position = new TilePosition(-1, -1), CarriedBy = target };
+            var r1 = new Army { UnitId = sky.NextUnitId(), OwnerId = 0, Position = new TilePosition(-1, -1), CarriedBy = up };
+            var r2 = new Tank { UnitId = sky.NextUnitId(), OwnerId = 0, Position = new TilePosition(-1, -1), CarriedBy = up };
+            owner.Units.Insert(0, r1); owner.Units.Insert(0, r2); owner.Units.Add(up);   // troops listed before their shuttle
+            up.Cargo.AddRange(new LandUnit[] { r1, r2 });
+            target.Docked.Add(up);
+            Check(!sky.IsPlayerEliminated(owner), "a power whose only forces are a station and troops aboard it is not eliminated");
+            Round(sky);
+            Check(target.Life <= 0 && hunter.Life <= 0 && owner.Units.Count == 0, "an ASAT kill destroys the station, its shuttle and everyone aboard");
+            NewsEvent? lost = sky.News.FirstOrDefault(n => n.Kind == NewsKind.StationLost);
+            Check(lost != null && lost.Aboard == 2 && lost.ActorId == 1 && lost.SubjectId == 0 && NewsDesk.Reportable(lost, 0) && NewsDesk.Reportable(lost, 1),
+                "and is a report for every player");
+            var report = NewsDesk.Compose(sky, 1, new Random(4));
+            Check(report.Any(h => h.Contains("SPECIAL REPORT") && h.Contains("orbital station") && h.Contains("2 troops")), "a special report: " + string.Join(" / ", report));
+            Check(sky.IsPlayerEliminated(owner), "with the station gone and nothing else, that power is out");
+
+            // Disbanded (one clean-up, not one per player as a blast or an ASAT runs): troops listed before their
+            // shuttle must still go with it
+            Game spare2 = Plain(8, 8);
+            Player keeper = spare2.Players[0];
+            var home = Place(spare2, new OrbitalStation(), 0, 2, 2);
+            var ferry = new Shuttle { UnitId = spare2.NextUnitId(), OwnerId = 0, Position = new TilePosition(-1, -1), CarriedBy = home };
+            var passenger = new Army { UnitId = spare2.NextUnitId(), OwnerId = 0, Position = new TilePosition(-1, -1), CarriedBy = ferry };
+            keeper.Units.Insert(0, passenger); keeper.Units.Add(ferry);
+            ferry.Cargo.Add(passenger); home.Docked.Add(ferry);
+            spare2.DisbandUnit(home);
+            Check(keeper.Units.Count == 0 && passenger.Life <= 0, "a station disbanded takes its shuttles and their troops with it, however they are listed");
+        }
+
+        private static void AiOrbitalStation()
+        {
+            Game g = Plain(40, 30);
+            g.TurnNumber = AIController.StationStartRound + 5;
+            Player ai = g.Players[1];
+            ai.IsAI = true;
+            ai.HasHighTechnology = true;
+            var front = (City)AddCity(g, 1, 20, 15);
+            var rear = (City)AddCity(g, 1, 36, 26);
+            AddCity(g, 1, 36, 4);
+            AddCity(g, 1, 30, 28);
+            for (int i = 0; i < 8; i++) Place(g, new Army(), 1, 30 + i % 4, 10 + i / 4);
+            var brain = new AIController(g);
+            Func<Type, bool> stationOnly = t => t == typeof(OrbitalStation) || t == typeof(Shuttle);
+
+            Check(brain.DecideSpaceOrder(ai, stationOnly) is MainWindow.SatelliteProductionOrder order && order.UnitType == typeof(OrbitalStation)
+                  && order.OrbitType != OrbitType.Polar,
+                "with High Technology, four cities and bases and past round 30, an AI orders an orbital station on one of the four orbits");
+            g.TurnNumber = AIController.StationStartRound - 5;
+            Check(brain.DecideSpaceOrder(ai, stationOnly) == null, "but not before round 30");
+            g.TurnNumber = AIController.StationStartRound + 5;
+            ai.HasHighTechnology = false;
+            Check(brain.DecideSpaceOrder(ai, stationOnly) == null, "nor without High Technology");
+            ai.HasHighTechnology = true;
+            Structure fourth = ai.Structures.Last();
+            ai.Structures.Remove(fourth);
+            Check(brain.DecideSpaceOrder(ai, stationOnly) == null, "nor with three cities and bases");
+            ai.Structures.Add(fourth);
+            rear.ProductionQueue.Enqueue(new MainWindow.SatelliteProductionOrder(typeof(OrbitalStation), "Orbital Station", OrbitType.Horizontal));
+            Check(brain.DecideSpaceOrder(ai, stationOnly) == null, "and only one: the one on order counts");
+
+            // A queued station on an orbit does not take that orbit from its satellites
+            foreach (OrbitType o in new[] { OrbitType.Vertical, OrbitType.RightDiagonal, OrbitType.LeftDiagonal }) ai.RegisterOrbitingSatellite(o);
+            Check(brain.DecideSpaceOrder(ai, t => t == typeof(OrbitingSatellite)) is MainWindow.SatelliteProductionOrder sat
+                  && sat.UnitType == typeof(OrbitingSatellite) && sat.OrbitType == OrbitType.Horizontal,
+                "a station on order on the Horizontal orbit leaves that orbit free for an orbiting satellite");
+            foreach (OrbitType o in new[] { OrbitType.Vertical, OrbitType.RightDiagonal, OrbitType.LeftDiagonal }) ai.UnregisterOrbitingSatellite(o);
+            rear.ProductionQueue.Clear();
+
+            // With the station up: a shuttle per free dock, at the city nearest the front
+            var station = Place(g, new OrbitalStation { Orbit = OrbitType.Vertical }, 1, 2, 2);
+            Structure near = AddCity(g, 0, 26, 15);
+            Structure far = AddCity(g, 0, 6, 26);
+            ai.FogOfWar[near.Position] = VisibilityLevel.Explored;
+            ai.FogOfWar[far.Position] = VisibilityLevel.Explored;
+            Check(brain.FrontCity(ai) == front, "its city nearest a known enemy city is its front");
+            Check(brain.DecideSpaceOrder(ai, stationOnly, front)?.UnitType == typeof(Shuttle), "a station up with docks free gets a shuttle, built at the front city");
+            Check(brain.DecideSpaceOrder(ai, stationOnly, rear) == null, "and not at its other cities");
+
+            // Launch: the city's two strongest troops, tanks then armies, go up
+            T Kept<T>(T unit, bool vehicle) where T : LandUnit
+            {
+                unit.UnitId = g.NextUnitId(); unit.OwnerId = 1; unit.Position = new TilePosition(-1, -1);
+                ai.Units.Add(unit);
+                if (vehicle) front.MotorPool.Add(unit); else front.Barracks.Add(unit);
+                return unit;
+            }
+            var sapper = Kept(new Sapper(), false);
+            var foot = Kept(new Army(), false);
+            var gun = Kept(new Artillery(), true);
+            var armour = Kept(new Tank(), true);
+            var shuttle = new Shuttle { UnitId = g.NextUnitId(), OwnerId = 1, Position = new TilePosition(-1, -1) };
+            ai.Units.Add(shuttle);
+            front.MotorPool.Add(shuttle);
+            brain.LaunchShuttles(ai);
+            Check(station.Docked.Contains(shuttle) && shuttle.Cargo.Contains(armour) && shuttle.Cargo.Contains(foot) && shuttle.Cargo.Count == 2
+                  && front.Barracks.Contains(sapper) && front.MotorPool.Contains(gun),
+                "a shuttle in the motor pool goes up with the tank and the army, the strongest troops kept there");
+            Check(brain.DecideSpaceOrder(ai, stationOnly, front)?.UnitType == typeof(Shuttle), "and while docks are still free, it orders another");
+
+            // Drop: beside the enemy city with the fewest visible defenders, when the troops would take it on
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    ai.FogOfWar[new TilePosition(near.Position.X + dx, near.Position.Y + dy)] = VisibilityLevel.Visible;
+                    ai.FogOfWar[new TilePosition(far.Position.X + dx, far.Position.Y + dy)] = VisibilityLevel.Visible;
+                }
+            Place(g, new Army(), 0, near.Position.X - 1, near.Position.Y);   // one defender: thinly held, so a candidate too
+            Check(brain.ChooseDrop(ai, shuttle) is TilePosition aim && Math.Max(Math.Abs(aim.X - far.Position.X), Math.Abs(aim.Y - far.Position.Y)) == 1,
+                "it picks a landing square beside the enemy city with the fewest visible defenders (none), not the one held by one nearer its front");
+            brain.DropFromOrbit(ai);
+            Check(!ai.Units.Contains(shuttle) && Math.Max(Math.Abs(armour.Position.X - far.Position.X), Math.Abs(armour.Position.Y - far.Position.Y)) == 1
+                  && foot.Position.X >= 0 && foot.CarriedBy == null,
+                "and lands there, losing the shuttle");
+
+            // A strongly held, unworn city is left alone
+            Place(g, new Tank(), 0, near.Position.X + 1, near.Position.Y);
+            var again = new Shuttle { UnitId = g.NextUnitId(), OwnerId = 1, Position = new TilePosition(-1, -1), CarriedBy = station };
+            var lone = new Army { UnitId = g.NextUnitId(), OwnerId = 1, Position = new TilePosition(-1, -1), CarriedBy = again };
+            ai.Units.Add(again); ai.Units.Add(lone);
+            again.Cargo.Add(lone);
+            station.Docked.Add(again);
+            g.Players[0].Structures.Remove(far);
+            g.Map.GetTile(far.Position).Structure = null!;   // Tile.Structure predates nullable; null is an empty square
+            for (int dx = -1; dx <= 1; dx++)   // the landing redrew the AI's sight from its own units; its scouts still watch this one
+                for (int dy = -1; dy <= 1; dy++)
+                    ai.FogOfWar[new TilePosition(near.Position.X + dx, near.Position.Y + dy)] = VisibilityLevel.Visible;
+            brain.SetPlaystyle(AIPlaystyle.Aggressive);   // it would take on anything: only the worn-or-thinly-held rule keeps it up
+            Check(brain.ChooseDrop(ai, again) == null, "against a full-strength city with two defenders in sight, it stays up, however aggressive");
+        }
+
         private static void SatelliteLifetimes()
         {
             Check(new OrbitingSatellite().TurnsToLive == Satellite.LifetimeOrbiting && Satellite.LifetimeOrbiting == 25
@@ -3518,6 +3794,15 @@ namespace EmpireGame
             order.Escorts.Add(tanker);
             game.AutomaticOrdersQueue.Enqueue(order);
 
+            // An orbital station with a shuttle docked and two troops aboard: the "docked" and "cargo" links
+            var station = Place(game, new OrbitalStation { Orbit = OrbitType.Vertical }, 0, land[13].X, land[13].Y);
+            var shuttle = Stored(new Shuttle());
+            shuttle.CarriedBy = station; shuttle.Position = new TilePosition(-1, -1); station.Docked.Add(shuttle);
+            foreach (LandUnit rider in new LandUnit[] { Stored(new Army()), Stored(new Tank()) })
+            {
+                rider.CarriedBy = shuttle; rider.Position = new TilePosition(-1, -1); shuttle.Cargo.Add(rider);
+            }
+
             var inTransit = Stored(new Army());
             human.RehomeTransitOrders.Add(new RehomeTransitOrder(new List<Unit> { inTransit }, home, home, 3) { TurnsRemaining = 2 });
 
@@ -3591,6 +3876,11 @@ namespace EmpireGame
             shared &= ReferenceEquals(loadedShip.LoadedUnits[0].CarriedBy, loadedShip)
                       && g.Players[0].Units.Any(u => ReferenceEquals(u, loadedShip.LoadedUnits[0]));
             Check(shared, "a unit on the map, in its owner's list and aboard a ship is one object in all three");
+            OrbitalStation loadedStation = g.Players[0].Units.OfType<OrbitalStation>().First(s => s.Docked.Count > 0);
+            Shuttle loadedShuttle = loadedStation.Docked[0];
+            Check(ReferenceEquals(loadedShuttle.CarriedBy, loadedStation) && loadedShuttle.Cargo.Count == 2
+                  && loadedShuttle.Cargo.All(r => ReferenceEquals(r.CarriedBy, loadedShuttle) && g.Players[0].Units.Any(u => ReferenceEquals(u, r))),
+                "a station's docked shuttle and the troops aboard it come back as the same objects, linked both ways");
 
             int newId = g.NextUnitId();
             Check(!g.Players.SelectMany(p => p.Units).Any(u => u.UnitId == newId), "a unit built after loading gets an id nothing else has");

@@ -89,7 +89,10 @@ namespace EmpireGame
             { "City", "City" },
             { "Base", "Base" },
             { "Sapper", "Sapper" },
-            { "Miner", "Miner" }
+            { "Miner", "Miner" },
+            // No classic pictures of their own: they borrow the nearest in look, as Tanker and Transport do
+            { "Shuttle", "Bomber" },
+            { "ICBM", "Artillery" }
         };
 
         // Color definitions for terrain
@@ -546,7 +549,7 @@ namespace EmpireGame
                     {
                         BitmapSource satellite = Pixel && PixelArt.Unit(overhead.GetType().Name, overhead.OwnerId) is BitmapSource pixelSatellite
                             ? pixelSatellite
-                            : overhead is GeosynchronousSatellite ? geosynchronousSatelliteSprite : orbitingSatelliteSprite;
+                            : ClassicSatelliteSprite((Satellite)overhead);
                         int small = Pixel ? Math.Max(8, tileSize / 2) : Math.Max(6, tileSize * 2 / 5);
                         RenderSprite(pBackBuffer, stride, satellite, x * tileSize + tileSize - small - 1, y * tileSize + 1, small, small);
                     }
@@ -842,10 +845,10 @@ namespace EmpireGame
             }
 
             // Check if this is a satellite (satellites don't have player-specific colors)
-            string unitTypeName = unit.GetType().Name;
-            if (unitTypeName == "OrbitingSatellite" || unitTypeName == "GeosynchronousSatellite" || unitTypeName == "ASATSatellite")
+            // (any kind: listing the names left a new kind of satellite drawn as a ringed, owner-coloured unit)
+            if (unit is Satellite sat)
             {
-                BitmapSource satelliteSprite = unitTypeName == "GeosynchronousSatellite" ? geosynchronousSatelliteSprite : orbitingSatelliteSprite;
+                BitmapSource satelliteSprite = ClassicSatelliteSprite(sat);
 
                 if (satelliteSprite != null)
                 {
@@ -1037,7 +1040,7 @@ namespace EmpireGame
             if (unit is Satellite)
             {
                 ringed = false;
-                BitmapSource satellite = unit is GeosynchronousSatellite ? geosynchronousSatelliteSprite : orbitingSatelliteSprite;
+                BitmapSource satellite = ClassicSatelliteSprite((Satellite)unit);
                 return satellite == null ? null : sprites.Get(satellite, tileSize - 4, tileSize - 4).Image;
             }
 
@@ -1062,10 +1065,29 @@ namespace EmpireGame
         {
             if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unitTypeName, Math.Max(0, ownerId)) is BitmapSource piece)
                 return piece;
-            if (unitTypeName == "GeosynchronousSatellite") return geosynchronousSatelliteSprite;
-            if (unitTypeName == "OrbitingSatellite" || unitTypeName == "ASATSatellite") return orbitingSatelliteSprite;
+            if (SatelliteNamed(unitTypeName) is Satellite satellite) return ClassicSatelliteSprite(satellite);
             if (veteran && veteranSprites.TryGetValue(unitTypeName, out BitmapSource veteranPicture)) return veteranPicture;
             return unitSprites.TryGetValue(unitTypeName, out BitmapSource picture) ? picture : null;
+        }
+
+        // Classic style has two satellite pictures: the geosynchronous one for a satellite that holds station, the
+        // orbiting one for one that moves. Asking the property, not the type, gives new kinds a picture with no line here.
+        private static BitmapSource ClassicSatelliteSprite(Satellite satellite) =>
+            satellite.HoldsStation ? geosynchronousSatelliteSprite : orbitingSatelliteSprite;
+
+        // Thumbnails know a unit only by its class name. A sample of each satellite class, made once, answers
+        // "is it a satellite, and does it hold station?" (null: not a satellite). The models are in the global
+        // namespace, so the class name is the full type name.
+        private static readonly Dictionary<string, Satellite?> satelliteSamples = new Dictionary<string, Satellite?>();
+        private static Satellite? SatelliteNamed(string unitTypeName)
+        {
+            if (!satelliteSamples.TryGetValue(unitTypeName, out Satellite? sample))
+            {
+                Type? type = typeof(Unit).Assembly.GetType(unitTypeName);
+                sample = type != null && !type.IsAbstract && typeof(Satellite).IsAssignableFrom(type) ? (Satellite?)Activator.CreateInstance(type) : null;
+                satelliteSamples[unitTypeName] = sample;
+            }
+            return sample;
         }
 
         /// <summary>Diameter of the owner ring drawn behind a unit, in pixels.</summary>

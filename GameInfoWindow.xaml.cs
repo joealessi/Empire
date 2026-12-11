@@ -98,7 +98,12 @@ namespace EmpireGame
             });
             BuildUnitSection("🛰  Satellites", new Unit[]
             {
-                new OrbitingSatellite(), new GeosynchronousSatellite()
+                new OrbitingSatellite(), new GeosynchronousSatellite(), new ASATSatellite(),
+                new OrbitalStation(), new CommsSatellite(), new MissileDefenceSatellite()
+            });
+            BuildUnitSection("🚀  Rockets", new Unit[]
+            {
+                new Shuttle(), new ICBM()
             });
         }
 
@@ -136,6 +141,12 @@ namespace EmpireGame
             AntiAircraft _ => "Bonus attack vs air units",
             OrbitingSatellite o   => $"Vision radius {o.VisionRadius}, orbiting — requires 1 ☢️",
             GeosynchronousSatellite g => $"Vision radius {g.VisionRadius}, fixed position — requires 1 ☢️",
+            ASATSatellite a => $"Polar orbit; destroys an enemy satellite within {ASATSatellite.InterceptRange} — requires 2 ☢️",
+            OrbitalStation s => $"Vision radius {s.VisionRadius}, orbiting; docks shuttles with troops aboard — requires 2 ☢️",
+            CommsSatellite c => $"Vision radius {c.VisionRadius}, fixed position; protects supply lines within {CommsSatellite.FootprintRadius} — requires 1 ☢️",
+            MissileDefenceSatellite m => $"Vision radius {m.VisionRadius}, fixed position; intercepts ICBMs within {MissileDefenceSatellite.FootprintRadius} — requires 1 ☢️",
+            Shuttle    _ => "Carries 2 land units to your orbital station, then lands them anywhere",
+            ICBM       _ => "Nuclear missile fired from a city or base — requires 4 ☢️",
             _          => ""
         };
 

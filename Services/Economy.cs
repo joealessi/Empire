@@ -68,6 +68,11 @@ public static class Economy
         "OrbitingSatellite" => "Orbiting Satellite",
         "GeosynchronousSatellite" => "Geosynchronous Satellite",
         "ASATSatellite" => "ASAT Satellite",
+        "OrbitalStation" => "Orbital Station",
+        "CommsSatellite" => "Comms Satellite",
+        "MissileDefenceSatellite" => "Missile Defence Satellite",
+        "Shuttle" => "Shuttle",
+        "ICBM" => "ICBM",   // all capitals: the split below would leave it whole anyway, but say so
         _ => System.Text.RegularExpressions.Regex.Replace(typeName, "(?<=[a-z])(?=[A-Z])", " ")
     };
 

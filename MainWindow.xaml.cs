@@ -28,8 +28,10 @@ namespace EmpireGame
         private TilePosition? _bombHoverTile;
         private TilePosition? _bombHome;
 
+        // Any satellite that holds station (Satellite.HoldsStation), not only the geosynchronous one the names
+        // come from: comms and missile defence satellites wait for their square the same way.
         private bool isSelectingGeosyncLocation;
-        private GeosynchronousSatellite geosyncToPlace;
+        private Satellite? geosyncToPlace;
 
         private int TILE_SIZE = 32;
         private const int MIN_TILE_SIZE = 16;
@@ -122,6 +124,8 @@ namespace EmpireGame
             isSelectingGeosyncLocation = false;
             geosyncToPlace = null;
             crashTargetSatellite = null;
+            dropShuttle = null;
+            dropStation = null;
 
             // Use settings from the start form
             int mapSize = gameSettings.MapSize;
@@ -1537,6 +1541,7 @@ namespace EmpireGame
             RenderMineOverlays(humanPlayer);
             RenderWaypointOverlay();
             RenderCrashSight();
+            RenderDropSight();
             UpdateMinimap(humanPlayer);
         }
 
@@ -2109,6 +2114,12 @@ namespace EmpireGame
             if (crashTargetSatellite != null)
             {
                 HandleCrashTargetClick(tilePos);
+                return;
+            }
+
+            if (dropShuttle != null)
+            {
+                HandleDropClick(tilePos);
                 return;
             }
 
@@ -3711,7 +3722,11 @@ namespace EmpireGame
         }
         private void MotorPoolList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            DeployMotorButton.IsEnabled = MotorPoolList.SelectedIndex >= 0;
+            // A shuttle stands on no ground: it leaves the motor pool only by launch
+            bool shuttle = GetSelectedMotorUnit() is Shuttle;
+            DeployMotorButton.IsEnabled = MotorPoolList.SelectedIndex >= 0 && !shuttle;
+            LaunchShuttleButton.Visibility = shuttle ? Visibility.Visible : Visibility.Collapsed;
+            LaunchShuttleButton.IsEnabled = shuttle && game.StationOf(game.CurrentPlayer) != null;
         }
 
         private void BarracksList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -4438,7 +4453,8 @@ namespace EmpireGame
                 foreach (var s in player.Structures)
                 {
                     var queue = (s as Base)?.ProductionQueue ?? (s as City)?.ProductionQueue;
-                    if (queue != null && queue.OfType<SatelliteProductionOrder>().Any(o => o.OrbitType == orbit))
+                    // A queued station has an orbit too, but not one of these slots: only satellites' orders count
+                    if (queue != null && queue.OfType<SatelliteProductionOrder>().Any(o => o.OrbitType == orbit && o.UnitType == typeof(OrbitingSatellite)))
                         return true;
                 }
                 return false;
@@ -4456,6 +4472,18 @@ namespace EmpireGame
             // Add Geosynchronous Satellite (no restrictions)
             AddUnit("Geosync Satellite", typeof(GeosynchronousSatellite));
             AddUnit("ASAT Satellite", typeof(ASATSatellite));
+
+            // The orbital station: High Technology, one per player (one up or on order anywhere), on an orbit of the
+            // player's choosing that does not take a satellite's slot. Shuttles for it at cities, once it is up.
+            if (player.HasHighTechnology && !game.HasOrQueuedStation(player))
+            {
+                AddSatelliteUnit("Orbital Station (Horizontal)", typeof(OrbitalStation), OrbitType.Horizontal);
+                AddSatelliteUnit("Orbital Station (Vertical)", typeof(OrbitalStation), OrbitType.Vertical);
+                AddSatelliteUnit("Orbital Station (Right Diag)", typeof(OrbitalStation), OrbitType.RightDiagonal);
+                AddSatelliteUnit("Orbital Station (Left Diag)", typeof(OrbitalStation), OrbitType.LeftDiagonal);
+            }
+            if (city != null && game.StationOf(player) != null)
+                AddUnit("Shuttle", typeof(Shuttle));
 
             // A repair mission, once there is a satellite up to repair. The satellite is chosen at liftoff.
             if (game.SatellitesInOrbit(player).Count > 0)
@@ -5827,7 +5855,7 @@ namespace EmpireGame
             geosyncToPlace.Position = tilePos;
             tile.Units.Add(geosyncToPlace);
 
-            AddMessage($"🛰️ {Chatter.SatelliteLaunched("Geosynchronous Satellite")}", MessageType.Success);
+            AddMessage($"🛰️ {Chatter.SatelliteLaunched(geosyncToPlace.DisplayName)}", MessageType.Success);
 
             // Clear selection state
             isSelectingGeosyncLocation = false;
@@ -5846,24 +5874,25 @@ namespace EmpireGame
             PromptForGeosyncPlacement();
         }
 
-        // A Geosynchronous Satellite leaves production off-map at (-1,-1) and waits for the
-        // player to choose its station. Nothing used to start that choice, so the satellite
-        // was paid for and never appeared. Called whenever the human regains control.
+        // A satellite that holds station (geosynchronous, comms, missile defence) leaves production
+        // off-map at (-1,-1) and waits for the player to choose its station. Nothing used to start
+        // that choice, so the satellite was paid for and never appeared. Called whenever the human
+        // regains control.
         private void PromptForGeosyncPlacement()
         {
             if (isSelectingGeosyncLocation || game.HasSurrendered)
                 return;
 
-            GeosynchronousSatellite pending = game.Players[0].Units
-                .OfType<GeosynchronousSatellite>()
-                .FirstOrDefault(s => s.Position.X < 0 && s.Life > 0);
+            Satellite? pending = game.Players[0].Units
+                .OfType<Satellite>()
+                .FirstOrDefault(s => s.HoldsStation && s.Position.X < 0 && s.Life > 0);
             if (pending == null)
                 return;
 
             geosyncToPlace = pending;
             isSelectingGeosyncLocation = true;
             MapCanvas.Cursor = Cursors.Cross;
-            AddMessage("🛰️ Geosynchronous Satellite ready for launch — click any tile on the map to station it.", MessageType.Info);
+            AddMessage($"🛰️ {pending.DisplayName} ready for launch — click any tile on the map to station it.", MessageType.Info);
         }
 
         private void HandleBomberTargetSelection(TilePosition targetPos)
@@ -6256,6 +6285,9 @@ namespace EmpireGame
             // A crash site half chosen is dropped: by next round the flight path has moved on
             if (crashTargetSatellite != null)
                 EndCrashTargeting();
+            // So is a landing square half chosen: the station moves on, and the next turn starts clean
+            if (dropShuttle != null)
+                EndShuttleDrop();
 
             // Check if any units still have movement points remaining
             List<Unit> unitsWithMovement = game.CurrentPlayer.Units
@@ -6263,6 +6295,7 @@ namespace EmpireGame
                             !u.IsSkippedThisTurn &&
                             !u.IsAsleep &&
                             !(u is Satellite) &&
+                            !(u.CarriedBy is Shuttle || u.CarriedBy is OrbitalStation) &&   // waiting in orbit for a drop
                             !game.HasPlannedRoute(u))   // already has its orders
                 .ToList();
 
@@ -6360,6 +6393,7 @@ namespace EmpireGame
             if (game.SatelliteMoves.Count > 0)
                 await ReplayAiMovesAsync(game.SatelliteMoves.ToList(), "Satellites", "Satellites in orbit...  (Space to skip)");
             await ShowCrashesAsync();
+            await ShowShuttleDropsAsync();
             foreach (Unit satellite in arriving)
             {
                 _hiddenUnits.Remove(satellite);
@@ -6513,6 +6547,8 @@ namespace EmpireGame
             isSelectingGeosyncLocation = false;
             geosyncToPlace = null;
             crashTargetSatellite = null;
+            dropShuttle = null;
+            dropStation = null;
 
             gameSettings = loaded.Settings;
             game = loaded.Game;
@@ -7422,6 +7458,15 @@ namespace EmpireGame
             if (_aiReplayRunning && (e.Key == Key.Space || e.Key == Key.Escape))
             {
                 _skipAiReplay = true;
+                e.Handled = true;
+                return;
+            }
+
+            // Esc calls off choosing where a shuttle lands
+            if (dropShuttle != null && e.Key == Key.Escape)
+            {
+                EndShuttleDrop();
+                AddMessage("Shuttle drop cancelled. The troops stay aboard the station.", MessageType.Info);
                 e.Handled = true;
                 return;
             }
@@ -8481,6 +8526,164 @@ namespace EmpireGame
             }
             else if (window.Requested == MissionControlWindow.Request.Target)
                 BeginCrashTargeting(satellite);
+            else if (window.Requested == MissionControlWindow.Request.Drop && satellite is OrbitalStation station && window.ChosenShuttle != null)
+                BeginShuttleDrop(station, window.ChosenShuttle);
+        }
+
+        // ───────── The orbital station's shuttles: launching from a city, and choosing where one lands ─────────
+
+        // A stored shuttle's Launch shuttle: which of the city's land units go up (ShuttleLoadWindow), then the
+        // launch, which has already happened in the game (Game.LaunchShuttle) by the time the show plays
+        private void LaunchShuttleButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(GetSelectedMotorUnit() is Shuttle shuttle) || selectedStructure == null || !IsHumanInputAllowed()) return;
+            Structure site = selectedStructure;
+            Player owner = game.CurrentPlayer;
+            OrbitalStation? station = game.StationOf(owner);
+            if (station == null)
+            {
+                MessageDialog.Warn(this, "You have no orbital station up for the shuttle to dock with. Build one at a city or base (it needs High Technology).", "Launch Shuttle");
+                return;
+            }
+            if (station.FreeDocks <= 0)
+            {
+                MessageDialog.Warn(this, $"All {OrbitalStation.DockCapacity} of your station's docks are taken. Drop a shuttle from Mission Control first.", "Launch Shuttle");
+                return;
+            }
+
+            List<Unit> motorPool = ((site as City)?.MotorPool ?? (site as Base)?.MotorPool)!;
+            List<LandUnit> barracks = ((site as City)?.Barracks ?? (site as Base)?.Barracks)!;
+            var candidates = barracks.Concat(motorPool.OfType<LandUnit>()).Where(u => !IsBeingRepaired(u)).ToList();
+            var picker = new ShuttleLoadWindow(site, candidates, station) { Owner = this };
+            if (picker.ShowDialog() != true || picker.Chosen.Count == 0) return;
+            if (!game.LaunchShuttle(shuttle, site, picker.Chosen, out string? reason))
+            {
+                AddMessage($"⚠ {reason}", MessageType.Warning);
+                return;
+            }
+
+            CenterOnPosition(site.Position);
+            new LaunchWindow(shuttle, station, site, owner.Name) { Owner = this }.ShowDialog();
+            AddMessage($"🚀 Shuttle launched from {site.GetName()}: {string.Join(" and ", shuttle.Cargo.Select(u => u.GetName()))} docked at the orbital station. "
+                     + "Drop them from Mission Control.", MessageType.Success);
+            SelectStructure(site);
+            UpdateMissionControlButton();
+            RenderMap();
+        }
+
+        // Choosing where a docked shuttle lands: every legal square is marked (Game.ShuttleLandingSquares) and a click
+        // on one lands it. Esc calls it off, and so does End Turn.
+        private OrbitalStation? dropStation;
+        private Shuttle? dropShuttle;
+        private HashSet<TilePosition> dropSquares = new HashSet<TilePosition>();
+
+        private void BeginShuttleDrop(OrbitalStation station, Shuttle shuttle)
+        {
+            if (crashTargetSatellite != null) EndCrashTargeting();
+            dropStation = station;
+            dropShuttle = shuttle;
+            dropSquares = new HashSet<TilePosition>(game.ShuttleLandingSquares(shuttle, game.Players[0]));   // as far as the player knows
+            if (dropSquares.Count == 0)
+            {
+                EndShuttleDrop();
+                AddMessage("⚠ There is no empty ground anywhere on the map for that shuttle to land on.", MessageType.Warning);
+                return;
+            }
+            MapCanvas.Cursor = Cursors.Cross;
+            RenderMap();
+            string troops = string.Join(" and ", shuttle.Cargo.Select(u => u.GetName()));
+            AddMessage($"🎯 Choose where the shuttle lands: click a marked square. {troops} come down there"
+                     + (shuttle.Cargo.Count > 1 ? " and beside it" : "") + " with no movement left this turn. "
+                     + "Not on an enemy city or base: land beside it. Esc to cancel.", MessageType.Info);
+        }
+
+        private void EndShuttleDrop()
+        {
+            dropStation = null;
+            dropShuttle = null;
+            dropSquares = new HashSet<TilePosition>();
+            MapCanvas.Cursor = Cursors.Arrow;
+            RenderMap();
+        }
+
+        private async void HandleDropClick(TilePosition tilePos)
+        {
+            if (dropStation == null || dropShuttle == null) return;
+            OrbitalStation station = dropStation;
+            Shuttle shuttle = dropShuttle;
+            if (station.Life <= 0 || !station.Docked.Contains(shuttle))
+            {
+                EndShuttleDrop();
+                return;
+            }
+            if (!game.DropShuttle(station, shuttle, tilePos, out string? reason))
+            {
+                AddMessage($"⚠ {reason}", MessageType.Warning);
+                return;
+            }
+            EndShuttleDrop();
+
+            // The player's own landing is shown now, so it leaves the queue the window shows after the AI turns
+            var drops = game.ShuttleDrops.ToList();
+            Game.ShuttleDrop drop = drops.Last(d => d.Shuttle == shuttle);
+            drops.Remove(drop);
+            game.ShuttleDrops = new Queue<Game.ShuttleDrop>(drops);
+
+            CenterOnPosition(drop.At);
+            new LaunchWindow(drop, game.Players[0].Name) { Owner = this }.ShowDialog();
+            await RevealLandingAsync(drop);
+            AddMessage($"🚀 {string.Join(" and ", drop.Landed.Select(u => u.GetName()))} landed at ({drop.At.X},{drop.At.Y}). "
+                     + "They can move next turn.", MessageType.Success);
+            UpdateResourceDisplay();
+        }
+
+        // The troops appearing on the map where they landed, with a flash on each
+        private async Task RevealLandingAsync(Game.ShuttleDrop drop)
+        {
+            RenderMap();
+            foreach (LandUnit unit in drop.Landed.Where(u => u.Position.X >= 0))
+                FlashTile(unit.Position);
+            await Task.Delay(700);
+        }
+
+        /// <summary>Other powers' landings this round that the player could see: the troops appear with a flash.
+        /// The player's own were shown when made. Shuttle launches happen at a city, out of the player's sight.</summary>
+        private async Task ShowShuttleDropsAsync()
+        {
+            game.ShuttleLaunches.Clear();
+            while (game.ShuttleDrops.Count > 0)
+            {
+                Game.ShuttleDrop drop = game.ShuttleDrops.Dequeue();
+                if (drop.OwnerId == game.Players[0].PlayerId) continue;
+                if (!drop.Landed.Any(u => u.Life > 0 && u.Position.X >= 0 && IsVisibleToHuman(u.Position))) continue;
+                CenterOnPosition(drop.At);
+                AddMessage($"🚀 {OwnerName(drop.OwnerId)} has landed troops from orbit at ({drop.At.X},{drop.At.Y}): "
+                         + string.Join(" and ", drop.Landed.Select(u => u.GetName())) + ".", MessageType.Warning);
+                await RevealLandingAsync(drop);
+            }
+        }
+
+        // The squares a shuttle may land on, while one is being chosen: one small bitmap, a pixel a square, stretched
+        // over the map without smoothing. A rectangle per square was tens of thousands of elements on a large map.
+        private void RenderDropSight()
+        {
+            if (dropShuttle == null || dropSquares.Count == 0) return;
+            int w = game.Map.Width, h = game.Map.Height;
+            var pixels = new byte[w * h * 4];
+            foreach (TilePosition p in dropSquares)
+            {
+                int i = (p.Y * w + p.X) * 4;
+                pixels[i] = 0x4D; pixels[i + 1] = 0xE9; pixels[i + 2] = 0x8C; pixels[i + 3] = 0x60;   // translucent green, premultiplied below
+            }
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                byte a = pixels[i + 3];
+                pixels[i] = (byte)(pixels[i] * a / 255); pixels[i + 1] = (byte)(pixels[i + 1] * a / 255); pixels[i + 2] = (byte)(pixels[i + 2] * a / 255);
+            }
+            var bitmap = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, pixels, w * 4);
+            var image = new Image { Source = bitmap, Width = w * TILE_SIZE, Height = h * TILE_SIZE, Stretch = Stretch.Fill, IsHitTestVisible = false };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+            _overlayLayer.Children.Add(image);
         }
 
         // Choosing where a satellite comes down: the map shows every square on its flight path before its time

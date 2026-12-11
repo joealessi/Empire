@@ -81,6 +81,44 @@ with the best `CrashScore` (enemy units and structures it can see, its own heavi
 only once it has launched one. `Upkeep.AiCanSustain` lets a repair mission through, since it is never kept. The
 playthrough drains the satellite queues the way the window would and counts launches, repairs and falls.
 
+**The orbital station and its shuttles** (the space plan's Part 1). `OrbitalStation` is a `Satellite` that follows
+an orbit chosen with its order (a `MainWindow.SatelliteProductionOrder`, Horizontal, Vertical or either diagonal) by
+the orbiting satellite's own step, `Game.MoveAlongOrbit` over `OrbitingSatellite.NextOnOrbit`, but it is not an
+`OrbitingSatellite`: those four orbit slots (`Player.DeployedOrbitTypes`) are the satellites', so a station never
+registers one, and the two places that look for a queued order on an orbit (`OrbitTakenOrQueued` in the build menu,
+the AI's free-orbit filter) count only orbiting satellites' orders. One per player, `Game.HasOrQueuedStation` (one
+up, or one on order at any city or base), asked by the menu and the AI; it needs High Technology, lives 30 rounds,
+sees 8, is repaired, steered (`FlightPath`) and falls like any satellite. **Shuttles** are built at cities only
+(`Base.CanBuildUnit` refuses them), once a station is up, and wait in the motor pool; they are no garrison
+(`GetDefenseBonus` leaves them out), cannot be deployed or rehomed, and the AI's `DeployStoredUnits` steps over them
+(taken first, one found no tile and stopped the whole city deploying). `Game.LaunchShuttle` takes one or two land units
+kept at that city up at once: the troops have `CarriedBy` = the shuttle, the shuttle `CarriedBy` = the station
+(`Docked`, three docks), all at (-1,-1) and still in their owner's `Units`, which is why `IsPlayerEliminated` already
+counts them. `Game.DropShuttle` lands them on any square of `ShuttleLandingSquares` (empty ground the first can
+stand on by `Tile.CanUnitEnter`, satellites overhead aside, no structure but the owner's, and a free neighbour for the
+second), with no movement left, and the shuttle is spent; an enemy city or base must be landed beside, not on. The
+landing is `NewsKind.OrbitalDrop`, news only to the lander and to the players who could see the square
+(`NewsEvent.SeenBy`, filled when it lands, because `Reportable` has no game to look at). A lost station takes
+everything docked: `PurgeLostCargo` now repeats until nothing more goes, because in one pass troops listed before
+their shuttle saw it still alive (a blast or an ASAT happens to clean up once per player, which hid this; a disband
+cleans up once and the self-test checks it), and `RemoveDeadUnits` takes a dead passenger off its shuttle's or
+station's list. A fall reports the troops lost (`SatelliteCrash.Aboard`); an ASAT kill of a station is its own ENN
+special report (`NewsKind.StationLost`); `Upkeep.AiBalanceBooks` never disbands a station or shuttle. Saved as
+`docked` and `cargo` references, like a carrier's and a transport's. In the window: a shuttle selected in the motor
+pool shows **Launch Shuttle** (`ShuttleLoadWindow`, a picker built in code, then a "Shuttle" `LaunchWindow`); Mission
+Control's station card lists the docked shuttles with a **Drop** button each, which starts a map mode like crash
+targeting (`BeginShuttleDrop`, `RenderDropSight`: one small bitmap a pixel a square, stretched, because a rectangle a
+square was tens of thousands of elements; Esc, End Turn, a new game and a load all drop it), and the landing plays as
+a "Landing" `LaunchWindow` (re-entry fire, retro-rockets, touchdown) before the troops appear with a flash. Other
+powers' landings the player could see flash on the map after the AI turns (`Game.ShuttleDrops`). The AI
+(`AIController.Space.cs`) orders a station with High Technology, `StationMinHoldings` (4) cities and bases, past
+`StationStartRound` (30); a shuttle per free dock at its `FrontCity`; launches a shuttle with the city's two strongest
+troops (tanks, then armies; it waits for a full load); and lands a loaded one beside the enemy city or base it knows of
+with the fewest visible defenders, among those below half life or held by one at most, when the landing party's life
+passes `ShouldCaptureStructure`'s measure. It drops before it steers a falling satellite, so a station brought down
+lands its troops first. The playthrough counts stations launched, shuttles launched and shuttle drops, and its audit
+accepts troops aboard a shuttle and a shuttle docked at a station.
+
 **Combat window Focus** (top right, or F): `CombatWindow.BattleTile` (the defender's tile, taken when the window
 opens) is passed to `FocusRequested`, which both callers in `MainWindow` set to `FocusOnBattle`. The window is modal
 and covers the middle of the screen, so the map brings the battle in a quarter of the way across rather than to the

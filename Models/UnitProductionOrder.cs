@@ -66,6 +66,13 @@ public class UnitProductionOrder
             { typeof(OrbitingSatellite),       Price((ResourceType.Gold,2),(ResourceType.Steel,5),(ResourceType.Oil,3),(ResourceType.Uranium,1)) },
             { typeof(ASATSatellite),           Price((ResourceType.Gold,2),(ResourceType.Steel,8),(ResourceType.Oil,5),(ResourceType.Uranium,2)) },
             { typeof(GeosynchronousSatellite), Price((ResourceType.Gold,3),(ResourceType.Steel,9),(ResourceType.Oil,6),(ResourceType.Uranium,1)) },
+            // The planned space pieces, at the plan's starting prices. Listed here so the tables and their checks
+            // are whole; none is in the production menu or the AI until its part of the plan gives it rules.
+            { typeof(OrbitalStation),          Price((ResourceType.Gold,4),(ResourceType.Steel,14),(ResourceType.Oil,8),(ResourceType.Uranium,2)) },
+            { typeof(Shuttle),                 C(2, 4, 4) },
+            { typeof(ICBM),                    Price((ResourceType.Gold,3),(ResourceType.Steel,8),(ResourceType.Oil,4),(ResourceType.Uranium,4)) },
+            { typeof(MissileDefenceSatellite), Price((ResourceType.Gold,3),(ResourceType.Steel,9),(ResourceType.Oil,5),(ResourceType.Uranium,1)) },
+            { typeof(CommsSatellite),          Price((ResourceType.Gold,2),(ResourceType.Steel,6),(ResourceType.Oil,3),(ResourceType.Uranium,1)) },
             // A rocket and a crew, no satellite: a little over half an orbiting satellite. A starting price.
             { typeof(SatelliteRepairMission),  C(2, 4, 3) },
         };
@@ -82,6 +89,9 @@ public class UnitProductionOrder
         { typeof(PatrolBoat), 2 }, { typeof(Destroyer), 3 }, { typeof(Submarine), 6 }, { typeof(Carrier), 8 }, { typeof(Battleship), 9 },
         { typeof(Transport), 3 }, { typeof(OrbitingSatellite), 5 }, { typeof(ASATSatellite), 8 }, { typeof(GeosynchronousSatellite), 9 },
         { typeof(SatelliteRepairMission), 4 },
+        // The planned space pieces: new, so no old gold price to keep; the plan's starting numbers.
+        { typeof(OrbitalStation), 12 }, { typeof(Shuttle), 4 }, { typeof(ICBM), 10 }, { typeof(MissileDefenceSatellite), 9 },
+        { typeof(CommsSatellite), 7 },
     };
 
     /// <summary>Production points a unit takes to build.</summary>
