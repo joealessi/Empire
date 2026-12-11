@@ -52,6 +52,45 @@ public class NewsEvent
     public List<(ResourceType Resource, double Now, double Before)> Prices;
 }
 
+/// <summary>Who is speaking: the anchor reads the headlines, the rest are NewsCommentators. Sagen and Curie are two, as on screen.</summary>
+public enum NewsSpeaker { Anchor, Biff, Carly, Sagen, Curie, Pattoff }
+
+/// <summary>One speaker's words in a story: a caption on the ENN television.</summary>
+public readonly record struct NewsSegment(NewsSpeaker Speaker, string Text);
+
+/// <summary>
+/// One item of the news: the headline the anchor reads and, sometimes, a commentator's remark on it.
+/// Kept in its parts because the ENN television shows who is speaking; ToString is the one line the
+/// message log and the ticker have always shown, "headline ENN title Name: remark", unchanged.
+/// A quiet turn's commentator line is a story with no headline.
+/// </summary>
+public sealed class NewsStory
+{
+    /// <summary>How a special report's headline begins. The television shows it as a banner instead of reading it out.</summary>
+    public const string SpecialMark = "ENN SPECIAL REPORT.";
+
+    public string Headline = "";
+    public NewsCommentators.Remark? Remark;
+
+    public bool Special => Headline.StartsWith(SpecialMark, StringComparison.Ordinal);
+
+    /// <summary>A story that is a headline alone: the welcome, a filler, the ticker's still.</summary>
+    public static NewsStory Read(string headline) => new NewsStory { Headline = headline ?? "" };
+
+    /// <summary>Who says what, in order: the anchor reads the headline, then the remark's speaker or speakers.</summary>
+    public List<NewsSegment> Segments()
+    {
+        var segments = new List<NewsSegment>();
+        if (Headline.Length > 0)
+            segments.Add(new NewsSegment(NewsSpeaker.Anchor, Special ? Headline.Substring(SpecialMark.Length).TrimStart() : Headline));
+        if (Remark != null) segments.AddRange(Remark.Segments());
+        return segments;
+    }
+
+    public override string ToString() =>
+        Remark == null ? Headline : Headline.Length == 0 ? Remark.ToString() : Headline + " " + Remark;
+}
+
 /// <summary>
 /// The Enterprise News Network: turns a turn's NewsEvents into the headlines the human
 /// player sees. No window code, so the wording and the rules can be tested.
@@ -88,14 +127,22 @@ public static class NewsDesk
     /// report from the human's own state (Filler). The commentators keep their own memory of
     /// lines used lately (NewsCommentators.Comment); a filler's numbers change with the game.
     /// </summary>
-    public static string Fluff(Game game, int humanId, Random random)
+    public static NewsStory Fluff(Game game, int humanId, Random random)
     {
         if (random.Next(QuietVoiceOdds) == 0)
         {
-            string remark = NewsCommentators.Comment(NewsCommentators.Topic.QuietTurn, random);
-            if (remark != null) return remark;
+            var remark = NewsCommentators.Speak(NewsCommentators.Topic.QuietTurn, random);
+            if (remark != null) return new NewsStory { Remark = remark };
         }
-        return Filler(game, humanId, random) ?? NewsCommentators.Comment(NewsCommentators.Topic.QuietTurn, random);
+        string? filler = Filler(game, humanId, random);
+        return filler != null ? NewsStory.Read(filler) : new NewsStory { Remark = NewsCommentators.Speak(NewsCommentators.Topic.QuietTurn, random) };
+    }
+
+    /// <summary>For the self-test only: forget the filler run last and the remarks heard lately, so a seeded run reads the same whatever ran before.</summary>
+    internal static void ForgetRecent()
+    {
+        lastFiller = -1;
+        NewsCommentators.ForgetRecent();
     }
 
     /// <summary>The kinds of quiet-turn report, in the order Filler numbers them.</summary>
@@ -256,11 +303,12 @@ public static class NewsDesk
         };
 
     /// <summary>
-    /// The headlines for everything in the queue, which it empties. Battles between the
+    /// The stories for everything in the queue, which it empties. Battles between the
     /// same two sides with the same winner are told as one story. With nothing on the
-    /// ticker for QuietGap turns, one quiet-turn item.
+    /// ticker for QuietGap turns, one quiet-turn item. Each story's ToString is its one-line
+    /// headline, as the message log and the ticker show it.
     /// </summary>
-    public static List<string> Compose(Game game, int humanId, Random random = null)
+    public static List<NewsStory> Compose(Game game, int humanId, Random? random = null)
     {
         random ??= Random.Shared;
         var events = new List<NewsEvent>();
@@ -270,7 +318,7 @@ public static class NewsDesk
             if (Reportable(item, humanId)) events.Add(item);
         }
 
-        var headlines = new List<string>();
+        var headlines = new List<NewsStory>();
         int comments = 0;
 
         // After a headline, sometimes, one of the commentators: always for a hydrogen
@@ -278,18 +326,15 @@ public static class NewsDesk
         void Add(string headline, NewsCommentators.Topic? topic)
         {
             if (headline == null) return;
+            var story = NewsStory.Read(headline);
             bool must = topic == NewsCommentators.Topic.HydrogenBomb || topic == NewsCommentators.Topic.Space
                         || topic == NewsCommentators.Topic.Reentry || topic == NewsCommentators.Topic.Interception;
             if (topic.HasValue && (must || (comments < MostComments && random.Next(2) == 0)))
             {
-                string remark = NewsCommentators.Comment(topic.Value, random);
-                if (remark != null)
-                {
-                    headline += " " + remark;
-                    comments++;
-                }
+                story.Remark = NewsCommentators.Speak(topic.Value, random);
+                if (story.Remark != null) comments++;
             }
-            headlines.Add(headline);
+            headlines.Add(story);
         }
 
         foreach (var story in events.Where(e => e.Kind == NewsKind.Battle).GroupBy(e => (e.ActorId, e.SubjectId, e.OtherId)))

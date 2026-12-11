@@ -78,6 +78,11 @@ namespace EmpireGame
             // An ICBM: the sight with a target chosen, the missile in flight, stopped by a city's defences, and the blast
             foreach (string stage in new[] { "target", "flight", "intercept", "strike" })
                 SaveMainWindow(Path.Combine(folder, $"window_icbm_{stage}.png"), showStructure: false, missile: stage);
+            SaveTelevisionStills(folder);
+            // The television in place at the top left of the map, a story on, with the bombing panel open beside it
+            SaveMainWindow(Path.Combine(folder, "window_television.png"), showStructure: false, television: TelevisionStories().Anchor);
+            SaveMainWindow(Path.Combine(folder, "window_television_short.png"), showStructure: false, windowWidth: 1366, windowHeight: 768,
+                           television: TelevisionStories().TwoShot, bomberPanel: true);
 
             report.AppendLine(TimeRenders());
             File.WriteAllText(Path.Combine(folder, "timing.txt"), report.ToString());
@@ -585,7 +590,8 @@ namespace EmpireGame
         // The whole main window with a small game in progress, laid out off-screen: the
         // message log with one message of each kind, the resource chips, and an info panel.
         private static void SaveMainWindow(string path, bool showStructure, bool bombSight = false, bool deficit = false,
-                                           int windowWidth = 1600, int windowHeight = 1000, string? missile = null, bool panelAtEnd = false)
+                                           int windowWidth = 1600, int windowHeight = 1000, string? missile = null, bool panelAtEnd = false,
+                                           NewsStory? television = null, bool bomberPanel = false)
         {
             var settings = new GameSettings { MapSize = 50, NumberOfOpponents = 1, InitialTileSize = bombSight || missile != null ? 32 : 24, CommanderName = "Commander", Seed = 7 };
             var window = new MainWindow(settings);
@@ -594,6 +600,9 @@ namespace EmpireGame
             else if (deficit) window.PrepareDeficitPreview();
             else if (missile != null) window.PrepareMissilePreview(missile);
             else window.PrepareForPreview(showStructure);
+            if (television != null) window.PreviewTelevision.ShowStill(television, 0, typed: 70, mouthOpen: true);
+            // The bombing panel's place beside the television, without a mission: only where it stands is in question
+            if (bomberPanel) window.BomberMissionPanel.Visibility = System.Windows.Visibility.Visible;
 
             var size = new System.Windows.Size(windowWidth, windowHeight);
             var root = (System.Windows.FrameworkElement)window.Content;
@@ -645,6 +654,72 @@ namespace EmpireGame
                 Save(picture, Path.Combine(Path.GetDirectoryName(path)!, Art.IsPixel ? "pixel_civic_upgrades.png" : "civic_upgrades.png"));
                 upgrades.Close();
             }
+        }
+
+        // The stories the television stills show: the anchor alone, the science desk's two-shot, and a special report
+        private static (NewsStory Anchor, NewsStory TwoShot, NewsStory Special) TelevisionStories()
+        {
+            NewsCommentators.Remark Line(NewsCommentators.Commentator who, NewsCommentators.Topic topic) =>
+                new NewsCommentators.Remark { Who = who, Topic = topic, Line = who.Lines[topic][0] };
+            var anchor = new NewsStory
+            {
+                Headline = "ENN reports Emperor Alessi's unit designated The Fighting Parrots has won a battle against Emperor Napoleon. 1 army lost. The unit has been promoted to Veteran.",
+                Remark = Line(NewsCommentators.Pattoff, NewsCommentators.Topic.BattleWon)
+            };
+            var twoShot = new NewsStory
+            {
+                Headline = "ENN SPECIAL REPORT. Emperor Napoleon's orbiting satellite has fallen out of orbit and come down near Rome. 2 units on the ground were lost.",
+                Remark = Line(NewsCommentators.Science, NewsCommentators.Topic.Reentry)
+            };
+            var special = new NewsStory
+            {
+                Headline = "ENN SPECIAL REPORT. Emperor Alessi has detonated a hydrogen bomb over Paris. It was held by Emperor Napoleon. Every enemy unit at the site was destroyed.",
+                Remark = Line(NewsCommentators.Carly, NewsCommentators.Topic.HydrogenBomb)
+            };
+            return (anchor, twoShot, special);
+        }
+
+        /// <summary>
+        /// The ENN television by itself, over the map's dark blue: idle, the anchor, the two-shot (Sagen and then
+        /// Curie speaking), a special report, each commentator on their own set, and folded to its tab.
+        /// </summary>
+        private static void SaveTelevisionStills(string folder)
+        {
+            var (anchor, twoShot, special) = TelevisionStories();
+            NewsStory Speaking(NewsCommentators.Commentator who, NewsCommentators.Topic topic) =>
+                new NewsStory { Remark = new NewsCommentators.Remark { Who = who, Topic = topic, Line = who.Lines[topic][0] } };
+
+            SaveTelevision(Path.Combine(folder, "tv_idle.png"), tv => tv.Turn = 12);
+            SaveTelevision(Path.Combine(folder, "tv_anchor.png"), tv => tv.ShowStill(anchor, 0, typed: 70, mouthOpen: true));
+            SaveTelevision(Path.Combine(folder, "tv_anchor_second_page.png"), tv => tv.ShowStill(anchor, 0, page: 1));
+            SaveTelevision(Path.Combine(folder, "tv_two_shot_sagen.png"), tv => tv.ShowStill(twoShot, 1, mouthOpen: true));
+            SaveTelevision(Path.Combine(folder, "tv_two_shot_curie.png"), tv => tv.ShowStill(twoShot, 2, typed: 30, mouthOpen: true));
+            SaveTelevision(Path.Combine(folder, "tv_special_report.png"), tv => tv.ShowStill(special, 0, typed: 60, mouthOpen: true));
+            SaveTelevision(Path.Combine(folder, "tv_carly.png"), tv => tv.ShowStill(special, 1));
+            SaveTelevision(Path.Combine(folder, "tv_pattoff.png"), tv => tv.ShowStill(anchor, 1, mouthOpen: true));
+            SaveTelevision(Path.Combine(folder, "tv_biff.png"), tv => tv.ShowStill(Speaking(NewsCommentators.Biff, NewsCommentators.Topic.HydrogenBomb), 0));
+            SaveTelevision(Path.Combine(folder, "tv_quiet_turn.png"), tv => tv.ShowStill(Speaking(NewsCommentators.Biff, NewsCommentators.Topic.QuietTurn), 0));
+            SaveTelevision(Path.Combine(folder, "tv_minimised.png"), tv => tv.Minimise());
+        }
+
+        private static void SaveTelevision(string path, Action<EnnTelevision> moment)
+        {
+            var tv = new EnnTelevision();
+            moment(tv);
+            var host = new System.Windows.Controls.Border
+            {
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 20, 30)),
+                Padding = new System.Windows.Thickness(12),
+                Child = tv
+            };
+            PixelTheme.Apply(host);   // as the main window's pass would do to it on screen
+            host.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var size = new System.Windows.Size(Math.Ceiling(host.DesiredSize.Width), Math.Ceiling(host.DesiredSize.Height));
+            host.Arrange(new System.Windows.Rect(size));
+            host.UpdateLayout();
+            var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            target.Render(host);
+            Save(target, path);
         }
 
         // Every icon in Themes/Icons.xaml on one sheet, with its key underneath.

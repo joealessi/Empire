@@ -48,7 +48,11 @@ namespace Empire
 
             // The art style the player last chose, so the splash and the Start form are drawn in it,
             // and every window brought into that style as it loads (square pixel panels, pixel font)
-            EmpireGame.Art.Current = EmpireGame.Art.FromNumber(EmpireGame.StartChoices.Load().ArtStyle);
+            EmpireGame.StartChoices remembered = EmpireGame.StartChoices.Load();
+            EmpireGame.Art.Current = EmpireGame.Art.FromNumber(remembered.ArtStyle);
+            // ENN on the television or the ticker, read here for the same reason: after the developer switches,
+            // so the previews and the self-test always see the default and never the player's file
+            EmpireGame.EnnTelevision.Enabled = remembered.EnnTelevision;
             EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
                 new RoutedEventHandler((sender, _) => EmpireGame.PixelTheme.Apply(sender as DependencyObject)));
 

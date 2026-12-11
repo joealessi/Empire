@@ -241,13 +241,20 @@ namespace EmpireGame
             // Compose tells each pair of sides' battles with a winner as one headline
             log.Count("human battle headlines", told.Where(e => e.Kind == NewsKind.Battle && e.ActorId >= 0).Select(e => (e.ActorId, e.SubjectId)).Distinct().Count());
             foreach (NewsEvent e in told.Where(e => e.Kind >= NewsKind.WarReport)) log.Count($"ENN {e.Kind}");
-            List<string> headlines = NewsDesk.Compose(game, 0);
-            if (told.Count == 0 && headlines.Count == 1)
-                log.Count(NewsCommentators.All.Any(c => headlines[0].Contains(c.Credit)) ? "ENN quiet turn: a commentator" : "ENN quiet turn: a report from the numbers");
-            foreach (string headline in headlines)
+            List<NewsStory> stories = NewsDesk.Compose(game, 0);
+            if (told.Count == 0 && stories.Count == 1)
+                log.Count(stories[0].Remark != null ? "ENN quiet turn: a commentator" : "ENN quiet turn: a report from the numbers");
+            foreach (NewsStory story in stories)
             {
+                string headline = story.ToString();
                 log.Messages.Add($"[round {log.Round}] ENN> {headline}");
                 CheckText(headline, log, "headline");
+                // What the ENN television would show: every story has someone to say it, and nobody says nothing
+                List<NewsSegment> segments = story.Segments();
+                if (segments.Count == 0 || segments.Any(g => string.IsNullOrWhiteSpace(g.Text)))
+                    log.Flag("An ENN story with an empty television segment", headline);
+                if (segments.Any(g => g.Speaker == NewsSpeaker.Sagen) && segments.Any(g => g.Speaker == NewsSpeaker.Curie)) log.Count("ENN television two-shots");
+                if (story.Special) log.Count("ENN television special reports");
             }
             game.PendingCombatReplays.Clear();
             game.PendingASATKills.Clear();

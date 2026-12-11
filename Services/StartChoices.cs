@@ -33,6 +33,7 @@ namespace EmpireGame
         public int TileSize = 32;
         public int AnimationDelay = 300;
         public int ArtStyle = (int)EmpireGame.ArtStyle.Pixel;   // a preference, not part of a game: see Art. Pixel unless chosen otherwise
+        public bool EnnTelevision = true;   // ENN on the television (true) or the ticker: a preference too, kept beside the art style. Not on the form
         public List<string> Opponent = new List<string>();   // the personality chosen for each opponent place, by name
 
         public static string DefaultPath => Path.Combine(SaveGame.SaveFolder, "start-choices.json");
@@ -54,6 +55,7 @@ namespace EmpireGame
             TileSize = settings.InitialTileSize,
             AnimationDelay = settings.AnimationDelay,
             ArtStyle = (int)Art.Current,
+            EnnTelevision = EmpireGame.EnnTelevision.Enabled,
             Opponent = (settings.AIPersonalities ?? new List<AIPersonality>()).Select(p => p.Name).ToList()
         };
 
@@ -72,7 +74,8 @@ namespace EmpireGame
                 ["startingOil"] = StartingOil,
                 ["tileSize"] = TileSize,
                 ["animationDelay"] = AnimationDelay,
-                ["artStyle"] = ArtStyle
+                ["artStyle"] = ArtStyle,
+                ["ennTelevision"] = EnnTelevision
             };
             var names = new JsonArray();
             foreach (string name in Opponent) names.Add(name);
@@ -113,6 +116,11 @@ namespace EmpireGame
             choices.TileSize = Whole("tileSize", choices.TileSize);
             choices.AnimationDelay = Whole("animationDelay", choices.AnimationDelay);
             choices.ArtStyle = (int)Art.FromNumber(Whole("artStyle", choices.ArtStyle));
+            try
+            {
+                if (node["ennTelevision"] is JsonValue television && television.TryGetValue(out bool on)) choices.EnnTelevision = on;
+            }
+            catch (Exception) { }
 
             if (node["opponent"] is JsonArray names)
                 foreach (JsonNode entry in names)

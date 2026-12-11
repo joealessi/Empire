@@ -35,8 +35,9 @@ before you attack, and every outcome can be explained.
 - **Veterans and elites**: units that win fights gain experience and get better.
 - **AI opponents** with six personalities (Balanced, Aggressive, Defensive, Buildup, Naval, Aerial) and four
   difficulty levels.
-- **ENN, the Enterprise News Network**: a news ticker that reports the war, with commentators who have
-  opinions about it.
+- **ENN, the Enterprise News Network**: a television at the top left of the map that reports the war, with
+  pixel portraits of whoever is speaking (the anchor, a commentator, or the science desk as a pair) and their
+  words as captions. A scrolling ticker instead, if you prefer.
 - Seeded map generation (five map types), save and load, and click-and-drag map panning with a minimap.
 
 ## Requirements
