@@ -83,6 +83,8 @@ namespace EmpireGame
             Section("The AI builds and uses an orbital station", AiOrbitalStation);
             Section("Nuclear missiles and missile defence", NuclearMissiles);
             Section("The AI builds and fires ICBMs, and defends against them", AiNuclearMissiles);
+            Section("Comms satellites: supply lines kept open and one more square of sight", CommsSatellites);
+            Section("The AI builds and stations a comms satellite", AiCommsSatellite);
             Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -3700,6 +3702,168 @@ namespace EmpireGame
             new AIController(civ).ExecuteAITurn(builder);
             Check(cities[0].HasMissileDefence && cities[1].HasMissileDefence && !cities[2].HasMissileDefence,
                 "with High Technology an AI buys Missile Defence for its two largest cities, and not its third");
+        }
+
+        private static void CommsSatellites()
+        {
+            int Gap(TilePosition a, TilePosition b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+
+            // A city at (2,3) and a steel mine at (32,3): the shortest line steps one column a move, so it has a square
+            // in every column between, and a comms satellite over (17,3) covers columns 7 to 27 of it. The line is
+            // walked from the mine, so the covered sapper at 27 is met before the uncovered one at 6, beyond the far edge.
+            Game game = Plain(40, 7);
+            Player me = game.Players[0], foe = game.Players[1];
+            me.Gold = me.Oil = 100;   // upkeep for what is built here: in deficit, nothing is built
+            var home = (City)AddCity(game, 0, 2, 3);
+            AddCity(game, 1, 38, 6);
+            game.Map.GetTile(new TilePosition(32, 3)).Resource = ResourceType.Steel;
+            Mine mine = game.BuildMine(Place(game, new Miner(), 0, 32, 3), me);
+            var over = new TilePosition(17, 3);
+            TilePosition rim = mine.SupplyPath.First(p => Gap(p, over) == CommsSatellite.FootprintRadius);
+            TilePosition beyond = mine.SupplyPath.Last(p => Gap(p, over) == CommsSatellite.FootprintRadius + 1);
+
+            // Built: it waits off the map for its station like the other station-holders, covering nothing
+            home.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(CommsSatellite), "Comms Satellite"));
+            home.CurrentProductionProgress = 100000;
+            game.Launches.Clear();
+            FullRound(game);
+            CommsSatellite? comms = me.Units.OfType<CommsSatellite>().SingleOrDefault();
+            Check(comms != null && comms.Position.X < 0 && comms.HoldsStation && game.Launches.Any(l => l.Satellite == comms)
+                  && !me.CommsCovers(rim) && !me.CommsCovers(home.Position),
+                "a comms satellite goes up and waits off the map for its station, covering nothing until placed");
+
+            var inside = Place(game, new Sapper(), 1, rim.X, rim.Y);
+            inside.IsDisruptingSupply = true;
+            game.UpdateSupplyLines();
+            Check(game.SupplyBlocker(mine) == inside && !mine.IsConnected, "with it still waiting, a disrupting sapper on the line cuts it");
+
+            comms!.Position = over;
+            game.Map.GetTile(over).Units.Add(comms);
+            game.UpdateSupplyLines();
+            Check(game.SupplyBlocker(mine) == null && mine.IsConnected && game.SupplyLinesThrough(rim, me)[0].Delivering,
+                $"stationed {CommsSatellite.FootprintRadius} squares from the sapper, at the edge of its footprint, it keeps the line open");
+            Check(inside.IsDisruptingSupply, "the sapper is not stopped: it still stands on an enemy line, so nothing tells its owner a satellite is there");
+
+            var outside = Place(game, new Sapper(), 1, beyond.X, beyond.Y);
+            outside.IsDisruptingSupply = true;
+            game.UpdateSupplyLines();
+            Check(game.SupplyBlocker(mine) == outside && !mine.IsConnected,
+                "a second sapper one square beyond the footprint's far edge still cuts it, and is the one named");
+            outside.IsDisruptingSupply = false;
+
+            // The round's pass counts what it saved, and a cut it did not save
+            game.LinesKeptOpenByComms = 0;
+            int cutBefore = me.SupplyLinesCut;
+            game.UpdateSupplyLines(roundStart: true);
+            Check(game.LinesKeptOpenByComms == 1 && me.SupplyLinesCut == cutBefore, "the round's pass counts the line it kept open, and no cut");
+            game.UpdateSupplyLines();
+            Check(game.LinesKeptOpenByComms == 1, "a pass in the middle of a turn counts nothing again");
+
+            // Only its owner's lines: an enemy's satellite over the same square protects nothing of mine
+            me.Units.Remove(comms); game.Map.GetTile(over).Units.Remove(comms);
+            var theirs = Place(game, new CommsSatellite(), 1, over.X, over.Y);
+            game.UpdateSupplyLines(roundStart: true);
+            Check(game.SupplyBlocker(mine) == inside && me.SupplyLinesCut == cutBefore + 1,
+                "an enemy's comms satellite does not protect my line; the cut is counted against me");
+            foe.Units.Remove(theirs); game.Map.GetTile(over).Units.Remove(theirs);
+            Check(!me.CommsCovers(over) && !foe.CommsCovers(over), "nor is there any cover once both are gone");
+
+            // Vision: one more square for a unit inside its owner's footprint, and only there. The satellite itself sees
+            // its whole footprint, so the extra square only shows at the rim: an army ten squares off sees eleven or
+            // twelve squares from the satellite, beyond the satellite's own sight.
+            Game sight = PlainWorld(50, 12, 2);
+            Player a = sight.Players[0], b = sight.Players[1];
+            var station = new TilePosition(10, 5);
+            var soldier = Place(sight, new Army(), 0, 20, 5);
+            var far = Place(sight, new Army(), 0, 35, 5);
+            var look = new TilePosition(22, 5);   // two squares from the army, twelve from the satellite
+            int Base(Unit u) => Player.GetUnitVisionRange(u);
+            a.UpdateVision(sight.Map);
+            Check(a.VisionRangeOf(soldier) == Base(soldier) && a.FogOfWar.GetValueOrDefault(look) != VisibilityLevel.Visible,
+                "with no comms satellite an army sees its table's range");
+            var up = Place(sight, new CommsSatellite(), 0, station.X, station.Y);
+            a.UpdateVision(sight.Map);
+            Check(a.VisionRangeOf(soldier) == Base(soldier) + 1 && a.FogOfWar.GetValueOrDefault(look) == VisibilityLevel.Visible,
+                $"inside its owner's footprint it sees one square more ({Base(soldier)} + 1), past what the satellite sees");
+            Check(a.VisionRangeOf(far) == Base(far) && a.VisionRangeOf(up) == up.VisionRadius,
+                "outside the footprint nothing changes, nor for the satellite itself");
+            var intruder = Place(sight, new Tank(), 1, look.X, look.Y);
+            Check(sight.EnemiesInVision(soldier, a).Contains(intruder), "a moving unit stops for a contact in its extra square too, so fog and contacts agree");
+            sight.Map.GetTile(look).Units.Remove(intruder); b.Units.Remove(intruder);
+            a.Units.Remove(up); sight.Map.GetTile(station).Units.Remove(up);
+            Place(sight, new CommsSatellite(), 1, station.X, station.Y);
+            a.UpdateVision(sight.Map);
+            Check(a.VisionRangeOf(soldier) == Base(soldier) && a.FogOfWar.GetValueOrDefault(look) != VisibilityLevel.Visible,
+                "an enemy's comms satellite overhead gives my units nothing");
+            var enemyArmy = Place(sight, new Army(), 1, 20, 7);
+            Check(b.VisionRangeOf(enemyArmy) == Base(enemyArmy) + 1, "while its owner's units there do get the square");
+
+            Check(MissionControlWindow.Describe(new CommsSatellite()).Contains($"Protects your supply lines within {CommsSatellite.FootprintRadius} squares", StringComparison.OrdinalIgnoreCase),
+                "Mission Control's card says what it does");
+        }
+
+        private static void AiCommsSatellite()
+        {
+            // An AI with two groups of mines: three east of its city at (5,5), whose lines run x 5-15, and one beside a
+            // second city at (55,15). The middle of the four mines, near (24,8), covers barely any line.
+            Game g = PlainWorld(60, 20, 2);
+            g.TurnNumber = AIController.SpaceStartRound + 10;
+            Player ai = g.Players[1];
+            ai.IsAI = true;
+            var west = (City)AddCity(g, 1, 5, 5);
+            AddCity(g, 1, 55, 15);
+            AddCity(g, 0, 30, 1);
+            for (int i = 0; i < 6; i++) Place(g, new Army(), 1, 40 + i, 2);
+            var brain = new AIController(g);
+            Func<Type, bool> commsOnly = t => t == typeof(CommsSatellite);
+            Mine Dig(int x, int y)
+            {
+                g.Map.GetTile(new TilePosition(x, y)).Resource = ResourceType.Steel;
+                return g.BuildMine(Place(g, new Miner(), 1, x, y), ai);
+            }
+            var group = new List<Mine> { Dig(15, 5), Dig(15, 7), Dig(15, 3) };
+            Mine lone = Dig(50, 15);
+
+            Check(brain.DecideSpaceOrder(ai, commsOnly, west) == null, "with four mines and no line ever cut, an AI builds no comms satellite");
+
+            // A sapper cuts a line for a round, and is gone: the memory of it is enough
+            TilePosition onLine = group[0].SupplyPath[group[0].SupplyPath.Count / 2];
+            var sapper = Place(g, new Sapper(), 0, onLine.X, onLine.Y);
+            sapper.IsDisruptingSupply = true;
+            g.UpdateSupplyLines(roundStart: true);
+            g.Map.GetTile(onLine).Units.Remove(sapper); g.Players[0].Units.Remove(sapper);
+            g.UpdateSupplyLines(roundStart: true);
+            Check(ai.SupplyLinesCut > 0 && group[0].IsConnected && brain.DecideSpaceOrder(ai, commsOnly, west)?.UnitType == typeof(CommsSatellite),
+                "once a sapper has cut one of its lines, even one since cleared, it orders a comms satellite");
+            west.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(CommsSatellite), "Comms Satellite"));
+            Check(brain.DecideSpaceOrder(ai, commsOnly, west)?.UnitType != typeof(CommsSatellite), "but only one: the one on order counts");
+            west.ProductionQueue.Clear();
+            Check(brain.DecideSpaceOrder(ai, t => false, west) == null, "nor one it cannot afford");
+
+            ai.SupplyLinesCut = 0;
+            Dig(14, 9);
+            Check(ai.Structures.OfType<Mine>().Count() == AIController.CommsMinMines - 1 && brain.DecideSpaceOrder(ai, commsOnly, west) == null,
+                $"with {AIController.CommsMinMines - 1} mines and no cut, still none");
+            Dig(13, 1);
+            Check(brain.DecideSpaceOrder(ai, commsOnly, west)?.UnitType == typeof(CommsSatellite), $"with {AIController.CommsMinMines} mines it orders one before any cut");
+            foreach (Mine extra in ai.Structures.OfType<Mine>().Except(group.Append(lone)).ToList())
+            {
+                ai.Structures.Remove(extra); g.Map.GetTile(extra.Position).Structure = null!;   // Tile.Structure predates nullable
+            }
+            g.UpdateSupplyLines();
+
+            // Its station: over the group's lines, not the middle of its mines; and stationing it reopens a held line now
+            var groupLines = group.SelectMany(m => m.SupplyPath).Distinct().ToList();
+            var holder = Place(g, new Sapper(), 0, onLine.X, onLine.Y);
+            holder.IsDisruptingSupply = true;
+            g.UpdateSupplyLines();
+            Check(!group[0].IsConnected, "(a sapper holds that line again)");
+            var comms = new CommsSatellite { UnitId = g.NextUnitId(), OwnerId = 1, Position = new TilePosition(-1, -1) };
+            ai.Units.Add(comms);
+            brain.HandleSatellites(ai);
+            Check(comms.Position.X >= 0 && groupLines.All(p => Math.Max(Math.Abs(p.X - comms.Position.X), Math.Abs(p.Y - comms.Position.Y)) <= CommsSatellite.FootprintRadius),
+                $"a comms satellite is stationed where it covers every square of the larger group's lines ({comms.Position.X},{comms.Position.Y})");
+            Check(group[0].IsConnected && g.SupplyBlocker(group[0]) == null, "and the line the sapper held is open at once, not at the round's end");
         }
 
         private static void SatelliteLifetimes()

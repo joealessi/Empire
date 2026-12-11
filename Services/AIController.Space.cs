@@ -36,6 +36,10 @@ namespace EmpireGame
     /// the chance the missile gets through the defences it can see covering the target; one a satellite covers is
     /// passed over. Missile Defence comes after High Technology in every playstyle's civic list, on its two largest
     /// cities and bases only (HandleCivicUpgrades).
+    ///
+    /// The comms satellite (the plan's Part 3): one, once a sapper has ever cut one of its supply lines
+    /// (Player.SupplyLinesCut) or it has CommsMinMines mines, stationed where its footprint covers the most squares of
+    /// its own supply lines, nearest the middle of its mines among equals.
     /// </summary>
     public partial class AIController
     {
@@ -53,6 +57,9 @@ namespace EmpireGame
         /// <summary>The AI does not fire at a target whose known defences give the missile less than this chance of
         /// getting through: a city's own Missile Defence (50%) still leaves a fair shot, a satellite overhead (30%) does not.</summary>
         public const double ICBMLeastChanceThrough = 0.5;
+
+        /// <summary>Mines enough that their lines are worth a comms satellite before any has been cut. The plan's number.</summary>
+        public const int CommsMinMines = 6;
 
         private static int Squares(TilePosition a, TilePosition b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
 
@@ -89,6 +96,12 @@ namespace EmpireGame
             bool threatened = game.Players.Any(p => p.PlayerId != ai.PlayerId && !p.HasBeenEliminated && (p.HasHighTechnology || p.ICBMsFired > 0));
             if (threatened && Have(typeof(MissileDefenceSatellite)) == 0 && canAfford(typeof(MissileDefenceSatellite)))
                 return new UnitProductionOrder(typeof(MissileDefenceSatellite), "Missile Defence Satellite");
+
+            // Its supply lines' cover comes next: a cut line is income lost every round until the sapper is caught, which
+            // the satellites below do not earn back. Only one: a second would be placed over the same mines.
+            if ((ai.SupplyLinesCut > 0 || ai.Structures.OfType<Mine>().Count() >= CommsMinMines)
+                && Have(typeof(CommsSatellite)) == 0 && canAfford(typeof(CommsSatellite)))
+                return new UnitProductionOrder(typeof(CommsSatellite), "Comms Satellite");
 
             if (Have(typeof(OrbitingSatellite)) < (structures >= 4 ? 2 : 1) && canAfford(typeof(OrbitingSatellite)))
             {
@@ -225,12 +238,17 @@ namespace EmpireGame
         internal void HandleSatellites(Player ai)
         {
             // A satellite that holds station waits off the map, once built, for its square
+            bool commsStationed = false;
             foreach (Satellite waiting in ai.Units.OfType<Satellite>().Where(s => s.HoldsStation && s.Position.X < 0 && s.Life > 0).ToList())
             {
                 TilePosition station = ChooseStation(ai, waiting);
                 waiting.Position = station;
                 game.Map.GetTile(station).Units.Add(waiting);
+                commsStationed |= waiting is CommsSatellite;
             }
+            // A comms satellite just stationed may reopen a line a sapper holds; IsConnected, which the tile panel reads,
+            // is otherwise only refreshed at the round's start
+            if (commsStationed) game.UpdateSupplyLines();
 
             // The station's troops: land those with somewhere worth going, then send up more. Before the steering
             // below, so a station about to be brought down lands what it can first.
@@ -276,11 +294,8 @@ namespace EmpireGame
                         .OrderByDescending(s => s is City).ThenByDescending(s => s.Population).ThenBy(s => s.StructureId)
                         .Select(s => (TilePosition?)s.Position).FirstOrDefault()
                         ?? home?.Position ?? middle;
-                // Placeholder until Part 3: over the middle of its mines, whose supply lines it is to protect
                 case CommsSatellite:
-                    var mines = ai.Structures.OfType<Mine>().ToList();
-                    if (mines.Count == 0) return home?.Position ?? middle;
-                    return new TilePosition((int)Math.Round(mines.Average(m => m.Position.X)), (int)Math.Round(mines.Average(m => m.Position.Y)));
+                    return CommsStation(ai, satellite) ?? home?.Position ?? middle;
             }
 
             // Geosynchronous: over the nearest enemy city or base it knows of, from its own first city or base; else the middle
@@ -294,6 +309,33 @@ namespace EmpireGame
                 return known.OrderBy(s => Math.Abs(s.Position.X - from.X) + Math.Abs(s.Position.Y - from.Y)).First().Position;
             }
             return new TilePosition(game.Map.Width / 2, game.Map.Height / 2);
+        }
+
+        /// <summary>
+        /// Where a comms satellite of the AI's does most good: the square whose footprint covers the most squares of its
+        /// own supply lines not already covered by another of its comms satellites, since a sapper can only cut a line
+        /// on a square of it. Among equals, the one nearest the middle of its mines, then the lowest x and y, so the same
+        /// state always gives the same square. The middle alone (the placeholder) fell between two groups of mines and
+        /// covered neither. Candidates are the squares of its lines and its mines, where a best square always lies;
+        /// null when it has no line at all.
+        /// </summary>
+        internal TilePosition? CommsStation(Player ai, Satellite satellite)
+        {
+            var mines = ai.Structures.OfType<Mine>().ToList();
+            var path = new HashSet<TilePosition>(mines.Where(m => m.SupplyPath != null).SelectMany(m => m.SupplyPath));
+            if (path.Count == 0) return null;
+            var others = ai.Units.OfType<CommsSatellite>().Where(s => s != satellite && s.Life > 0 && s.Position.X >= 0)
+                .Select(s => s.Position).ToList();
+            path.RemoveWhere(p => others.Any(o => Squares(o, p) <= CommsSatellite.FootprintRadius));
+            if (path.Count == 0) return null;
+
+            double midX = mines.Average(m => m.Position.X), midY = mines.Average(m => m.Position.Y);
+            return path.Concat(mines.Select(m => m.Position)).Distinct()
+                .Where(c => !others.Contains(c))
+                .Select(c => (At: c, Covered: path.Count(p => Squares(c, p) <= CommsSatellite.FootprintRadius),
+                              Off: Math.Max(Math.Abs(c.X - midX), Math.Abs(c.Y - midY))))
+                .OrderByDescending(c => c.Covered).ThenBy(c => c.Off).ThenBy(c => c.At.X).ThenBy(c => c.At.Y)
+                .Select(c => (TilePosition?)c.At).FirstOrDefault();
         }
 
         /// <summary>Every ICBM in its motor pools is fired at once at the best target in range (ChooseMissileTarget), if

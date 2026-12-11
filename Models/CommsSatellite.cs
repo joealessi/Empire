@@ -1,7 +1,8 @@
 ﻿/// <summary>
-/// A communications satellite (the plan's Part 3): held over one square, it will keep its owner's supply lines
-/// beneath it from being cut by sappers and give its owner's units there one more square of sight. For now a
-/// stub, so the shared pieces can know it; it is not buildable until Part 3 gives it its rules.
+/// A communications satellite (the plan's Part 3): held over one square, it keeps its owner's supply lines within
+/// its footprint from being cut by sappers (Game.SupplyBlocker) and gives its owner's units standing there one more
+/// square of sight (Player.VisionRangeOf). Both ask Player.CommsCovers. Like the geosynchronous satellite it waits off
+/// the map once built until its owner chooses its station, and covers nothing until then.
 /// </summary>
 public class CommsSatellite : Satellite
 {

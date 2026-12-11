@@ -817,7 +817,7 @@ public class Game
         LaunchedThisRound.Clear();
         // Clean up destroyed mines and recompute supply lines before income is applied.
         RemoveDestroyedMines();
-        UpdateSupplyLines();
+        UpdateSupplyLines(roundStart: true);
         Roads.Update(this);   // new bases, captures and losses since last round change the road network
         UpdateSiegeStatus();
         Market.Settle(this);   // the market sells part of its stock on, once a round
@@ -1255,9 +1255,10 @@ public class Game
         }
     }
 
-    // Delegates to the canonical vision table in Player so sentry wake-ups and
-    // fog of war can never disagree about what a unit can see.
-    private int GetUnitVisionRange(Unit unit) => Player.GetUnitVisionRange(unit);
+    // Delegates to the owner's own measure (Player.VisionRangeOf: the canonical table, plus a comms satellite's
+    // extra square) so sentry wake-ups and fog of war can never disagree about what a unit can see.
+    private int GetUnitVisionRange(Unit unit) =>
+        Players.FirstOrDefault(p => p.PlayerId == unit.OwnerId)?.VisionRangeOf(unit) ?? Player.GetUnitVisionRange(unit);
 
     private void ProcessUnitOrders(Unit unit)
     {
@@ -3528,22 +3529,43 @@ public class Game
     /// the player's rule, kept on purpose: cutting a line is a sapper's job. Asked live, so the map shows a
     /// block the moment it happens; income reads IsConnected, which UpdateSupplyLines sets from this at the
     /// start of each round.
+    /// A sapper on a square inside one of the mine owner's comms footprints (Player.CommsCovers; the plan's Part 3)
+    /// cuts nothing; the line is only cut where a sapper stands outside every one of them. An enemy's comms satellite
+    /// protects only that enemy's lines.
     /// </summary>
-    public Unit? SupplyBlocker(Mine mine)
+    public Unit? SupplyBlocker(Mine mine) => SupplyBlocker(mine, out _);
+
+    /// <param name="shielded">Whether a disrupting sapper is on the line but every one of them is inside the owner's
+    /// comms cover: a line a comms satellite kept open (the playthrough counts them).</param>
+    private Unit? SupplyBlocker(Mine mine, out bool shielded)
     {
+        shielded = false;
         if (mine.SupplyPath == null || mine.SupplyPath.Count == 0) return null;
+        Player? owner = Players.FirstOrDefault(p => p.PlayerId == mine.OwnerId);
         foreach (TilePosition at in mine.SupplyPath)
         {
             Tile tile = Map.GetTile(at);
             if (tile == null) continue;
             foreach (Unit unit in tile.Units)
                 if (unit.OwnerId != mine.OwnerId && unit.IsDisruptingSupply)
+                {
+                    // Not return null: another sapper further along, outside the cover, still cuts it
+                    if (owner != null && owner.CommsCovers(at)) { shielded = true; continue; }
+                    shielded = false;
                     return unit;
+                }
         }
         return null;
     }
 
-    public void UpdateSupplyLines()
+    /// <summary>Supply lines that a disrupting sapper would have cut but a comms satellite kept open, counted once a
+    /// round each by UpdateSupplyLines. Not saved: a feed the playthrough reads and clears, like Launches.</summary>
+    public int LinesKeptOpenByComms;
+
+    /// <param name="roundStart">The once-a-round pass (ProcessTurnMechanics), the one that settles income. Only it counts
+    /// cut lines (Player.SupplyLinesCut) and lines kept open: the window, mine building and the AI call this again
+    /// mid-turn, which would count the same cut several times a round.</param>
+    public void UpdateSupplyLines(bool roundStart = false)
     {
         var mines = new List<Mine>();
         foreach (var p in Players)
@@ -3553,7 +3575,10 @@ public class Game
         foreach (var m in mines)
         {
             if (m.SupplyPath == null || m.SupplyPath.Count == 0) { m.IsConnected = false; continue; }
-            m.IsConnected = SupplyBlocker(m) == null;
+            m.IsConnected = SupplyBlocker(m, out bool shielded) == null;
+            if (!roundStart) continue;
+            if (shielded) LinesKeptOpenByComms++;
+            if (!m.IsConnected && Players.FirstOrDefault(p => p.PlayerId == m.OwnerId) is Player owner) owner.SupplyLinesCut++;
         }
 
         // Auto-stop disrupting sappers not on any enemy mine's path.

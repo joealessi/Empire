@@ -157,6 +157,31 @@ and bases only. Mission Control and `LaunchWindow` name orbits through `Game.Orb
 playthrough counts missiles fired, intercepted and landing on a structure, missile defence satellites launched, and
 structures with Missile Defence at the end.
 
+**The comms satellite** (the space plan's Part 3). A `CommsSatellite` holds station (production leaves it off the map,
+the window's placement prompt and the AI station it, as for the geosynchronous and missile defence ones), lives 40
+rounds, sees 10 and needs no upgrade (uranium is the bar), in the menu beside the missile defence satellite.
+`Player.CommsCovers(at)` is the one test of its `FootprintRadius` (10, the larger of the gaps): one of that player's own
+comms satellites, alive and on its station, so one waiting off the map covers nothing. `Game.SupplyBlocker` steps over
+a disrupting sapper on a covered square and goes on along the line, so a second sapper outside the cover still cuts
+it; only the mine owner's satellites count, never an enemy's. The map's cut marking, `SupplyLinesThrough` and the
+AI's blocker hunt follow, and a covered sapper is not auto-stopped (that would tell its owner, through the Disrupt
+button's message, of a satellite it may not see). `IsConnected` is otherwise refreshed only at the round's start, so
+placing a comms satellite (`HandleGeosyncPlacement`, the AI's `HandleSatellites`) calls `UpdateSupplyLines` at once.
+Vision: `Player.VisionRangeOf(unit)` is the table plus 1 for a unit (not a satellite) inside its owner's footprint,
+and fog of war, sentry wake-ups and `EnemiesInVision` all ask it, so they never disagree; because the satellite
+already sees its whole footprint from orbit, the extra square only shows on the map at the footprint's rim, and
+mostly works through sentries and stop-on-contact. `UpdateSupplyLines(roundStart: true)`, the once-a-round pass in
+`ProcessTurnMechanics`, is the only one that counts: `Player.SupplyLinesCut` (lines found cut by a sapper, saved; the
+AI's memory that a line has been cut, since it clears blockers within a round or two) and
+`Game.LinesKeptOpenByComms` (not saved; the playthrough drains it). Mission Control: "Holds station; protects your
+supply lines within 10 squares". The AI (`AIController.Space.cs`) orders one, after a missile defence satellite and
+before its orbiting ones, once `SupplyLinesCut > 0` or it has `CommsMinMines` (6) mines, and stations it with
+`CommsStation`: the square, among its line squares and mines, whose footprint covers the most squares of its own
+supply lines not already covered, nearest the middle of its mines among equals, then by x and y (the middle alone
+fell between two groups of mines and covered neither). Its sappers do not know of enemy comms satellites
+(`HandleSapperDisruption`) and will sit on a covered line. The playthrough counts comms satellites launched and the
+supply line-rounds a comms satellite kept open.
+
 **Combat window Focus** (top right, or F): `CombatWindow.BattleTile` (the defender's tile, taken when the window
 opens) is passed to `FocusRequested`, which both callers in `MainWindow` set to `FocusOnBattle`. The window is modal
 and covers the middle of the screen, so the map brings the battle in a quarter of the way across rather than to the
@@ -410,7 +435,8 @@ player breaks off calls `CombatResult.UndoPromotions`, which must undo anything 
 
 **Supply lines**: a mine pays only while `IsConnected` (a land route to one of its owner's bases or cities, with
 no enemy sapper *disrupting* on it; an enemy unit merely standing on the route does not cut it, by the player's
-decision: cutting a line is a sapper's job) and while the structure at the far end is not under full siege.
+decision: cutting a line is a sapper's job; nor does a sapper inside one of the owner's comms satellite footprints)
+and while the structure at the far end is not under full siege.
 `Game.SupplyBlocker(mine)` is the one rule for what blocks a line; `UpdateSupplyLines` sets `IsConnected` from it
 each round, and the map asks it live. Every player's lines are drawn (`MainWindow.RenderMineOverlays`): your own
 whole, another's only stretch by stretch where you can see the ground, in the owner's colour, dashed while blocked,

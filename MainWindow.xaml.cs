@@ -4499,11 +4499,12 @@ namespace EmpireGame
                 AddUnit("Shuttle", typeof(Shuttle));
 
             // The nuclear missile needs High Technology; it waits in this structure's motor pool until it is fired. The
-            // missile defence satellite holds station like the geosynchronous one and, like it, needs no upgrade: its
-            // uranium is the bar.
+            // missile defence and comms satellites hold station like the geosynchronous one and, like it, need no
+            // upgrade: their uranium is the bar.
             if (player.HasHighTechnology)
                 AddUnit("ICBM", typeof(ICBM));
             AddUnit("Missile Defence Satellite", typeof(MissileDefenceSatellite));
+            AddUnit("Comms Satellite", typeof(CommsSatellite));
 
             // A repair mission, once there is a satellite up to repair. The satellite is chosen at liftoff.
             if (game.SatellitesInOrbit(player).Count > 0)
@@ -5883,6 +5884,10 @@ namespace EmpireGame
 
             // Reset cursor
             MapCanvas.Cursor = Cursors.Arrow;
+
+            // A comms satellite reopens at once any line of the player's a sapper holds inside its footprint: the map
+            // asks SupplyBlocker live, but the tile panel reads IsConnected, otherwise refreshed only at the round's start
+            game.UpdateSupplyLines();
 
             // Update vision immediately
             game.CurrentPlayer.UpdateVision(game.Map);
