@@ -211,15 +211,23 @@ namespace EmpireGame
                 CheckText(message, log, "engine message");
             }
             game.GatherNews(0);
-            foreach (string headline in NewsDesk.Compose(game, 0))
+            // Counted from what the human is told, by kind, before Compose empties the queue: not from a headline's
+            // wording, which is ENN's to change and was all rewritten once already
+            var told = game.News.Where(e => NewsDesk.Reportable(e, 0)).ToList();
+            log.Count("cities/bases captured", told.Count(e => e.Kind == NewsKind.StructureCaptured));
+            log.Count("cities/bases destroyed", told.Count(e => e.Kind == NewsKind.StructureDestroyed));
+            log.Count("powers eliminated", told.Count(e => e.Kind == NewsKind.PlayerEliminated));
+            log.Count("human deficits", told.Count(e => e.Kind == NewsKind.Deficit));
+            // Compose tells each pair of sides' battles with a winner as one headline
+            log.Count("human battle headlines", told.Where(e => e.Kind == NewsKind.Battle && e.ActorId >= 0).Select(e => (e.ActorId, e.SubjectId)).Distinct().Count());
+            foreach (NewsEvent e in told.Where(e => e.Kind >= NewsKind.WarReport)) log.Count($"ENN {e.Kind}");
+            List<string> headlines = NewsDesk.Compose(game, 0);
+            if (told.Count == 0 && headlines.Count == 1)
+                log.Count(NewsCommentators.All.Any(c => headlines[0].Contains(c.Credit)) ? "ENN quiet turn: a commentator" : "ENN quiet turn: a report from the numbers");
+            foreach (string headline in headlines)
             {
                 log.Messages.Add($"[round {log.Round}] ENN> {headline}");
                 CheckText(headline, log, "headline");
-                if (headline.Contains("has fallen") && !headline.Contains("out of orbit")) log.Count("cities/bases captured");
-                if (headline.Contains("is no more")) log.Count("cities/bases destroyed");
-                if (headline.Contains("the end of")) log.Count("powers eliminated");
-                if (headline.Contains("has lost") || headline.Contains("has won")) log.Count("human battle headlines");
-                if (headline.Contains("treasury is empty")) log.Count("human deficits");
             }
             game.PendingCombatReplays.Clear();
             game.PendingASATKills.Clear();

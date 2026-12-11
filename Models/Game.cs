@@ -45,6 +45,10 @@ public class Game
     public void Report(NewsEvent item)
     {
         item.Turn = TurnNumber;
+        // The player's Roads and Highways are told the moment they are bought (CivicUpgrades.Purchase); noted here
+        // so GatherNews does not tell them again as a technology gained
+        if (item.Kind == NewsKind.RoadsOpened) newsTechnology?.Add((item.SubjectId, "Roads"));
+        if (item.Kind == NewsKind.HighwaysOpened) newsTechnology?.Add((item.SubjectId, "Highways"));
         News.Enqueue(item);
         while (News.Count > 400) News.Dequeue();   // nobody reading (a test, an AI-only stretch): do not grow without end
     }
@@ -57,6 +61,44 @@ public class Game
     private bool newsDeficit;
     private Dictionary<ResourceType, double> newsPrices;
     private int newsPricesTurn;
+    private HashSet<(int Player, string Technology)>? newsTechnology;
+
+    /// <summary>ENN runs a war report once this many turns have passed since the last.</summary>
+    public const int WarReportGap = 10;
+    /// <summary>ENN reports a power's battle losses, and its kills, each time the count reaches a multiple of this.</summary>
+    public const int MilestoneStep = 50;
+
+    /// <summary>The turn of ENN's last war report, 0 before the first. Saved, so a load does not bring one early.</summary>
+    public int LastWarReportTurn { get; set; }
+
+    /// <summary>What the last war report counted, "player:cities:bases" joined by ';', for the next one to say what
+    /// has changed. A string so it is saved by reflection with the rest of the game's plain values.</summary>
+    public string WarReportStandings { get; set; } = "";
+
+    // The technologies ENN tells of when a power first has them (NewsKind.TechnologyGained)
+    private static readonly (string Name, Func<Player, bool> Has)[] NewsTechnologies =
+    {
+        ("High Technology", p => p.HasHighTechnology), ("High Technology 2", p => p.HasHighTechnology2),
+        ("Roads", p => p.HasRoads), ("Highways", p => p.HasHighways)
+    };
+
+    // What each power's cities and bases delivered this round, for ENN's quiet-turn report. Cleared at the start of
+    // each round's mechanics; not saved, like the other turn-resolution records.
+    private readonly Dictionary<int, List<string>> deliveredThisRound = new Dictionary<int, List<string>>();
+
+    /// <summary>The units a player's cities and bases delivered in the last round's production, by name.</summary>
+    public List<string> DeliveredThisRound(int playerId) =>
+        deliveredThisRound.TryGetValue(playerId, out List<string>? units) ? units : new List<string>();
+
+    private void NoteDelivery(Unit unit, Player player)
+    {
+        if (!deliveredThisRound.TryGetValue(player.PlayerId, out List<string>? units)) deliveredThisRound[player.PlayerId] = units = new List<string>();
+        units.Add(unit.GetName());
+    }
+
+    // The players who can see a square now: what happens there is news to them (NewsEvent.SeenBy)
+    private List<int> SeenFrom(TilePosition at) =>
+        Players.Where(p => p.FogOfWar.TryGetValue(at, out var seen) && seen == VisibilityLevel.Visible).Select(p => p.PlayerId).ToList();
 
     /// <summary>Market Watch runs when a price has moved by this share since it last ran, and no more often than MarketWatchGap turns.</summary>
     public const double MarketWatchMove = 0.2;
@@ -67,10 +109,19 @@ public class Game
     /// has changed hands or gone, a power eliminated, a siege on the human's structure
     /// begun or lifted, the human's upkeep failing or recovering. Structures are captured
     /// in half a dozen places in the window and the AI; comparing with last time finds
-    /// every one of them without a line in any.
+    /// every one of them without a line in any. Also: a technology first held, two powers'
+    /// forces meeting for the first time, the war report every WarReportGap turns, and
+    /// from the battles reported since last time, capital ships sunk and every
+    /// MilestoneStep units lost or destroyed. Called several times a round by the window;
+    /// each of these is told once.
     /// </summary>
     public void GatherNews(int humanId)
     {
+        TallyBattles();
+        FindFirstContacts();
+        GatherTechnology();
+        if (TurnNumber - LastWarReportTurn >= WarReportGap) ReportWar(humanId);
+
         var holdings = Players.SelectMany(p => p.Structures.Where(s => s is City || s is Base))
                               .GroupBy(s => s.StructureId).ToDictionary(g => g.Key, g => (g.First().OwnerId, g.First().GetName()));
         Player human = Players.FirstOrDefault(p => p.PlayerId == humanId);
@@ -125,6 +176,131 @@ public class Game
         foreach (var now in sieges) newsSieges[now.Key] = now.Value;
         foreach (Player player in Players.Where(p => p.HasBeenEliminated)) newsEliminated.Add(player.PlayerId);
         newsDeficit = human?.InDeficit ?? false;
+    }
+
+    private static bool IsCapitalShip(string? unitType) => unitType == nameof(Carrier) || unitType == nameof(Battleship);
+
+    // Counts the battles reported since last time toward each side's losses and kills, and reports a capital ship
+    // sunk and each MilestoneStep reached. At gathering, not in CalculateCombat: the window may still break a fight
+    // off after it is resolved (Retracted), and a fight that did not happen must not count.
+    private void TallyBattles()
+    {
+        foreach (NewsEvent fight in News.Where(n => n.Kind == NewsKind.Battle && !n.Tallied && !n.Retracted).ToList())
+        {
+            fight.Tallied = true;
+            if (fight.ActorId >= 0)
+            {
+                Count(fight.SubjectId, fight.ActorId);
+                if (IsCapitalShip(fight.SubjectUnit))
+                    Report(new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = fight.ActorId, SubjectId = fight.SubjectId, ActorUnit = fight.ActorUnit, SubjectUnit = fight.SubjectUnit });
+            }
+            else
+            {
+                // Both units lost: the attacker (Subject, its unit SubjectUnit) and the defender (Other, ActorUnit)
+                Count(fight.SubjectId, fight.OtherId);
+                Count(fight.OtherId, fight.SubjectId);
+                if (fight.OtherId >= 0 && IsCapitalShip(fight.SubjectUnit))
+                    Report(new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = fight.OtherId, SubjectId = fight.SubjectId, ActorUnit = fight.ActorUnit, SubjectUnit = fight.SubjectUnit });
+                if (fight.OtherId >= 0 && IsCapitalShip(fight.ActorUnit))
+                    Report(new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = fight.SubjectId, SubjectId = fight.OtherId, ActorUnit = fight.SubjectUnit, SubjectUnit = fight.ActorUnit });
+            }
+        }
+
+        void Count(int loserId, int killerId)
+        {
+            if (Players.FirstOrDefault(p => p.PlayerId == loserId) is Player loser)
+            {
+                loser.BattleLosses++;
+                if (loser.BattleLosses % MilestoneStep == 0)
+                    Report(new NewsEvent { Kind = NewsKind.LossesMilestone, SubjectId = loserId, Casualties = loser.BattleLosses });
+            }
+            if (Players.FirstOrDefault(p => p.PlayerId == killerId) is Player killer)
+            {
+                killer.BattleKills++;
+                if (killer.BattleKills % MilestoneStep == 0)
+                    Report(new NewsEvent { Kind = NewsKind.KillsMilestone, SubjectId = killerId, Casualties = killer.BattleKills });
+            }
+        }
+    }
+
+    // Two powers' forces within a square of each other for the first time: a unit beside a unit, city or base of
+    // another power. Satellites are overhead and meet nobody; a spy and a submerged submarine are there to be unseen.
+    // Who has met whom is saved on the players (Player.ContactedPowers), so this needs no stock-taking after a load.
+    private void FindFirstContacts()
+    {
+        var present = new Dictionary<TilePosition, List<int>>();
+        void Mark(TilePosition at, int owner)
+        {
+            if (!present.TryGetValue(at, out List<int>? owners)) present[at] = owners = new List<int>();
+            if (!owners.Contains(owner)) owners.Add(owner);
+        }
+        foreach (Player player in Players.Where(p => !p.HasBeenEliminated))
+        {
+            foreach (Unit unit in player.Units)
+                if (unit.Position.X >= 0 && unit.Life > 0 && !(unit is Satellite) && !(unit is Spy) && !(unit is Submarine { IsSubmerged: true }))
+                    Mark(unit.Position, player.PlayerId);
+            foreach (Structure s in player.Structures)
+                if (s is City || s is Base) Mark(s.Position, player.PlayerId);
+        }
+
+        foreach (var (at, owners) in present.ToList())
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    if (!present.TryGetValue(new TilePosition(at.X + dx, at.Y + dy), out List<int>? near)) continue;
+                    foreach (int a in owners)
+                        foreach (int b in near)
+                        {
+                            if (a == b || Players.FirstOrDefault(p => p.PlayerId == a) is not Player first
+                                || Players.FirstOrDefault(p => p.PlayerId == b) is not Player second || first.HasContacted(b)) continue;
+                            first.RecordContact(b);
+                            second.RecordContact(a);
+                            Report(new NewsEvent { Kind = NewsKind.FirstContact, ActorId = a, SubjectId = b, Place = NearestPlace(at)!, SeenBy = SeenFrom(at) });   // null: open country
+                        }
+                }
+    }
+
+    // A power holding one of NewsTechnologies for the first time. The first look only takes stock (not saved: after a
+    // load nothing is new); the player's own Roads and Highways were told at purchase (Report).
+    private void GatherTechnology()
+    {
+        bool takingStock = newsTechnology == null;
+        newsTechnology ??= new HashSet<(int, string)>();
+        foreach (Player player in Players.Where(p => !p.HasBeenEliminated))
+            foreach (var (name, has) in NewsTechnologies)
+                if (has(player) && newsTechnology.Add((player.PlayerId, name)) && !takingStock)
+                    Report(new NewsEvent { Kind = NewsKind.TechnologyGained, SubjectId = player.PlayerId, Technology = name });
+    }
+
+    // The war report: each power's cities and bases as the human could know them, and what has changed since the last.
+    // Every city counts, since a city changing hands or destroyed is world news anyway; a base counts only if it is the
+    // human's or stands on a square the human has explored, because a base built out of sight is not world news and
+    // the report must not give it away.
+    private void ReportWar(int humanId)
+    {
+        Player? human = Players.FirstOrDefault(p => p.PlayerId == humanId);
+        bool Known(Structure s) => s is City || (s is Base && (s.OwnerId == humanId
+                                   || (human != null && human.FogOfWar.TryGetValue(s.Position, out var seen) && seen != VisibilityLevel.Hidden)));
+
+        var before = new Dictionary<int, (int Cities, int Bases)>();
+        foreach (string entry in WarReportStandings.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] part = entry.Split(':');
+            if (part.Length == 3 && int.TryParse(part[0], out int id) && int.TryParse(part[1], out int cities) && int.TryParse(part[2], out int bases))
+                before[id] = (cities, bases);
+        }
+
+        var standings = new List<(int PlayerId, int Cities, int Bases, int CitiesBefore, int BasesBefore)>();
+        foreach (Player player in Players.Where(p => !p.HasBeenEliminated))
+        {
+            int cities = player.Structures.Count(s => s is City), bases = player.Structures.Count(s => s is Base && Known(s));
+            var (citiesBefore, basesBefore) = before.TryGetValue(player.PlayerId, out var was) ? was : (-1, -1);
+            standings.Add((player.PlayerId, cities, bases, citiesBefore, basesBefore));
+        }
+
+        Report(new NewsEvent { Kind = NewsKind.WarReport, Standings = standings, Since = LastWarReportTurn });
+        LastWarReportTurn = TurnNumber;
+        WarReportStandings = string.Join(";", standings.Select(s => $"{s.PlayerId}:{s.Cities}:{s.Bases}"));
     }
 
     public Queue<(int playerId, Structure structure)> CompletedBases { get; set; }
@@ -439,8 +615,8 @@ public class Game
     }
 
     // The closest city or base within 6 squares, for the news: "near Avalon"
-    private string? NearestPlace(TilePosition at) =>
-        Players.SelectMany(p => p.Structures).Where(s => s is City || s is Base)
+    private string? NearestPlace(TilePosition at, Structure? except = null) =>
+        Players.SelectMany(p => p.Structures).Where(s => (s is City || s is Base) && s != except)
             .Select(s => (s, d: Math.Max(Math.Abs(s.Position.X - at.X), Math.Abs(s.Position.Y - at.Y))))
             .Where(x => x.d <= 6).OrderBy(x => x.d).Select(x => x.s.GetName()).FirstOrDefault();
 
@@ -815,6 +991,7 @@ public class Game
     {
         SatelliteMoves.Clear();
         LaunchedThisRound.Clear();
+        deliveredThisRound.Clear();
         // Clean up destroyed mines and recompute supply lines before income is applied.
         RemoveDestroyedMines();
         UpdateSupplyLines(roundStart: true);
@@ -1483,6 +1660,7 @@ public class Game
             var unit = CreateUnit(currentOrder.UnitType, baseStructure.Position, player.PlayerId);
             unit.HomeStructureId = baseStructure.StructureId;
             player.Units.Add(unit);
+            NoteDelivery(unit, player);
             RecordLaunch(unit, baseStructure, player);
 
             // Handle satellite orbit type registration and message
@@ -1640,6 +1818,7 @@ public class Game
             var unit = CreateUnit(currentOrder.UnitType, city.Position, player.PlayerId);
             unit.HomeStructureId = city.StructureId;
             player.Units.Add(unit);
+            NoteDelivery(unit, player);
             RecordLaunch(unit, city, player);
 
             // Handle satellite orbit type registration and message
@@ -3100,7 +3279,7 @@ public class Game
         }
         else if (attacker.Life <= 0 && defender.Life <= 0)
         {
-            result.News = new NewsEvent { Kind = NewsKind.Battle, SubjectId = attacker.OwnerId, ActorUnit = defender.GetType().Name, SubjectUnit = attacker.GetType().Name };
+            result.News = new NewsEvent { Kind = NewsKind.Battle, SubjectId = attacker.OwnerId, OtherId = defender.OwnerId, ActorUnit = defender.GetType().Name, SubjectUnit = attacker.GetType().Name };
             Report(result.News);
         }
 
@@ -3562,6 +3741,10 @@ public class Game
     /// round each by UpdateSupplyLines. Not saved: a feed the playthrough reads and clears, like Launches.</summary>
     public int LinesKeptOpenByComms;
 
+    // The mines whose lines a sapper had cut at the last round-start pass, for ENN's cut and restored reports. Not
+    // saved: the first pass after a load only takes stock, so a line already cut is not told again as news.
+    private HashSet<int>? newsCutLines;
+
     /// <param name="roundStart">The once-a-round pass (ProcessTurnMechanics), the one that settles income. Only it counts
     /// cut lines (Player.SupplyLinesCut) and lines kept open: the window, mine building and the AI call this again
     /// mid-turn, which would count the same cut several times a round.</param>
@@ -3579,6 +3762,22 @@ public class Game
             if (!roundStart) continue;
             if (shielded) LinesKeptOpenByComms++;
             if (!m.IsConnected && Players.FirstOrDefault(p => p.PlayerId == m.OwnerId) is Player owner) owner.SupplyLinesCut++;
+        }
+
+        // ENN: a line a sapper has cut since the last round, or one open again. Cut means a sapper on it, not merely
+        // unconnected: a line whose destination is gone has no path, and that is not a cut.
+        if (roundStart)
+        {
+            var cut = new HashSet<int>(mines.Where(m => m.SupplyPath != null && m.SupplyPath.Count > 0 && !m.IsConnected).Select(m => m.StructureId));
+            if (newsCutLines != null)
+                foreach (Mine m in mines)
+                {
+                    bool now = cut.Contains(m.StructureId), was = newsCutLines.Contains(m.StructureId);
+                    if (now == was || (!now && !m.IsConnected)) continue;
+                    string? destination = Map.GetTile(m.SupplyPath[m.SupplyPath.Count - 1])?.Structure?.GetName();
+                    Report(new NewsEvent { Kind = now ? NewsKind.SupplyCut : NewsKind.SupplyRestored, SubjectId = m.OwnerId, Place = m.GetName(), Destination = destination });
+                }
+            newsCutLines = cut;
         }
 
         // Auto-stop disrupting sappers not on any enemy mine's path.
@@ -4033,6 +4232,9 @@ public class Game
 
             // Queue the base for naming
             CompletedBases.Enqueue((player.PlayerId, newBase));
+            // Told by the nearest other city or base: the new one is named only after the round's news has run
+            // (MainWindow.ProcessCompletedBuilds), and a computer's never by the playthrough
+            Report(new NewsEvent { Kind = NewsKind.BaseFounded, SubjectId = player.PlayerId, Place = NearestPlace(newBase.Position, newBase)!, SeenBy = SeenFrom(newBase.Position) });   // null: open country
 
             // Remove the sapper from the game (it's destroyed)
             var sapperTile = Map.GetTile(sapper.Position);
@@ -4050,6 +4252,8 @@ public class Game
 
         // Queue the bridge for naming
         CompletedBridges.Enqueue((player.PlayerId, sapper.BuildTarget));
+        // By the nearest city or base, as a new base is: the player names the bridge only after the news has run
+        Report(new NewsEvent { Kind = NewsKind.BridgeCompleted, SubjectId = player.PlayerId, Place = NearestPlace(sapper.BuildTarget)!, SeenBy = SeenFrom(sapper.BuildTarget) });   // null: open country
 
         // Remove the sapper from the game (it's destroyed)
         var sapperTile = Map.GetTile(sapper.Position);

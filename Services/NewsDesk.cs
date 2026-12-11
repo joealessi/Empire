@@ -7,7 +7,9 @@ public enum NewsKind
     Battle, StructureCaptured, StructureDestroyed, PlayerEliminated, HydrogenBomb,
     SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, MarketWatch,
     RoadsOpened, HighwaysOpened, FirstSatellite, SatelliteDown, OrbitalDrop, StationLost,
-    NuclearStrike, MissileIntercepted
+    NuclearStrike, MissileIntercepted,
+    WarReport, FirstContact, BaseFounded, BridgeCompleted, SupplyCut, SupplyRestored,
+    CapitalShipLost, TechnologyGained, LossesMilestone, KillsMilestone
 }
 
 /// <summary>
@@ -23,14 +25,25 @@ public class NewsEvent
     // Battle: winner and loser (-1 when both units were lost). Capture: new and old owner.
     // Hydrogen bomb: who dropped it and on whom. Others: the player it concerns, as Subject.
     public int ActorId = -1, SubjectId = -1;
+    // A battle that cost both units: the defender's owner, since Subject is the attacker's and there is no winner.
+    // Without it a power that lost a unit defending could not be told, nor its loss counted (Game.GatherNews).
+    public int OtherId = -1;
     public string ActorUnit, SubjectUnit;   // unit type names: the winner's and the loser's
     public string Promotion;                // "Veteran" or "Elite" when the winner was promoted
     public string Place;                    // a structure's name
     public bool Retracted;                  // a fight the player broke off: it did not happen
-    public int Casualties;                  // a satellite's fall or a nuclear strike: units lost on the ground
+    public bool Tallied;                    // a battle already counted toward losses and kills (Game.GatherNews), so a second gathering does not count it again
+    public int Casualties;                  // a satellite's fall or a nuclear strike: units lost on the ground. A losses or kills milestone: the total reached
     public bool Steered;                    // a satellite's fall: brought down on a chosen target
     public int Aboard;                      // an orbital station lost: the troops that went with it
-    public List<int>? SeenBy;               // an orbital drop: the players who could see the square it landed on
+    public List<int>? SeenBy;               // what happens at one square (an orbital drop, a first contact, a base or bridge built): the players who could see it
+    public string? Destination;             // a supply line cut or restored: the city or base it delivers to
+    public string? Technology;              // a technology gained: "High Technology", "High Technology 2", "Roads" or "Highways"
+
+    // A war report: each power still in the field, the cities and bases the human knows it holds, and the same at the
+    // last report (-1 when there was none to compare with). Since: the turn of that last report, 0 for none.
+    public List<(int PlayerId, int Cities, int Bases, int CitiesBefore, int BasesBefore)>? Standings;
+    public int Since;
 
     // Market Watch: each traded resource's price now, and when Market Watch last ran
     public List<(ResourceType Resource, double Now, double Before)> Prices;
@@ -40,88 +53,143 @@ public class NewsEvent
 /// The Enterprise News Network: turns a turn's NewsEvents into the headlines the human
 /// player sees. No window code, so the wording and the rules can be tested.
 ///
-/// The ticker shows only when there is news. Colour is used sparingly: one of the
-/// commentators (NewsCommentators) is brought on after some headlines, never more than
+/// The ticker shows only when there is news. The voice is a plain news bulletin: the user
+/// asked for reports that read like real ones, not jokes. Colour comes only from the
+/// commentators (NewsCommentators), brought on after some headlines, never more than
 /// MostComments in one turn's news. When QuietGap turns have gone by with nothing to
-/// report, one item of fluff runs (QuietItems, or a commentator's quiet-turn line), and
-/// then the count starts again.
+/// report, one quiet-turn item runs: a report built from the player's own numbers
+/// (Filler), or a commentator's quiet-turn line. Then the count starts again.
 /// </summary>
 public static class NewsDesk
 {
-    /// <summary>Turns with nothing on the ticker before an item of fluff is run.</summary>
+    /// <summary>Turns with nothing on the ticker before a quiet-turn item is run.</summary>
     public const int QuietGap = 3;
 
+    // Each is followed by a clause ("ENN reports Emperor Alessi has..."), so every headline must be written as one
     private static readonly string[] Openers =
     {
-        "ENN reports", "This just in from ENN:", "ENN can confirm", "Breaking on ENN:", "ENN correspondents report"
+        "ENN reports", "ENN can confirm", "ENN correspondents report", "ENN has learned", "Reports reaching ENN say"
     };
 
     /// <summary>Commentators heard in one turn's news, at the most. A hydrogen bomb always gets one.</summary>
     public const int MostComments = 2;
 
-    /// <summary>The network's own fluff, for a quiet stretch. The commentators have more of their own.</summary>
-    public static readonly string[] QuietItems =
-    {
-        "ENN weather: clear skies over the front, with a chance of artillery by evening.",
-        "ENN business: steel futures are up on rumours of somebody, somewhere, building tanks.",
-        "ENN reports all quiet. Our correspondents are suspicious.",
-        "ENN sport: the inter-service football final was postponed after the pitch was requisitioned.",
-        "ENN opinion: is it time the generals looked at a map? Our panel is divided.",
-        "ENN travel: border crossings remain closed until further notice. They have been closed for some time.",
-        "ENN science: boffins say uranium is \"probably fine\" to keep in the shed.",
-        "ENN reminds viewers that sappers are people too.",
-        "ENN weather: fog over the lowlands, lifting by noon to reveal more fog.",
-        "ENN business: gold holds steady. Nobody will say where it is being held.",
-        "ENN sport: the army beat the navy at chess. The navy disputes the map.",
-        "ENN traffic: delays on all roads east. A column of tanks has the right of way and knows it.",
-        "ENN culture: the national orchestra has lost its brass section to the munitions drive.",
-        "ENN reports the price of boots has doubled. Left boots remain cheaper.",
-        "ENN farming: a record harvest is expected, provided nobody parks on it.",
-        "ENN notes the anniversary of the last peace conference. Refreshments were served.",
-        "ENN health: doctors advise against standing near artillery. The study took three years.",
-        "ENN lost and found: one bridge, last seen spanning a river. Sappers are helping with enquiries.",
-        "ENN education: schools reopen this week. Geography lessons have been revised again.",
-        "ENN consumer watch: tinned rations rated \"edible\" by a panel of people who had no choice.",
-        "ENN horoscopes: Aries, avoid open ground. Everyone else, likewise.",
-        "ENN technology: a new satellite can read a newspaper from orbit. It prefers the sports pages.",
-        "ENN reports a spy has been found in the capital. He was asking for directions.",
-        "ENN gardening: now is the time to plant. Check for mines first.",
-        "ENN shipping forecast: seas moderate, submarines occasional, visibility none of your business.",
-        "ENN poll: nine in ten citizens support the war effort. The tenth has been located.",
-        "ENN motoring: the new tank does four miles to the gallon. Critics call it thirsty; crews call it home.",
-        "ENN history corner: on this day, nothing happened. Historians are grateful.",
-        "ENN aviation: all flights are on time. All flights are military.",
-        "ENN reports the miners have struck. Oil, that is. Production continues.",
-        "ENN property: charming base, sea views, needs some work. Shipyard included.",
-        "ENN correction: yesterday's map was printed upside down. The front has not moved.",
-        "ENN obituaries are running late. We apologise for the backlog.",
-        "ENN finance: the treasury says reserves are \"adequate\". It said the same last time.",
-        "ENN food: this week's recipe is soup. Next week's recipe is also soup.",
-        "ENN reports a general has retired to write his memoirs. Three chapters are classified."
-    };
+    /// <summary>How often a quiet-turn item is a commentator's line rather than a report from the numbers: one in this many.</summary>
+    public const int QuietVoiceOdds = 4;
 
-    // The fluff run lately, so an item does not come round again for a long while
-    private static readonly Queue<string> recentFluff = new Queue<string>();
-    private const int FluffRemembered = 24;
+    // The kind of filler run last, so the same report does not run twice in a row
+    private static int lastFiller = -1;
 
     /// <summary>
-    /// One item for a quiet stretch: the network's own or a commentator's, each line with
-    /// the same chance, and none that has run in the last FluffRemembered.
+    /// One item for a quiet stretch: now and then a commentator's quiet-turn line, otherwise a
+    /// report from the human's own state (Filler). The commentators keep their own memory of
+    /// lines used lately (NewsCommentators.Comment); a filler's numbers change with the game.
     /// </summary>
-    public static string Fluff(Random random)
+    public static string Fluff(Game game, int humanId, Random random)
     {
-        string item = null;
-        for (int tries = 0; tries < 40; tries++)
+        if (random.Next(QuietVoiceOdds) == 0)
         {
-            int own = QuietItems.Length, guests = NewsCommentators.QuietLineCount;
-            item = random.Next(own + guests) < own
-                ? Pick(QuietItems, random)
-                : NewsCommentators.Comment(NewsCommentators.Topic.QuietTurn, random) ?? Pick(QuietItems, random);
-            if (!recentFluff.Contains(item)) break;
+            string remark = NewsCommentators.Comment(NewsCommentators.Topic.QuietTurn, random);
+            if (remark != null) return remark;
         }
-        recentFluff.Enqueue(item);
-        while (recentFluff.Count > FluffRemembered) recentFluff.Dequeue();
-        return item;
+        return Filler(game, humanId, random) ?? NewsCommentators.Comment(NewsCommentators.Topic.QuietTurn, random);
+    }
+
+    /// <summary>The kinds of quiet-turn report, in the order Filler numbers them.</summary>
+    public static readonly string[] FillerDesks = { "ENN home front:", "ENN economy:", "ENN front line:", "ENN markets:", "ENN defence desk:" };
+
+    /// <summary>
+    /// A report for a quiet turn, from real numbers: what the human's cities and bases delivered
+    /// this round, income against upkeep, sieges and supply lines, market prices, or the forces
+    /// under arms. Only the human's own state and the market, which anyone can see: nothing that
+    /// the fog of war hides. Never the same kind twice running. Null only when none applies.
+    /// </summary>
+    public static string? Filler(Game game, int humanId, Random random)
+    {
+        Player? human = game.Players.FirstOrDefault(p => p.PlayerId == humanId);
+        var order = Enumerable.Range(0, FillerDesks.Length).OrderBy(_ => random.Next()).ToList();
+        // The one run last goes to the back: used only when nothing else applies
+        if (order.Remove(lastFiller)) order.Add(lastFiller);
+        foreach (int kind in order)
+        {
+            string? item = kind == 3 ? MarketFiller(game) : human == null ? null : Filler(game, human, kind);
+            if (item == null) continue;
+            lastFiller = kind;
+            return item;
+        }
+        return null;
+    }
+
+    // The market's prices are public, so this one needs no player
+    private static string MarketFiller(Game game)
+    {
+        var prices = Market.Traded.Select(r => (Name: Market.Name(r), Price: Market.SellPrice(game, r))).ToList();
+        string rest = string.Join(", ", prices.Skip(1).Select(p => $"{p.Name} at {p.Price:0.00}"));
+        return $"{FillerDesks[3]} {prices[0].Name} trades at {prices[0].Price:0.00} gold a unit" + (rest.Length > 0 ? $", {rest}." : ".");
+    }
+
+    private static string? Filler(Game game, Player human, int kind)
+    {
+        string desk = FillerDesks[kind];
+        string me = Name(game, human.PlayerId);
+        var holdings = human.Structures.Where(s => s is City || s is Base).ToList();
+        string held = Holdings(holdings.Count(s => s is City), holdings.Count(s => s is Base));
+        // "Carthage, Emperor Alessi's only city," reads better than "Emperor Alessi's 1 city"
+        string only = holdings.Count == 1 ? $"{holdings[0].GetName()}, {Possessive(me)} only {(holdings[0] is City ? "city" : "base")}," : "";
+        switch (kind)
+        {
+            case 0:   // production
+            {
+                if (holdings.Count == 0) return null;
+                List<string> delivered = game.DeliveredThisRound(human.PlayerId);
+                if (delivered.Count > 0)
+                    return $"{desk} {Possessive(me)} {(holdings.Count == 1 ? "only " + (holdings[0] is City ? "city" : "base") : "cities and bases")} delivered "
+                         + $"{delivered.Count} new unit{(delivered.Count == 1 ? "" : "s")} this turn: {Count(delivered)}.";
+                int queued = holdings.Sum(s => s is City c ? c.ProductionQueue.Count : s is Base b ? b.ProductionQueue.Count : 0);
+                if (queued > 0)
+                    return $"{desk} no new units were delivered to {me} this turn. {queued} order{(queued == 1 ? " is" : "s are")} in production"
+                         + (holdings.Count == 1 ? $" at {holdings[0].GetName()}." : $" across {held}.");
+                return holdings.Count == 1 ? $"{desk} nothing is in production at {only[..^1]}." : $"{desk} nothing is in production in any of {Possessive(me)} {held}.";
+            }
+            case 1:   // income and upkeep
+            {
+                double income = human.GetResourceIncome(game.Map).TryGetValue(ResourceType.Gold, out double g) ? g : 0;
+                double upkeep = Upkeep.Assess(human).Gold;
+                string trend = upkeep > income ? " Upkeep is running ahead of income, and reserves are falling."
+                             : upkeep > 0 ? " Income covers the cost of the forces in the field." : "";
+                return $"{desk} {Possessive(me)} treasury holds {human.Gold} gold. Income is {income:0.#} gold a turn against {upkeep:0.#} in upkeep.{trend}";
+            }
+            case 2:   // sieges and supply lines
+            {
+                if (holdings.Count == 0) return null;
+                var besieged = holdings.Where(s => s.IsUnderFullSiege).Select(s => s.GetName()).ToList();
+                string sieges = holdings.Count == 1 ? $"{only} is {(besieged.Count == 0 ? "not " : "")}under siege."
+                    : besieged.Count == 0 ? $"none of {Possessive(me)} {held} is under siege."
+                    : $"{besieged.Count} of {Possessive(me)} {held} {(besieged.Count == 1 ? "is" : "are")} under siege: {string.Join(", ", besieged)}.";
+                var mines = human.Structures.OfType<Mine>().ToList();
+                string lines = mines.Count == 0 ? ""
+                    : $" {mines.Count(m => m.IsConnected)} of {mines.Count} supply line{(mines.Count == 1 ? " is" : "s are")} delivering.";
+                return $"{desk} {sieges}{lines}";
+            }
+            case 3:
+                return MarketFiller(game);
+            default:   // forces under arms
+            {
+                var units = human.Units.Where(u => u.Life > 0).ToList();
+                if (units.Count == 0 && holdings.Count == 0) return null;
+                var types = units.GroupBy(u => u.GetName()).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).ToList();
+                string mix = string.Join(", ", types.Take(3).Select(g => $"{g.Count()} {Plural(g.Key.ToLowerInvariant(), g.Count())}"))
+                           + (types.Count > 3 ? " and others" : "");
+                return $"{desk} {me} holds {held}, with {units.Count} unit{(units.Count == 1 ? "" : "s")} under arms" + (mix.Length > 0 ? $": {mix}." : ".");
+            }
+        }
+    }
+
+    // "3 cities and 1 base"; "0 cities" when there is nothing, so a filler still carries a number
+    private static string Holdings(int cities, int bases)
+    {
+        string c = $"{cities} cit{(cities == 1 ? "y" : "ies")}", b = $"{bases} base{(bases == 1 ? "" : "s")}";
+        return bases == 0 ? c : cities == 0 ? b : $"{c} and {b}";
     }
 
     /// <summary>The first thing on the ticker in a new game.</summary>
@@ -130,11 +198,15 @@ public static class NewsDesk
 
     private static string Pick(string[] lines, Random random) => lines[random.Next(lines.Length)];
 
-    private static string Name(Game game, int playerId)
+    /// <summary>
+    /// How ENN names a power: "Emperor Alessi", the player and the computer's powers alike, as the user asked.
+    /// "Emperor Commander" for a player who kept the default name, as the welcome says it.
+    /// </summary>
+    public static string Name(Game game, int playerId)
     {
         Player player = game.Players.FirstOrDefault(p => p.PlayerId == playerId);
         if (player == null) return "an unknown power";
-        return player.Name == "Commander" ? "the Commander" : player.Name;   // a title takes the article, a name does not
+        return $"Emperor {player.Name}";
     }
 
     private static string Possessive(string name) => name.EndsWith("s", StringComparison.Ordinal) ? name + "'" : name + "'s";
@@ -143,7 +215,13 @@ public static class NewsDesk
 
     private static string Count(IEnumerable<string> units) =>
         string.Join(", ", units.Where(u => u != null).GroupBy(u => u).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
-            .Select(g => $"{g.Count()} {g.Key.ToLowerInvariant()}{(g.Count() == 1 ? "" : "s")}"));
+            .Select(g => $"{g.Count()} {Plural(g.Key.ToLowerInvariant(), g.Count())}"));
+
+    // "2 armies", not "2 armys": a report that misspells its own numbers does not read as a real one
+    private static string Plural(string noun, int count) =>
+        count == 1 ? noun : noun.EndsWith("y") && noun.Length > 1 && "aeiou".IndexOf(noun[^2]) < 0 ? noun[..^1] + "ies" : noun + "s";
+
+    private static string Near(string place) => place != null ? $"near {place}" : "in open country";
 
     /// <summary>
     /// Whether the human may hear of it. A fight is news only to those who were in it:
@@ -154,21 +232,30 @@ public static class NewsDesk
     public static bool Reportable(NewsEvent item, int humanId) =>
         !item.Retracted && item.Kind switch
         {
-            NewsKind.Battle => item.ActorId == humanId || item.SubjectId == humanId,
+            NewsKind.Battle => item.ActorId == humanId || item.SubjectId == humanId || item.OtherId == humanId,
+            // A capital ship sunk is told, like the battle that sank it, only to the two sides
+            NewsKind.CapitalShipLost => item.ActorId == humanId || item.SubjectId == humanId,
             // A landing from orbit is news, like a battle, only to the lander and to whoever could see where it came
             // down: telling everyone would give away what the fog of war hides
             NewsKind.OrbitalDrop => item.ActorId == humanId || item.SeenBy?.Contains(humanId) == true,
+            // Two powers meeting: news to either of them, and to a third only if it saw where
+            NewsKind.FirstContact => item.ActorId == humanId || item.SubjectId == humanId || item.SeenBy?.Contains(humanId) == true,
+            // A base or bridge built: the builder's own news, or seen being finished
+            NewsKind.BaseFounded or NewsKind.BridgeCompleted => item.SubjectId == humanId || item.SeenBy?.Contains(humanId) == true,
             NewsKind.StructureCaptured or NewsKind.StructureDestroyed or NewsKind.PlayerEliminated or NewsKind.HydrogenBomb
                 or NewsKind.MarketWatch or NewsKind.FirstSatellite or NewsKind.SatelliteDown or NewsKind.StationLost => true,   // the sky is seen by everyone
             // A missile's flight is seen round the world, whether it lands or is stopped
             NewsKind.NuclearStrike or NewsKind.MissileIntercepted => true,
+            // The war report counts only what the human could know (Game.GatherNews); another power's technology is
+            // told as an intelligence report, which the plan allows: it says what they have, not where anything is
+            NewsKind.WarReport or NewsKind.TechnologyGained => true,
             _ => item.SubjectId == humanId
         };
 
     /// <summary>
     /// The headlines for everything in the queue, which it empties. Battles between the
     /// same two sides with the same winner are told as one story. With nothing on the
-    /// ticker for QuietGap turns, one item of fluff.
+    /// ticker for QuietGap turns, one quiet-turn item.
     /// </summary>
     public static List<string> Compose(Game game, int humanId, Random random = null)
     {
@@ -202,7 +289,7 @@ public static class NewsDesk
             headlines.Add(headline);
         }
 
-        foreach (var story in events.Where(e => e.Kind == NewsKind.Battle).GroupBy(e => (e.ActorId, e.SubjectId)))
+        foreach (var story in events.Where(e => e.Kind == NewsKind.Battle).GroupBy(e => (e.ActorId, e.SubjectId, e.OtherId)))
         {
             NewsEvent first = story.First();
             NewsCommentators.Topic? topic = first.ActorId < 0 ? (NewsCommentators.Topic?)null
@@ -213,14 +300,14 @@ public static class NewsDesk
         foreach (NewsEvent item in events.Where(e => e.Kind != NewsKind.Battle))
             Add(Other(game, humanId, item, random), TopicOf(item.Kind));
 
-        // Real news restarts the count. With none for QuietGap turns, one item of fluff,
-        // which restarts it too: fluff every QuietGap turns of quiet, never beside real news.
+        // Real news restarts the count. With none for QuietGap turns, one quiet-turn item,
+        // which restarts it too: one every QuietGap turns of quiet, never beside real news.
         if (headlines.Count > 0)
             game.LastNewsTurn = game.TurnNumber;
         else if (game.TurnNumber - game.LastNewsTurn >= QuietGap)
         {
             game.LastNewsTurn = game.TurnNumber;
-            headlines.Add(Fluff(random));
+            headlines.Add(Fluff(game, humanId, random));
         }
         return headlines;
     }
@@ -241,6 +328,12 @@ public static class NewsDesk
         NewsKind.StationLost => NewsCommentators.Topic.Space,
         NewsKind.NuclearStrike => NewsCommentators.Topic.HydrogenBomb,   // a warhead is a warhead, however it arrives
         NewsKind.MissileIntercepted => NewsCommentators.Topic.Interception,
+        NewsKind.WarReport => NewsCommentators.Topic.WarReport,
+        NewsKind.FirstContact => NewsCommentators.Topic.FirstContact,
+        NewsKind.CapitalShipLost => NewsCommentators.Topic.ShipSunk,
+        NewsKind.SupplyCut => NewsCommentators.Topic.SupplyCut,
+        NewsKind.TechnologyGained => NewsCommentators.Topic.Technology,
+        NewsKind.LossesMilestone or NewsKind.KillsMilestone => NewsCommentators.Topic.Casualties,
         _ => null
     };
 
@@ -251,14 +344,20 @@ public static class NewsDesk
         string battles = fights.Count == 1 ? "a battle" : $"{fights.Count} battles";
 
         if (first.ActorId < 0)   // both units lost
-            return $"{opener} a costly exchange: {Count(fights.SelectMany(f => new[] { f.ActorUnit, f.SubjectUnit }))} lost, with nothing to show for it.";
+        {
+            string units = Count(fights.SelectMany(f => new[] { f.ActorUnit, f.SubjectUnit }));
+            string sides = first.OtherId >= 0
+                ? $"{Name(game, first.SubjectId)} and {Name(game, first.OtherId)} have fought {(fights.Count == 1 ? "an engagement" : $"{fights.Count} engagements")} that left no survivors on either side"
+                : $"an engagement involving {Name(game, first.SubjectId)} has left no survivors on either side";
+            return $"{opener} {sides}: {units} lost.";
+        }
 
         string winner = Name(game, first.ActorId), loser = Name(game, first.SubjectId);
         bool humanLost = first.SubjectId == humanId;
         string lost = Count(fights.Select(f => f.SubjectUnit)) + " lost";
 
         string promoted = string.Join(" ", fights.Where(f => f.Promotion != null)
-            .Select(f => $"{Capital(Possessive(winner))} {f.ActorUnit.ToLowerInvariant()} was promoted to {f.Promotion}."));
+            .Select(f => $"{Capital(Possessive(winner))} {f.ActorUnit.ToLowerInvariant()} has been promoted to {f.Promotion}."));
 
         string body = humanLost
             ? $"{opener} {loser} has lost {battles} to {winner}. {Capital(lost)}."
@@ -281,6 +380,59 @@ public static class NewsDesk
         return "ENN Market Watch: " + string.Join(". ", parts) + ".";
     }
 
+    /// <summary>
+    /// "ENN war report, turn 30. Emperor Alessi holds 6 cities and 2 bases; Emperor Napoleon, 4 cities. Emperor Alessi
+    /// leads. Since turn 20, Emperor Alessi has gained 1 city; Emperor Napoleon has lost 1 city."
+    /// </summary>
+    public static string WarReport(Game game, NewsEvent item)
+    {
+        var standings = (item.Standings ?? new List<(int, int, int, int, int)>()).OrderByDescending(s => s.Cities + s.Bases).ThenByDescending(s => s.Cities).ToList();
+        if (standings.Count == 0) return $"ENN war report, turn {item.Turn}. No power remains in the field.";
+
+        string holds = string.Join("; ", standings.Select((s, i) => (i == 0 ? $"{Name(game, s.PlayerId)} holds " : $"{Name(game, s.PlayerId)}, ") + Holdings(s.Cities, s.Bases)));
+        int top = standings[0].Cities + standings[0].Bases;
+        var leaders = standings.Where(s => s.Cities + s.Bases == top).Select(s => Name(game, s.PlayerId)).ToList();
+        // "A, B and C", and with everyone level, just that: a playthrough's turn-30 report named five emperors in a row
+        string lead = leaders.Count == 1 ? $"{leaders[0]} leads."
+                    : leaders.Count == standings.Count ? $"All {standings.Count} powers are level."
+                    : $"{string.Join(", ", leaders.Take(leaders.Count - 1))} and {leaders[^1]} are level at the top.";
+
+        string since = "";
+        if (item.Since > 0)
+        {
+            var changes = new List<string>();
+            foreach (var s in standings.Where(s => s.CitiesBefore >= 0))
+            {
+                int cities = s.Cities - s.CitiesBefore, bases = s.Bases - s.BasesBefore;
+                var gained = new List<string>();
+                var lost = new List<string>();
+                if (cities != 0) (cities > 0 ? gained : lost).Add($"{Math.Abs(cities)} cit{(Math.Abs(cities) == 1 ? "y" : "ies")}");
+                if (bases != 0) (bases > 0 ? gained : lost).Add($"{Math.Abs(bases)} base{(Math.Abs(bases) == 1 ? "" : "s")}");
+                string change = string.Join(" and ", new[]
+                {
+                    gained.Count > 0 ? "gained " + string.Join(" and ", gained) : null,
+                    lost.Count > 0 ? "lost " + string.Join(" and ", lost) : null
+                }.Where(c => c != null));
+                if (change.Length > 0) changes.Add($"{Name(game, s.PlayerId)} has {change}");
+            }
+            since = changes.Count == 0 ? $" No territory has changed hands since turn {item.Since}."
+                                       : $" Since turn {item.Since}, {string.Join("; ", changes)}.";
+        }
+        return $"ENN war report, turn {item.Turn}. {holds}. {lead}{since}";
+    }
+
+    // What a technology does, as told to its owner, and as an intelligence report on someone else
+    private static string Technology(string name, bool own, string who) => (name, own) switch
+    {
+        ("High Technology", true) => $"{who} has completed High Technology. Uranium deposits can now be located and mined, and satellites and missiles can be built.",
+        ("High Technology", false) => $"{who} has acquired High Technology, and with it access to uranium and the means to reach orbit.",
+        ("High Technology 2", true) => $"{who} has completed High Technology 2. Satellite repair missions now last longer, and a failing satellite can be brought down on a chosen target.",
+        ("High Technology 2", false) => $"{who} has acquired High Technology 2, which allows a failing satellite to be brought down on a chosen target.",
+        ("Roads", _) => $"{who} has completed roads between their cities and bases.",
+        ("Highways", _) => $"{who} has upgraded their longer roads to highways.",
+        _ => $"{who} has acquired {name}."
+    };
+
     private static string Other(Game game, int humanId, NewsEvent item, Random random)
     {
         string opener = Pick(Openers, random);
@@ -288,45 +440,50 @@ public static class NewsDesk
         switch (item.Kind)
         {
             case NewsKind.StructureCaptured:
-                return $"{opener} {item.Place} has fallen. {Capital(actor)} now holds what was {Possessive(subject)}.";
+                return $"{opener} {item.Place} has fallen. {Capital(actor)} has taken it from {subject}.";
             case NewsKind.StructureDestroyed:
-                return $"{opener} {item.Place} is no more. {Capital(Possessive(subject))} loss is being counted.";
+                return $"{opener} {item.Place}, held by {subject}, has been destroyed.";
             case NewsKind.PlayerEliminated:
-                return $"{opener} the end of {subject}. Nothing remains of their forces.";
+                return $"{opener} {subject} has been defeated. No cities, bases or forces remain under their command.";
             case NewsKind.HydrogenBomb:
-                return $"ENN SPECIAL BULLETIN: a hydrogen bomb has been detonated over {item.Place ?? "the front"} by {actor}."
-                       + (item.SubjectId >= 0 ? $" {Capital(Possessive(subject))} losses are total." : "");
+            {
+                // An open square's place is its coordinates: say so, rather than read them as a name
+                string over = item.Place == null ? "the front" : item.Place.StartsWith("(") ? $"open country at {item.Place}" : item.Place;
+                return $"ENN SPECIAL REPORT. {Capital(actor)} has detonated a hydrogen bomb over {over}."
+                       + (item.SubjectId >= 0 ? $" It was held by {subject}. Every enemy unit at the site was destroyed." : " Every enemy unit at the site was destroyed.");
+            }
             case NewsKind.SiegeDeclared:
-                return $"{opener} {item.Place} is surrounded. Nothing is getting in or out.";
+                return $"{opener} {item.Place} is surrounded. Nothing can get in or out until the siege is broken.";
             case NewsKind.SiegeLifted:
-                return $"{opener} the siege of {item.Place} has been lifted. Supplies are moving again.";
+                return $"{opener} the siege of {item.Place} has been lifted. Supplies are reaching the garrison again.";
             case NewsKind.Deficit:
-                return $"{opener} {Possessive(subject)} treasury is empty. Troops are going unpaid and the factories are idle.";
+                return $"{opener} {Possessive(subject)} treasury is empty. Troops are going unpaid and production has stopped.";
             case NewsKind.Recovered:
                 return $"{opener} {subject} is paying the troops again. Production has resumed.";
             case NewsKind.MarketWatch:
                 return MarketWatch(item);
             case NewsKind.AircraftLost:
-                return $"{opener} {Possessive(subject)} {item.SubjectUnit?.ToLowerInvariant() ?? "aircraft"} has gone down out of fuel. No survivors are expected.";
+                return $"{opener} {Possessive(subject)} {item.SubjectUnit?.ToLowerInvariant() ?? "aircraft"} has run out of fuel and crashed. The aircraft and its crew are lost.";
             case NewsKind.RoadsOpened:
-                return $"{opener} {subject} has opened roads between every city and base. Tank crews report the mountain passes are now a scenic drive.";
+                return $"{opener} {subject} has completed roads between every city and base. Land units move faster along them, and vehicles can cross mountains by road.";
+            case NewsKind.HighwaysOpened:
+                return $"{opener} {Possessive(subject)} longer roads have been upgraded to highways. Movement along them is faster still.";
             case NewsKind.SatelliteDown:
             {
                 string satellite = item.SubjectUnit?.ToLowerInvariant() ?? "satellite";
-                string where = item.Place != null ? $"near {item.Place}" : "in open country";
                 string toll = item.Casualties == 0 ? "No losses are reported on the ground."
                             : item.Casualties == 1 ? "One unit on the ground was lost."
                             : $"{item.Casualties} units on the ground were lost.";
-                if (item.Aboard > 0) toll += item.Aboard == 1 ? " One soldier aboard went down with it." : $" {item.Aboard} troops aboard went down with it.";
+                if (item.Aboard > 0) toll += item.Aboard == 1 ? " One soldier aboard was lost with it." : $" {item.Aboard} troops aboard were lost with it.";
                 return item.Steered
-                    ? $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} {satellite} has been brought down out of orbit on purpose, {where}. {toll}"
-                    : $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} {satellite} has fallen out of orbit, burning across the sky before coming down {where}. {toll}";
+                    ? $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} {satellite} has been deliberately brought down out of orbit {Near(item.Place)}. {toll}"
+                    : $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} {satellite} has fallen out of orbit and come down {Near(item.Place)}. {toll}";
             }
             case NewsKind.StationLost:
                 return $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} orbital station has been destroyed by {Possessive(actor)} anti-satellite weapon."
                      + (item.Aboard == 0 ? " No troops were aboard." : item.Aboard == 1 ? " One soldier aboard was lost with it." : $" {item.Aboard} troops aboard were lost with it.");
             case NewsKind.OrbitalDrop:
-                return $"{opener} {actor} has landed troops from orbit {(item.Place != null ? $"near {item.Place}" : "in open country")}: "
+                return $"{opener} {actor} has landed troops from orbit {Near(item.Place)}: "
                      + $"{Count((item.SubjectUnit ?? "army").Split(','))}, brought down by shuttle.";
             case NewsKind.NuclearStrike:
             {
@@ -341,10 +498,37 @@ public static class NewsDesk
                 return $"ENN SPECIAL REPORT. A nuclear missile fired by {actor} {(item.Place != null ? $"at {item.Place}" : "into open country")} was shot down in flight by "
                      + $"{Possessive(subject)} {item.SubjectUnit ?? "missile defences"}. Nothing on the ground was hit.";
             case NewsKind.FirstSatellite:
-                return $"ENN SPECIAL REPORT. We interrupt this broadcast: {subject} has put the world's first satellite into orbit. "
-                     + "Look up tonight. For the first time, something up there is looking back.";
-            case NewsKind.HighwaysOpened:
-                return $"{opener} {Possessive(subject)} long roads have been widened into highways. Traffic is moving a quarter faster, and so, presumably, are the armies.";
+                return $"ENN SPECIAL REPORT. {Capital(subject)} has put the world's first satellite into orbit. For the first time, a power can watch from above.";
+            case NewsKind.WarReport:
+                return WarReport(game, item);
+            case NewsKind.FirstContact:
+            {
+                bool involved = item.ActorId == humanId || item.SubjectId == humanId;
+                if (!involved)
+                    return $"{opener} the forces of {actor} and {subject} have met for the first time, {Near(item.Place)}.";
+                string other = Name(game, item.ActorId == humanId ? item.SubjectId : item.ActorId);
+                return $"{opener} {Possessive(Name(game, humanId))} forces have made first contact with those of {other}, {Near(item.Place)}.";
+            }
+            case NewsKind.BaseFounded:
+                return $"{opener} {Possessive(subject)} engineers have completed a new base {Near(item.Place)}.";
+            case NewsKind.BridgeCompleted:
+                return $"{opener} {Possessive(subject)} engineers have completed a bridge {Near(item.Place)}.";
+            case NewsKind.SupplyCut:
+                return $"{opener} an enemy sapper has cut the supply line from {Possessive(subject)} {item.Place}"
+                     + (item.Destination != null ? $" to {item.Destination}" : "") + ". Deliveries from the mine have stopped.";
+            case NewsKind.SupplyRestored:
+                return $"{opener} the supply line from {Possessive(subject)} {item.Place}"
+                     + (item.Destination != null ? $" to {item.Destination}" : "") + " is open again. Deliveries have resumed.";
+            case NewsKind.CapitalShipLost:
+                return $"ENN naval report: {subject} has lost a {item.SubjectUnit?.ToLowerInvariant() ?? "capital ship"}, sunk by {Possessive(actor)} {item.ActorUnit?.ToLowerInvariant() ?? "forces"}.";
+            case NewsKind.TechnologyGained:
+                return item.SubjectId == humanId
+                    ? $"{opener} {Technology(item.Technology ?? "a new technology", true, subject)}"
+                    : $"Intelligence reports reaching ENN say {Technology(item.Technology ?? "a new technology", false, subject)}";
+            case NewsKind.LossesMilestone:
+                return $"ENN casualty report: {subject} has now lost {item.Casualties} units in battle since the war began.";
+            case NewsKind.KillsMilestone:
+                return $"ENN casualty report: {Possessive(subject)} forces have now destroyed {item.Casualties} enemy units in battle.";
             default:
                 return null;
         }
