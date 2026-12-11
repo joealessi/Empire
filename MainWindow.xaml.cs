@@ -3385,7 +3385,7 @@ namespace EmpireGame
                 UpdateStructureLists(baseStructure);
                 UpdateProductionQueue(baseStructure);
                 PopulateAvailableUnits(baseStructure);
-                RefreshCivicUpgrades(baseStructure);
+                ShowCivicUpgradesButton(baseStructure);
 
                 // Show/hide shipyard based on HasShipyard flag
                 if (baseStructure.HasShipyard)
@@ -3413,7 +3413,7 @@ namespace EmpireGame
                 UpdateStructureLists(city);
                 UpdateProductionQueue(city);
                 PopulateAvailableUnits(city);
-                RefreshCivicUpgrades(city);
+                ShowCivicUpgradesButton(city);
 
                 // Cities don't have shipyards
                 ShipyardLabel.Visibility = Visibility.Collapsed;
@@ -4232,56 +4232,6 @@ namespace EmpireGame
                 VerticalAlignment = VerticalAlignment.Center
             });
             return row;
-        }
-
-        // A civic upgrade button's face: the name, then either a tick (owned) or what it costs.
-        // A civic upgrade's button: its name with its price (or a tick once owned) on the
-        // first line, what it does on the second, and on a third, when it cannot be bought,
-        // why not. The buttons used to show the name and the price alone, so an upgrade had
-        // to be bought to find out what it was.
-        private FrameworkElement MakeUpgradeContent(string label, bool owned, string effect, string reason,
-                                                    params (string icon, int amount)[] costs)
-        {
-            var rows = new StackPanel();
-
-            var top = new DockPanel { LastChildFill = false };
-            var name = new TextBlock { Text = label, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(name, Dock.Left);
-            top.Children.Add(name);
-
-            var price = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(price, Dock.Right);
-            if (owned)
-            {
-                price.Children.Add(Glyphs.MakeIcon("Check", 12, new SolidColorBrush(System.Windows.Media.Color.FromRgb(70, 220, 110))));
-            }
-            else
-            {
-                foreach (var (icon, amount) in costs)
-                {
-                    var chip = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(7, 0, 0, 0) };
-                    var mark = Glyphs.MakeIcon(icon, 11, System.Windows.Media.Brushes.White);
-                    mark.Opacity = 0.8;
-                    chip.Children.Add(mark);
-                    chip.Children.Add(new TextBlock { Text = amount.ToString(), FontSize = 11, Margin = new Thickness(3, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-                    price.Children.Add(chip);
-                }
-            }
-            top.Children.Add(price);
-            rows.Children.Add(top);
-
-            rows.Children.Add(new TextBlock
-            {
-                Text = effect, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0),
-                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(170, 182, 198))
-            });
-            if (reason != null)
-                rows.Children.Add(new TextBlock
-                {
-                    Text = reason, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0),
-                    Foreground = System.Windows.Media.Brushes.Orange
-                });
-            return rows;
         }
 
         // Emoji that code assigns to labels in the info panels are swapped for icons after
@@ -8155,84 +8105,6 @@ namespace EmpireGame
             RenderMap();
         }
 
-        // ===== Civic upgrades (spend populace) =====
-        private const int CostIndustry = CivicUpgrades.CostIndustry, CostFortify = CivicUpgrades.CostFortify,
-                          CostWatchtower = CivicUpgrades.CostWatchtower, CostHousing = CivicUpgrades.CostHousing,
-                          CostTreasury = CivicUpgrades.CostTreasury, CostMilitary1 = CivicUpgrades.CostMilitary1,
-                          CostMilitary2 = CivicUpgrades.CostMilitary2, CostConscript = CivicUpgrades.CostConscript,
-                          CostRepair = CivicUpgrades.CostRepair, SteelCostMilitary2 = CivicUpgrades.SteelCostMilitary2,
-                          CostHighTechnology = CivicUpgrades.CostHighTechnology, OilCostHighTechnology = CivicUpgrades.OilCostHighTechnology;
-
-        private void RefreshCivicUpgrades(Structure s)
-        {
-            Player p = game.CurrentPlayer;
-            bool own = s.OwnerId == p.PlayerId;
-            double pop = s.Population;
-
-            // One row: what it does is always shown; when it cannot be bought, why not
-            void Row(System.Windows.Controls.Button b, string label, string effect, bool owned, string? blocked,
-                     params (string icon, int amount)[] costs)
-            {
-                string reason = owned || !own ? null : blocked;
-                b.Content = MakeUpgradeContent(label, owned, effect, reason, costs);
-                b.IsEnabled = own && !owned && blocked == null;
-                b.ToolTip = owned ? $"{effect}. Already yours." : reason != null ? $"{effect}. {reason}." : effect + ".";
-            }
-            string People(int cost) => pop - cost >= 1 ? null : $"Needs {cost + 1} populace here (has {Math.Floor(pop)})";
-
-            Row(UpgIndustryButton, "Industry", CivicUpgrades.EffectIndustry, s.HasIndustry, People(CostIndustry), ("People", CostIndustry));
-            int steel = p.GetResource(ResourceType.Steel);
-            string Steel(int cost) => steel >= cost ? null : $"Needs {cost} steel (have {steel})";
-
-            Row(UpgFortifyButton, "Fortify", CivicUpgrades.EffectFortify, s.HasFortifications,
-                Steel(CivicUpgrades.SteelCostFortify) ?? People(CostFortify), ("People", CostFortify), ("Gear", CivicUpgrades.SteelCostFortify));
-            Row(UpgWatchtowerButton, "Watchtower", CivicUpgrades.EffectWatchtower, s.HasWatchtower,
-                Steel(CivicUpgrades.SteelCostWatchtower) ?? People(CostWatchtower), ("People", CostWatchtower), ("Gear", CivicUpgrades.SteelCostWatchtower));
-            Row(UpgHousingButton, "Housing", CivicUpgrades.EffectHousing, s.HasHousing, People(CostHousing), ("People", CostHousing));
-            Row(UpgTreasuryButton, "Treasury", CivicUpgrades.EffectTreasury, s.HasTreasury, People(CostTreasury), ("People", CostTreasury));
-            Row(UpgMilitary1Button, "Military I", CivicUpgrades.EffectMilitary1, p.HasMilitary1, People(CostMilitary1), ("People", CostMilitary1));
-
-            Row(UpgMilitary2Button, "Military II", CivicUpgrades.EffectMilitary2, p.HasMilitary2,
-                !p.HasMilitary1 ? "Needs Military I first"
-                : p.GetResource(ResourceType.Steel) < SteelCostMilitary2 ? $"Needs {SteelCostMilitary2} steel (have {p.GetResource(ResourceType.Steel)})"
-                : People(CostMilitary2),
-                ("People", CostMilitary2), ("Gear", SteelCostMilitary2));
-
-            Row(UpgHighTechButton, "High Tech", CivicUpgrades.EffectHighTechnology, p.HasHighTechnology,
-                p.GetResource(ResourceType.Oil) < OilCostHighTechnology ? $"Needs {OilCostHighTechnology} oil (have {p.GetResource(ResourceType.Oil)})"
-                : People(CostHighTechnology),
-                ("People", CostHighTechnology), ("Drop", OilCostHighTechnology));
-
-            CivicUpgrades.CanBuyHighTechnology2(p, s, out string? noHighTech2);
-            Row(UpgHighTech2Button, "High Tech 2", CivicUpgrades.EffectHighTechnology2, p.HasHighTechnology2, noHighTech2?.TrimEnd('.'),
-                ("People", CivicUpgrades.CostHighTechnology2), ("Drop", CivicUpgrades.OilCostHighTechnology2), ("Atom", CivicUpgrades.UraniumCostHighTechnology2));
-
-            CivicUpgrades.CanBuyHydrogenBomb(p, s, out string noBomb);
-            Row(UpgHydrogenBombButton, "H-Bomb", CivicUpgrades.EffectHydrogenBomb, p.HydrogenBombs > 0, noBomb?.TrimEnd('.'),
-                ("People", CivicUpgrades.CostHydrogenBomb), ("Atom", CivicUpgrades.UraniumCostHydrogenBomb));
-
-            CivicUpgrades.CanBuyMissileDefence(p, s, out string? noShield);
-            Row(UpgMissileDefenceButton, "Missile Defence", CivicUpgrades.EffectMissileDefence, s.HasMissileDefence, noShield?.TrimEnd('.'),
-                ("People", CivicUpgrades.CostMissileDefence), ("Gear", CivicUpgrades.SteelCostMissileDefence));
-
-            Row(UpgMarketButton, "Market", CivicUpgrades.EffectMarket, p.HasMarket, People(CivicUpgrades.CostMarket), ("People", CivicUpgrades.CostMarket));
-
-            CivicUpgrades.CanBuyRoads(p, s, out string? noRoads);
-            Row(UpgRoadsButton, "Roads", CivicUpgrades.EffectRoads, p.HasRoads, noRoads?.TrimEnd('.'),
-                ("People", CivicUpgrades.CostRoads), ("Gear", CivicUpgrades.SteelCostRoads));
-            CivicUpgrades.CanBuyHighways(p, s, out string? noHighways);
-            Row(UpgHighwaysButton, "Highways", CivicUpgrades.EffectHighways, p.HasHighways, noHighways?.TrimEnd('.'),
-                ("People", CivicUpgrades.CostHighways), ("Gear", CivicUpgrades.SteelCostHighways), ("Drop", CivicUpgrades.OilCostHighways));
-
-            Row(UpgConscriptButton, "Conscript", CivicUpgrades.EffectConscript, false, People(CostConscript), ("People", CostConscript));
-
-            Row(UpgRepairButton, "Repair", CivicUpgrades.EffectRepair, false,
-                s.Life >= s.MaxLife ? "Not damaged"
-                : !CivicUpgrades.CanRepair(s, game.TurnNumber) ? "Under attack: wait a round after the last hit"
-                : Steel(CivicUpgrades.SteelCostRepair) ?? People(CostRepair),
-                ("People", CostRepair), ("Gear", CivicUpgrades.SteelCostRepair));
-        }
-
         /// <summary>
         /// Developer aid for the render-preview switch: fills the log with one message of
         /// each kind and opens an info panel, so a still of the window shows them.
@@ -8271,10 +8143,9 @@ namespace EmpireGame
                     city.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(Fighter), "Fighter"));
                     city.CurrentProductionProgress = 18;
                 }
-                // A mix for the civic upgrades still: one owned, some affordable, some not
+                // A mix for the Civic Upgrades window still (RenderPreview): one owned, some affordable, some not
                 home.HasIndustry = true;
                 game.Map.GetTile(home.Position).Resource = ResourceType.Oil;   // so the panel shows a resource chip too
-                CivicUpgradesContainer.MaxHeight = 1200;
                 SelectStructure(home);
             }
             else
@@ -8332,17 +8203,8 @@ namespace EmpireGame
             RenderMap();
         }
 
-        /// <summary>The civic upgrades list, opened, for the developer preview's still of it.</summary>
-        internal FrameworkElement PreviewCivicUpgrades
-        {
-            get
-            {
-                CivicUpgradesContainer.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
-                CivicUpgradesContainer.MaxHeight = 1200;
-                CivicUpgradesContainer.UpdateLayout();
-                return CivicUpgradesContainer;
-            }
-        }
+        /// <summary>For the developer preview's still of the end of the structure panel, which is below the fold.</summary>
+        internal void ScrollSidePanelToEndForPreview() => SidePanelScroll.ScrollToEnd();
 
         /// <summary>The game behind this window, for the developer preview switches.</summary>
         internal Game PreviewGame => game;
@@ -8386,143 +8248,56 @@ namespace EmpireGame
 
         private void AfterUpgrade()
         {
-            SelectStructure(selectedStructure);
+            // The Civic Upgrades window buys from the top bar as well, with nothing selected or a unit
+            // selected: SelectStructure(null) throws, and a selected Army may just have gained life (Military I)
+            if (selectedStructure != null) SelectStructure(selectedStructure);
+            else if (selectedUnit != null) SelectUnit(selectedUnit);
             game.CurrentPlayer.UpdateVision(game.Map);
             UpdateResourceDisplay();
             RenderMap();
         }
 
-        private bool _civicUpgradesExpanded = false;
-
-        private void CivicUpgradesToggle_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        /// <summary>
+        /// One civic upgrade bought for one city or base, with everything each structure-panel button used to
+        /// do (they were sixteen Upg*_Click handlers): CivicUpgrades.Purchase buys it, lays roads and files the
+        /// news; then the button's own log line, AfterUpgrade, and for Roads and Highways the ticker at once.
+        /// The Civic Upgrades window calls this for its Buy buttons.
+        /// </summary>
+        internal bool BuyCivicUpgrade(string key, Structure structure)
         {
-            _civicUpgradesExpanded = !_civicUpgradesExpanded;
-            CivicUpgradesToggleIcon.Text = _civicUpgradesExpanded ? "−" : "+";
-
-            var anim = new System.Windows.Media.Animation.DoubleAnimation(
-                _civicUpgradesExpanded ? 0 : 1200,     // room for every row with its three lines (sixteen since Missile Defence)
-                _civicUpgradesExpanded ? 1200 : 0,
-                TimeSpan.FromMilliseconds(220))
+            // The old buttons sat under SidePanel_PreviewMouseDown, which swallows clicks while an AI moves or
+            // a piece slides. The window is opened from the top bar, which has no such guard, and a purchase
+            // is charged to game.CurrentPlayer: during an AI turn that is the AI.
+            if (game == null || structure == null || !CanBuyCivicUpgrades) return false;
+            CivicUpgrades.CivicPurchase result = CivicUpgrades.Purchase(key, game, game.CurrentPlayer, structure);
+            if (result.Bought)
             {
-                EasingFunction = new System.Windows.Media.Animation.CubicEase
-                {
-                    EasingMode = _civicUpgradesExpanded
-                        ? System.Windows.Media.Animation.EasingMode.EaseOut
-                        : System.Windows.Media.Animation.EasingMode.EaseIn
-                }
-            };
-            CivicUpgradesContainer.BeginAnimation(FrameworkElement.MaxHeightProperty, anim);
-        }
-
-        private void UpgIndustry_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyIndustry(selectedStructure))
-            { AddMessage("🏭 Industry built (+1.25% production).", MessageType.Success); AfterUpgrade(); }
-        }
-
-        private void UpgFortify_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyFortify(game.CurrentPlayer, selectedStructure))
-            { AddMessage("🧱 Fortifications built (+5 max life).", MessageType.Success); AfterUpgrade(); }
-        }
-
-        private void UpgWatchtower_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyWatchtower(game.CurrentPlayer, selectedStructure))
-            { AddMessage("🗼 Watchtower built (+1 vision).", MessageType.Success); AfterUpgrade(); }
-        }
-
-        private void UpgHousing_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyHousing(selectedStructure))
-            { AddMessage("🏘️ Housing built (+0.5 populace/turn).", MessageType.Success); AfterUpgrade(); }
-        }
-
-        private void UpgTreasury_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyTreasury(selectedStructure))
-            { AddMessage("🏦 Treasury built (+1 gold/turn).", MessageType.Success); AfterUpgrade(); }
-        }
-
-        private void UpgMilitary1_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyMilitary1(game.CurrentPlayer, selectedStructure))
-            { AddMessage("🎖️ Military I researched (+1 Army health, all armies).", MessageType.Success); AfterUpgrade(); }
-        }
-
-        private void UpgMilitary2_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyMilitary2(game.CurrentPlayer, selectedStructure))
-            { AddMessage("🎖️ Military II researched (+1 Tank health, all tanks).", MessageType.Success); AfterUpgrade(); }
-        }
-
-        private void UpgHighTech_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyHighTechnology(game.CurrentPlayer, selectedStructure))
-            {
-                AddMessage("☢️ High Technology researched — uranium deposits are now visible on the map and can be mined.", MessageType.Success);
+                AddMessage(result.Message ?? "", MessageType.Success);
                 AfterUpgrade();
+                if (result.ShowNews) ShowNews();   // on the ticker now, not at the start of the next turn
             }
+            else if (result.Message != null)
+                AddMessage(result.Message, MessageType.Warning);
+            return result.Bought;
         }
 
-        private void UpgHighTech2_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyHighTechnology2(game.CurrentPlayer, selectedStructure))
-            {
-                AddMessage($"🛰️ High Technology 2 researched: repair missions add {Game.RepairRoundsAdvanced} rounds, and Mission Control can bring a satellite down where you choose.", MessageType.Success);
-                AfterUpgrade();
-            }
-        }
+        // Only for the player's own city or base: the old rows were disabled for anyone else's
+        private void ShowCivicUpgradesButton(Structure structure) =>
+            OpenCivicUpgradesButton.Visibility = structure.OwnerId == game.Players[0].PlayerId ? Visibility.Visible : Visibility.Collapsed;
 
-        private void UpgHydrogenBomb_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyHydrogenBomb(game.CurrentPlayer, selectedStructure))
-            {
-                AddMessage($"☢️ Hydrogen bomb built. Arm it on a bomber's next bombing run: a certain hit for {Game.HydrogenBombDamage} damage.", MessageType.Success);
-                AfterUpgrade();
-            }
-        }
+        private bool CanBuyCivicUpgrades => game != null && IsHumanInputAllowed() && !_aiReplayRunning && !isSelectingGeosyncLocation;
 
-        private void UpgMissileDefence_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyMissileDefence(game.CurrentPlayer, selectedStructure))
-            {
-                AddMessage($"🛡 Missile Defence built at {selectedStructure.GetName()}: it stops {CivicUpgrades.MissileDefenceChance * 100:0}% of enemy ICBMs aimed within {CivicUpgrades.MissileDefenceRange} squares.", MessageType.Success);
-                AfterUpgrade();
-            }
-        }
+        // The top bar's Upgrades button: for the selected city or base when there is one of the player's own
+        private void CivicUpgradesButton_Click(object sender, RoutedEventArgs e) => OpenCivicUpgrades(selectedStructure);
 
-        private void UpgMarket_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyMarket(game.CurrentPlayer, selectedStructure))
-            {
-                AddMessage("🏦 Market opened. Use the Market button above the map to trade, or to set what is sold automatically.", MessageType.Success);
-                AfterUpgrade();
-            }
-        }
+        // The structure panel's "Civic upgrades..." button, which replaced the slide-out tile of sixteen rows
+        private void OpenCivicUpgradesButton_Click(object sender, RoutedEventArgs e) => OpenCivicUpgrades(selectedStructure);
 
-        private void UpgRoads_Click(object sender, RoutedEventArgs e)
+        private void OpenCivicUpgrades(Structure? structure)
         {
-            if (selectedStructure != null && CivicUpgrades.BuyRoads(game.CurrentPlayer, selectedStructure))
-            {
-                Roads.Update(game);   // laid at once, not at the end of the round
-                game.Report(new NewsEvent { Kind = NewsKind.RoadsOpened, SubjectId = game.CurrentPlayer.PlayerId });
-                AddMessage($"🚛 Roads laid between your cities and bases. Your land units pay {Roads.RoadCost:0.##} a square on them, and vehicles can cross mountains by road.", MessageType.Success);
-                AfterUpgrade();
-                ShowNews();   // on the ticker now, not at the start of the next turn
-            }
-        }
-
-        private void UpgHighways_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.BuyHighways(game.CurrentPlayer, selectedStructure))
-            {
-                Roads.Update(game);
-                game.Report(new NewsEvent { Kind = NewsKind.HighwaysOpened, SubjectId = game.CurrentPlayer.PlayerId });
-                AddMessage($"🚛 Highways built: road links over {Roads.HighwayDistance} squares long now cost {Roads.HighwayCost:0.##} a square.", MessageType.Success);
-                AfterUpgrade();
-                ShowNews();   // on the ticker now, not at the start of the next turn
-            }
+            if (game == null) return;
+            Player human = game.Players[0];
+            new CivicUpgradesWindow(game, human, structure, CanBuyCivicUpgrades, BuyCivicUpgrade) { Owner = this }.ShowDialog();
         }
 
         // Opens the market for the human player; without the upgrade, says how to get it
@@ -8545,6 +8320,7 @@ namespace EmpireGame
         private void LabelTopBarButtons()
         {
             EconomyButton.Content = IconLabel("Bank", "Economy");
+            CivicUpgradesButton.Content = IconLabel("Fort", "Upgrades");
             MissionControlButton.Content = IconLabel("Radio", "Mission Control");
             MarketButton.Content = IconLabel("Recycle", "Market");
             SaveGameButton.Content = IconLabel("Book", "Save");
@@ -9318,22 +9094,6 @@ namespace EmpireGame
             owner.AddResource(ResourceType.Steel, -cost);
             UpdateResourceDisplay();
             return true;
-        }
-
-        private void UpgConscript_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure != null && CivicUpgrades.Conscript(game, game.CurrentPlayer, selectedStructure) != null)
-            { AddMessage("🪖 Conscripted an Army.", MessageType.Success); AfterUpgrade(); }
-        }
-
-        private void UpgRepair_Click(object sender, RoutedEventArgs e)
-        {
-            if (selectedStructure == null) return;
-            int before = selectedStructure.Life;
-            if (CivicUpgrades.Repair(game.CurrentPlayer, selectedStructure, game.TurnNumber))
-            { AddMessage($"🔧 Repairs made: +{selectedStructure.Life - before} life ({selectedStructure.Life}/{selectedStructure.MaxLife}).", MessageType.Success); AfterUpgrade(); }
-            else if (selectedStructure.Life < selectedStructure.MaxLife && !CivicUpgrades.CanRepair(selectedStructure, game.TurnNumber))
-                AddMessage("Repairs cannot be made while the structure is under attack. Wait a round after the last hit.", MessageType.Warning);
         }
 
         private void BuildMineButton_Click(object sender, RoutedEventArgs e)

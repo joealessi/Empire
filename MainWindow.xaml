@@ -141,6 +141,8 @@
                     <!-- The buttons sit straight in the wrapping row, so each moves down on its own when there is no room -->
                         <Button x:Name="EconomyButton" Content="Economy" Height="30" Padding="10,0" Margin="0,2,6,2"
                                 Click="EconomyButton_Click" ToolTip="Where each resource's income comes from and its upkeep goes, a turn"/>
+                        <Button x:Name="CivicUpgradesButton" Content="Upgrades" Height="30" Padding="10,0" Margin="0,2,6,2"
+                                Click="CivicUpgradesButton_Click" ToolTip="Civic upgrades for your cities and bases, and for your whole empire"/>
                         <Button x:Name="MissionControlButton" Content="Mission Control" Height="30" Padding="10,0" Margin="0,2,6,2" Visibility="Collapsed"
                                 Click="MissionControlButton_Click" ToolTip="Your satellites: time to live, life, where they are and where they will come down"/>
                         <Button x:Name="MarketButton" Content="Market" Height="30" Padding="10,0" Margin="0,2,8,2"
@@ -977,70 +979,11 @@
                         <ComboBox x:Name="UnitTypesCombo" Margin="0,0,0,5"/>
                         <Button x:Name="BuildUnitButton" Content="Add to Queue" Click="BuildUnitButton_Click"/>
 
-                        <!-- Civic Upgrades tile -->
-                        <Border Margin="0,14,0,4" CornerRadius="8" BorderThickness="1"
-                                BorderBrush="#4a3800" Padding="10,8,10,6">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#1a1400" Offset="0"/>
-                                    <GradientStop Color="#0e0c00" Offset="1"/>
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <Border.Effect>
-                                <DropShadowEffect Color="Black" BlurRadius="8" ShadowDepth="0" Opacity="0.5"/>
-                            </Border.Effect>
-                            <StackPanel>
-                                <!-- Toggle header -->
-                                <Grid Cursor="Hand" MouseLeftButtonDown="CivicUpgradesToggle_Click">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Grid.Column="0" Text="🏛️ Civic Upgrades"
-                                               FontSize="14" FontWeight="Bold" Foreground="#FFD43B"/>
-                                    <Border Grid.Column="1" Width="20" Height="20" CornerRadius="4"
-                                            Background="#2a1e00" BorderBrush="#6a5000" BorderThickness="1"
-                                            VerticalAlignment="Center" Margin="8,0,0,0">
-                                        <TextBlock x:Name="CivicUpgradesToggleIcon" Text="+"
-                                                   FontSize="13" FontWeight="Bold" Foreground="#FFD43B"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                </Grid>
-
-                                <!-- Slide-out content -->
-                                <Border x:Name="CivicUpgradesContainer" ClipToBounds="True" MaxHeight="0">
-                                    <!-- One upgrade to a row: its name and price, what it does, and, when it
-                                         cannot be bought, why not (MakeUpgradeContent). -->
-                                    <StackPanel Margin="0,8,0,2">
-                                        <StackPanel.Resources>
-                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                                <Setter Property="Margin" Value="0,2"/>
-                                                <Setter Property="Padding" Value="8,5"/>
-                                                <Setter Property="HorizontalAlignment" Value="Stretch"/>
-                                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                                                <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
-                                            </Style>
-                                        </StackPanel.Resources>
-                                        <Button x:Name="UpgIndustryButton" Click="UpgIndustry_Click"/>
-                                        <Button x:Name="UpgFortifyButton" Click="UpgFortify_Click"/>
-                                        <Button x:Name="UpgWatchtowerButton" Click="UpgWatchtower_Click"/>
-                                        <Button x:Name="UpgHousingButton" Click="UpgHousing_Click"/>
-                                        <Button x:Name="UpgTreasuryButton" Click="UpgTreasury_Click"/>
-                                        <Button x:Name="UpgMilitary1Button" Click="UpgMilitary1_Click"/>
-                                        <Button x:Name="UpgMilitary2Button" Click="UpgMilitary2_Click"/>
-                                        <Button x:Name="UpgHighTechButton" Click="UpgHighTech_Click"/>
-                                        <Button x:Name="UpgHighTech2Button" Click="UpgHighTech2_Click"/>
-                                        <Button x:Name="UpgHydrogenBombButton" Click="UpgHydrogenBomb_Click"/>
-                                        <Button x:Name="UpgMissileDefenceButton" Click="UpgMissileDefence_Click"/>
-                                        <Button x:Name="UpgMarketButton" Click="UpgMarket_Click"/>
-                                        <Button x:Name="UpgRoadsButton" Click="UpgRoads_Click"/>
-                                        <Button x:Name="UpgHighwaysButton" Click="UpgHighways_Click"/>
-                                        <Button x:Name="UpgConscriptButton" Click="UpgConscript_Click"/>
-                                        <Button x:Name="UpgRepairButton" Click="UpgRepair_Click"/>
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </Border>
+                        <!-- Civic upgrades: the slide-out tile of sixteen rows that was here took more than the
+                             column's height opened, and had no room to say what each upgrade does. They are in
+                             their own window now (CivicUpgradesWindow), opened on this structure. -->
+                        <Button x:Name="OpenCivicUpgradesButton" Content="🏛️ Civic upgrades…" Margin="0,14,0,4"
+                                ToolTip="Buy upgrades for this city or base, or for your whole empire" Click="OpenCivicUpgradesButton_Click"/>
                         </StackPanel>
 
                         <!-- Mine actions (mines can only produce Miners) -->

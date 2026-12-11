@@ -65,6 +65,8 @@ namespace EmpireGame
             SaveMainWindow(Path.Combine(folder, "window_structure.png"), showStructure: true);
             // A laptop screen: the city panel is taller than the column, and the turn controls must stay in view
             SaveMainWindow(Path.Combine(folder, "window_structure_short.png"), showStructure: true, windowWidth: 1366, windowHeight: 768);
+            // The same panel scrolled to its end, where the Civic upgrades button replaced the slide-out tile
+            SaveMainWindow(Path.Combine(folder, "window_structure_short_end.png"), showStructure: true, windowWidth: 1366, windowHeight: 768, panelAtEnd: true);
             SaveMainWindow(Path.Combine(folder, "window_unit.png"), showStructure: false);
             SaveMainWindow(Path.Combine(folder, "window_bombsight.png"), showStructure: false, bombSight: true);
             SaveMainWindow(Path.Combine(folder, "window_deficit.png"), showStructure: false, deficit: true);
@@ -551,7 +553,7 @@ namespace EmpireGame
         // The whole main window with a small game in progress, laid out off-screen: the
         // message log with one message of each kind, the resource chips, and an info panel.
         private static void SaveMainWindow(string path, bool showStructure, bool bombSight = false, bool deficit = false,
-                                           int windowWidth = 1600, int windowHeight = 1000, string? missile = null)
+                                           int windowWidth = 1600, int windowHeight = 1000, string? missile = null, bool panelAtEnd = false)
         {
             var settings = new GameSettings { MapSize = 50, NumberOfOpponents = 1, InitialTileSize = bombSight || missile != null ? 32 : 24, CommanderName = "Commander", Seed = 7 };
             var window = new MainWindow(settings);
@@ -571,6 +573,11 @@ namespace EmpireGame
             // lay out again.
             System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
             root.UpdateLayout();
+            if (panelAtEnd)
+            {
+                window.ScrollSidePanelToEndForPreview();
+                root.UpdateLayout();
+            }
 
             var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
             var backdrop = new System.Windows.Media.DrawingVisual();
@@ -580,25 +587,31 @@ namespace EmpireGame
             target.Render(root);
             Save(target, path);
 
-            // The civic upgrades list is far down a scrolling panel and does not show in the
-            // window still, so it gets one of its own
+            // The Civic Upgrades window, opened on the city in the panel (Industry owned, the city under siege
+            // and damaged, so the cards show owned, available and blocked), as its own still
             if (showStructure)
             {
-                System.Windows.FrameworkElement list = window.PreviewCivicUpgrades;
-                int width = (int)Math.Ceiling(list.ActualWidth) + 24, height = (int)Math.Ceiling(list.ActualHeight) + 24;
-                if (width > 24 && height > 24)
-                {
-                    var picture = new System.Windows.Media.DrawingVisual();
-                    using (var context = picture.RenderOpen())
-                    {
-                        context.DrawRectangle(new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(22, 30, 46)), null, new System.Windows.Rect(0, 0, width, height));
-                        context.DrawRectangle(new System.Windows.Media.VisualBrush(list) { Stretch = System.Windows.Media.Stretch.None }, null,
-                            new System.Windows.Rect(12, 12, list.ActualWidth, list.ActualHeight));
-                    }
-                    var civic = new RenderTargetBitmap(width, height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-                    civic.Render(picture);
-                    Save(civic, Path.Combine(Path.GetDirectoryName(path), "civic_upgrades.png"));
-                }
+                Game game = window.PreviewGame;
+                Player human = game.Players[0];
+                Structure? home = human.Structures.FirstOrDefault(st => st is City || st is Base);
+                human.Steel = 9;   // enough for some steel prices and not others
+                var upgrades = new CivicUpgradesWindow(game, human, home, canBuy: true, (_, _) => false);
+                PixelTheme.Apply(upgrades);
+                var content = (System.Windows.FrameworkElement)upgrades.Content;
+                // Laid out unscrolled, so the still shows every card; on screen the list scrolls
+                upgrades.CardsScroll.MaxHeight = double.PositiveInfinity;
+                content.Measure(new System.Windows.Size(upgrades.Width - 16, double.PositiveInfinity));
+                var room = new System.Windows.Size(upgrades.Width - 16, Math.Ceiling(content.DesiredSize.Height));
+                content.Arrange(new System.Windows.Rect(room));
+                content.UpdateLayout();
+                var picture = new RenderTargetBitmap((int)room.Width, (int)room.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                var ground = new System.Windows.Media.DrawingVisual();
+                using (var context = ground.RenderOpen())
+                    context.DrawRectangle(upgrades.Background, null, new System.Windows.Rect(room));
+                picture.Render(ground);
+                picture.Render(content);
+                Save(picture, Path.Combine(Path.GetDirectoryName(path)!, Art.IsPixel ? "pixel_civic_upgrades.png" : "civic_upgrades.png"));
+                upgrades.Close();
             }
         }
 

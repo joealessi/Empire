@@ -253,7 +253,7 @@ icon is unchanged.
 
 - **Resources** — `Models/ResourceDefinition.cs` holds the registry of all resource types (Gold, Steel, Oil, Uranium): display name, mineability, mine HP, yield/turn, icon, color. Adding a resource starts here.
 - **Unit build costs** — `UnitProductionOrder.Costs` (in `Models/UnitProductionOrder.cs`) is the canonical per-resource cost table read by both the player build menu and the AI. Populace consumed per unit is `UnitProductionOrder.PopulationCost` (Army/Spy 4, Miner 2, machines 0).
-- **Civic upgrades** — `Services/CivicUpgrades.cs` (static class): populace-purchased structure upgrades (Industry, Fortify, Watchtower, Housing, Treasury, Military I/II, High Technology, Hydrogen Bomb, Market, Repair, Conscript).
+- **Civic upgrades** — `Services/CivicUpgrades.cs` (static class): populace-purchased upgrades, per city or base (Industry, Fortify, Watchtower, Housing, Treasury, Conscript, Repair, Hydrogen Bomb, Missile Defence) and for the whole empire (Military I/II, High Technology 1 and 2, Market, Roads, Highways). Their names, prices, texts, blocked reasons and purchase are all there (`AllKeys`, `Describe`, `Offer`, `Purchase`).
 
 ## Core Game Systems
 
@@ -453,11 +453,28 @@ points that were set deliberately: Housing costs 15 so that +0.5 a round pays fo
 restores `RepairAmount` (20), not everything, and is refused while the structure is under attack (`CanRepair`,
 the same rule natural healing follows). The AI (`HandleCivicUpgrades`) buys one upgrade per structure per turn
 from a per-playstyle list and saves for a one-time upgrade before conscripting. The effects and the AI's
-purchases are checked in `--self-test`. What each upgrade does is written once, as `CivicUpgrades.Effect...`,
-from the same constants the `Buy...` methods apply, and shown on its button: name and price, the effect, and
-when it cannot be bought the reason in orange (`MainWindow.RefreshCivicUpgrades`, `MakeUpgradeContent`). A new
-upgrade needs an `Effect` string and a row there. The buttons fill their row because the theme's button
-template binds its content alignment (`HorizontalContentAlignment`) instead of centring unconditionally.
+purchases are checked in `--self-test`. Every upgrade has a key, the AI's own (`"industry"`, `"mil1"`,
+`"missiledefence"`...; `"hbomb"` is the one the AI never uses), in `StructureKeys` (kept by one city or base; the
+hydrogen bomb is here because it needs Industry where it is built) or `EmpireKeys`, and by key: `Name`, `Icon`,
+`Effect` (one line, from the same constants the `Buy...` methods apply), `Describe` (the full paragraph), `Costs`
+(cost chips), `Offer(key, player, structure, turn)` (owned, or why it cannot be bought; the structure panel's old
+rules word for word) and `Purchase(key, game, player, structure)`, which buys it with everything the old
+`Upg*_Click` button did on the engine side (`Roads.Update` and the ENN report for Roads and Highways) and returns
+that button's log line. **They are bought in the Civic Upgrades window** (`CivicUpgradesWindow`, top-bar
+Upgrades button, or "Civic upgrades…" at the foot of the structure panel, shown only for the player's own city or
+base): a picker of the player's cities and bases (the selected one, else the first city), then a card per upgrade
+with its icon, price, status (owned, available, or the reason in orange), paragraph and Buy, two to a row. It
+replaced a slide-out tile of sixteen rows in the structure panel, which had room for one line of effect. Buy calls
+`MainWindow.BuyCivicUpgrade`: `Purchase`, the log line, `AfterUpgrade`, and `ShowNews` for Roads and Highways.
+It refuses unless it is the human's turn with nothing moving (`CanBuyCivicUpgrades`), because the top bar is not
+under the side panel's click guard and a purchase is charged to `game.CurrentPlayer`; the window then shows the
+cards with Buy greyed. The Codex's Civics tab is built from the same keys, `Describe` and `Costs`. A new upgrade
+needs a key in one list and a branch in each of those switches; the self-test fails on a key without a paragraph
+or an offer, compares every `Purchase` with a copy of its old button (`GraphDump` of the whole game, the log line
+and the ticker), and checks that an offer is open exactly when the purchase goes through. Industry's log line
+still says "+1.25% production" though it adds 12.5%: kept word for word with the old button for now.
+`--render-preview` writes `civic_upgrades.png` (and `pixel_civic_upgrades.png`) and
+`window_structure_short_end.png`, the structure panel at 1366x768 scrolled to its end.
 
 **Next Unit and planned routes**: `Game.UnitsToVisit(player)` is the one list the Next Unit button, its count
 and Space step through. A unit with an automatic order (`Game.HasPlannedRoute`: waypoint, patrol, return to
