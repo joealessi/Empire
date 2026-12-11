@@ -223,7 +223,14 @@ namespace EmpireGame
 
             // Satellites: what the window would show. A human repair mission goes where the window sends it when
             // the player closes the question without choosing: the satellite with the least time left.
-            while (game.Launches.Count > 0) { game.Launches.Dequeue(); log.Count("satellites launched"); }
+            while (game.Launches.Count > 0)
+            {
+                Unit up = game.Launches.Dequeue().Satellite;
+                log.Count("satellites launched");
+                if (up is OrbitalStation) log.Count("stations launched");
+            }
+            while (game.ShuttleLaunches.Count > 0) { game.ShuttleLaunches.Dequeue(); log.Count("shuttles launched"); }
+            while (game.ShuttleDrops.Count > 0) { game.ShuttleDrops.Dequeue(); log.Count("shuttle drops"); }
             while (game.RepairLaunches.Count > 0)
             {
                 var (_, owner) = game.RepairLaunches.Dequeue();
@@ -235,10 +242,10 @@ namespace EmpireGame
             game.CompletedBases.Clear();
             game.CompletedBridges.Clear();
 
-            // A geosynchronous satellite waits off the map for its owner to station it. The AI stations its own
+            // A satellite that holds station waits off the map for its owner to station it. The AI stations its own
             // (AIController.HandleSatellites); this stands in for the player's click.
             foreach (Player owner in game.Players.Where(p => !p.IsAI))
-                foreach (GeosynchronousSatellite waiting in owner.Units.OfType<GeosynchronousSatellite>().Where(s => s.Position.X < 0 && s.Life > 0).ToList())
+                foreach (Satellite waiting in owner.Units.OfType<Satellite>().Where(s => s.HoldsStation && s.Position.X < 0 && s.Life > 0).ToList())
                 {
                     Structure near = owner.Structures.FirstOrDefault();
                     if (near == null) continue;
@@ -375,7 +382,15 @@ namespace EmpireGame
                         if (carried)
                         {
                             Unit vessel = unit.CarriedBy;
-                            bool aboard = vessel is Transport ship ? ship.LoadedUnits.Contains(unit) : vessel is Carrier carrier && carrier.DockedAircraft.Contains(unit);
+                            // Troops wait aboard a shuttle, and a shuttle docked at an orbital station, off the map
+                            bool aboard = vessel switch
+                            {
+                                Transport ship => ship.LoadedUnits.Contains(unit),
+                                Carrier carrier => carrier.DockedAircraft.Contains(unit),
+                                Shuttle shuttle => unit is LandUnit rider && shuttle.Cargo.Contains(rider),
+                                OrbitalStation station => unit is Shuttle docked && station.Docked.Contains(docked),
+                                _ => false
+                            };
                             if (!aboard) Flag("A unit says it is aboard a vessel that does not list it", $"{name} aboard {vessel.GetName()} #{vessel.UnitId}");
                             if (vessel.Life <= 0 || !player.Units.Contains(vessel)) Flag("A unit is aboard a vessel that no longer exists", name);
                         }

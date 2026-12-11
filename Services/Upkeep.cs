@@ -260,7 +260,8 @@ public static class Upkeep
             report = Assess(player);
             if (TurnsUntilShort(game, player, report) > 1) break;
             UnitStatus spare = report.Units
-                .Where(s => !s.Supported && !(s.Unit is Transport) && !(s.Unit is Carrier))
+                // Not a vessel with others aboard: disbanding a station or shuttle would throw away its troops too
+                .Where(s => !s.Supported && !(s.Unit is Transport) && !(s.Unit is Carrier) && !(s.Unit is OrbitalStation) && !(s.Unit is Shuttle))
                 .OrderBy(s => ClassOf(s.Unit) == UnitClass.Army ? 0 : 1).ThenBy(s => s.Unit.Life).ThenBy(s => s.Unit.UnitId)
                 .FirstOrDefault();
             if (spare == null) break;

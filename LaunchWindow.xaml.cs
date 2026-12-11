@@ -17,7 +17,9 @@ namespace EmpireGame
     ///   flame, the climb from blue sky into a field of stars, and the satellite unfolding in orbit;
     ///   a repair mission: the same countdown and climb, ending with the crew docked at the chosen satellite;
     ///   a re-entry, when a satellite falls out of orbit: it tumbles out of the dark, burns up through the sky
-    ///   and hits the ground in a flash.
+    ///   and hits the ground in a flash;
+    ///   a shuttle launch: the launch's countdown and climb, ending with the orbital station it docks at;
+    ///   a landing, when a shuttle drops its troops: re-entry fire, then retro-rockets and a soft touchdown.
     /// Each runs about six seconds; a click or a key jumps to the end.
     ///
     /// Everything on the scene is placed by <see cref="Show(double)"/> from one clock in seconds, not by
@@ -33,11 +35,18 @@ namespace EmpireGame
         public const double Drift = 1.0, Fall = 2.8, Aftermath = 2.2;
         public static double ReentryLength => Drift + Fall + Aftermath;
 
-        private enum Show_ { Launch, Repair, Reentry }
+        // A shuttle's landing: burning in, braking on its retro-rockets, and settling in its own dust
+        public const double Burn = 2.2, Brake = 1.8, Settle = 1.2;
+        public static double LandingLength => Burn + Brake + Settle;
+
+        private enum Show_ { Launch, Repair, Reentry, Shuttle, Landing }
         private readonly Show_ kind;
 
         /// <summary>How long this window's show runs.</summary>
-        public double Duration => kind == Show_.Reentry ? ReentryLength : Length;
+        public double Duration => kind == Show_.Reentry ? ReentryLength : kind == Show_.Landing ? LandingLength : Length;
+
+        // Shows that come down rather than go up: no pad, no rocket
+        private bool Descending => kind == Show_.Reentry || kind == Show_.Landing;
 
         private const double W = 488, H = 480, PadY = 400;
 
@@ -60,6 +69,11 @@ namespace EmpireGame
         private readonly Ellipse crater = new Ellipse { Width = 150, Height = 26, Opacity = 0, Fill = new SolidColorBrush(Color.FromRgb(0x3A, 0x2C, 0x22)) };
         private readonly Rectangle flash = new Rectangle { Width = W, Height = H, Fill = Brushes.White, Opacity = 0 };
 
+        // Landing only: the retro-rockets' flame under the shuttle
+        private readonly Ellipse retroOuter = new Ellipse { Width = 30, Height = 50, Opacity = 0, Fill = new SolidColorBrush(Color.FromRgb(0xFF, 0x8A, 0x1E)) };
+        private readonly Ellipse retroInner = new Ellipse { Width = 16, Height = 28, Opacity = 0, Fill = new SolidColorBrush(Color.FromRgb(0xFF, 0xE8, 0x6A)) };
+        private string brakeCaption = "";
+
         private readonly DispatcherTimer clock = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
         private DateTime started;
         private bool finished;
@@ -74,6 +88,7 @@ namespace EmpireGame
             string orbitLine = unit switch
             {
                 OrbitingSatellite orbiting => $"{orbiting.Orbit} orbit, {OrbitingSatellite.StepsPerRound} squares a round",
+                OrbitalStation station => $"{station.Orbit} orbit, {OrbitingSatellite.StepsPerRound} squares a round, docks for {OrbitalStation.DockCapacity} shuttles",
                 ASATSatellite => "Polar orbit, hunting enemy satellites",
                 GeosynchronousSatellite => "Geosynchronous: choose where over the world it will hold station",
                 _ => "In orbit"
@@ -121,6 +136,47 @@ namespace EmpireGame
             endCaption = $"Impact at ({crash.At.X},{crash.At.Y}), {where}: {Game.CrashDamage} damage across {side}×{side} squares. "
                        + (hits.Count > 0 ? string.Join(", ", hits) + "." : "Nothing on the ground was hit.");
             Start(crash.Satellite);
+        }
+
+        /// <summary>A shuttle going up with its troops to <paramref name="station"/>, where it has already docked.</summary>
+        public LaunchWindow(Shuttle shuttle, OrbitalStation station, Structure? site, string ownerName)
+        {
+            InitializeComponent();
+            kind = Show_.Shuttle;
+            satelliteName = NameOf(station);
+            string troops = Troops(shuttle.Cargo);
+            TitleText.Text = "SHUTTLE LAUNCH";
+            SubtitleText.Text = $"{ownerName}'s shuttle to the {satelliteName}" + (site != null ? $", from {site.GetName()}" : "");
+            startCaption = $"{troops} aboard. Target: the {satelliteName}.";
+            climbCaption = "Liftoff! On course for the station.";
+            int inUse = station.Docked.Count;
+            endCaption = $"Docked with the {satelliteName}: {troops} wait aboard. {inUse} of {OrbitalStation.DockCapacity} docks in use.";
+            Start(station);
+        }
+
+        /// <summary>A shuttle coming down with its troops at the drop's square. The troops are already there.</summary>
+        public LaunchWindow(Game.ShuttleDrop drop, string ownerName)
+        {
+            InitializeComponent();
+            kind = Show_.Landing;
+            satelliteName = "shuttle";
+            string troops = Troops(drop.Landed);
+            TitleText.Text = "LANDING";
+            TitleText.Foreground = new SolidColorBrush(Color.FromRgb(0x8C, 0xE9, 0x9A));
+            SubtitleText.Text = $"{ownerName}'s shuttle, down from the orbital station";
+            startCaption = "De-orbit burn complete. The shuttle is coming down.";
+            climbCaption = "Re-entry! The heat shield is glowing.";
+            brakeCaption = "Retro-rockets firing. Slowing for touchdown.";
+            string where = drop.Place != null ? $"near {drop.Place}" : "in open country";
+            endCaption = $"Touchdown at ({drop.At.X},{drop.At.Y}), {where}. {troops} {(drop.Landed.Count == 1 ? "is" : "are")} on the ground; the shuttle is spent.";
+            Start(drop.Shuttle);
+        }
+
+        // "Tank and Army"
+        private static string Troops(IEnumerable<Unit> units)
+        {
+            var names = units.Select(u => u.GetName()).ToList();
+            return names.Count == 0 ? "Nobody" : string.Join(" and ", names);
         }
 
         private static string NameOf(Unit unit) => unit is Satellite s ? s.DisplayName
@@ -179,7 +235,7 @@ namespace EmpireGame
             Canvas.SetLeft(crater, W / 2 - 75); Canvas.SetTop(crater, PadY - 4);
             ground.Children.Add(crater);
             ground.Children.Add(pad);
-            pad.Visibility = kind == Show_.Reentry ? Visibility.Collapsed : Visibility.Visible;
+            pad.Visibility = Descending ? Visibility.Collapsed : Visibility.Visible;
             ground.RenderTransform = new TranslateTransform();
             Scene.Children.Add(ground);
 
@@ -230,7 +286,7 @@ namespace EmpireGame
             rocket.RenderTransform = new TranslateTransform();
             Canvas.SetLeft(rocket, W / 2 - 40);
             Canvas.SetTop(rocket, PadY - 120);
-            rocket.Visibility = kind == Show_.Reentry ? Visibility.Collapsed : Visibility.Visible;
+            rocket.Visibility = Descending ? Visibility.Collapsed : Visibility.Visible;
             Scene.Children.Add(rocket);
 
             // Re-entry: the trail of fire, the fireball round the satellite, the blast
@@ -244,6 +300,8 @@ namespace EmpireGame
             }
             fireball.Fill = fire;
             Scene.Children.Add(fireball);
+            Scene.Children.Add(retroOuter);
+            Scene.Children.Add(retroInner);
 
             // The satellite as the map draws it, larger
             satellite.Source = Art.IsPixel && PixelArt.Unit(unit.GetType().Name, unit.OwnerId) is BitmapSource pixel
@@ -272,6 +330,7 @@ namespace EmpireGame
         private void Show(double t)
         {
             if (kind == Show_.Reentry) ShowReentry(t);
+            else if (kind == Show_.Landing) ShowLanding(t);
             else ShowLaunch(t);
 
             if (t >= Duration && !finished)
@@ -411,6 +470,84 @@ namespace EmpireGame
             }
 
             CaptionText.Text = t < Drift ? startCaption : t < impact ? climbCaption : endCaption;
+        }
+
+        // Where the landing shuttle's centre is at time t: falling faster through the burn, then braking to rest on
+        // the ground. The two halves meet at the same height and speed is never negative, so it never bounces.
+        private static Point LandingAt(double t)
+        {
+            const double top = 60, handover = 250, rest = PadY - 30;
+            double y = t < Burn
+                ? top + (handover - top) * EaseIn(Clamp01(t / Burn))
+                : handover + (rest - handover) * EaseOut(Clamp01((t - Burn) / Brake));
+            double drift = Clamp01(t / (Burn + Brake));
+            return new Point(W / 2 + 70 * (1 - EaseOut(drift)) + 4 * Math.Sin(t * 2.1) * (1 - drift), y);
+        }
+
+        private void ShowLanding(double t)
+        {
+            countdown.Opacity = 0;
+            double down = Burn + Brake;
+
+            // Space giving way to sky as it burns in, and the ground rising to meet it while it brakes
+            double night = 1 - Clamp01((t - 0.6) / (Burn - 0.4));
+            space.Opacity = night;
+            foreach (Ellipse star in stars)
+                star.Opacity = night * (double)star.Tag;
+            ((TranslateTransform)ground.RenderTransform).Y = (1 - EaseOut(Clamp01((t - Burn * 0.6) / (Brake + Burn * 0.4)))) * (H - PadY + 40);
+
+            // The shuttle, upright, nose a little into the wind while it burns
+            Point at = LandingAt(t);
+            satellite.Opacity = 1;
+            Canvas.SetLeft(satellite, at.X - 56);
+            Canvas.SetTop(satellite, at.Y - 56);
+            var parts = ((TransformGroup)satellite.RenderTransform).Children;
+            ((ScaleTransform)parts[0]).ScaleX = ((ScaleTransform)parts[0]).ScaleY = 0.6;
+            ((RotateTransform)parts[1]).Angle = -12 * (1 - Clamp01(t / down));
+
+            // Re-entry fire round it through the burn, gone before the rockets light
+            double heat = Clamp01(t / 0.6) * (1 - Clamp01((t - Burn + 0.5) / 0.5));
+            double flicker = 0.85 + 0.15 * Math.Sin(t * 41);
+            double ball = 90 * flicker;
+            fireball.Width = fireball.Height = ball;
+            Canvas.SetLeft(fireball, at.X - ball / 2);
+            Canvas.SetTop(fireball, at.Y - ball / 2 + 8);
+            fireball.Opacity = heat * 0.85;
+            for (int i = 0; i < trail.Count; i++)
+            {
+                Point back = LandingAt(Math.Max(0, t - (i + 1) * 0.07));
+                double size = ball * (0.8 - i * 0.1);
+                trail[i].Width = trail[i].Height = Math.Max(4, size);
+                Canvas.SetLeft(trail[i], back.X - size / 2);
+                Canvas.SetTop(trail[i], back.Y - size / 2 - 10);
+                trail[i].Opacity = heat * (0.6 - i * 0.08);
+            }
+
+            // Retro-rockets: a flame under it from the end of the burn until it is down
+            bool braking = t > Burn - 0.2 && t < down;
+            double thrust = braking ? (0.8 + 0.2 * Math.Sin(t * 47) * Math.Sin(t * 29)) * (1 - 0.5 * Clamp01((t - Burn) / Brake)) : 0;
+            retroOuter.Height = 50 * thrust + 1;
+            retroInner.Height = 28 * thrust + 1;
+            Canvas.SetLeft(retroOuter, at.X - 15); Canvas.SetTop(retroOuter, at.Y + 26);
+            Canvas.SetLeft(retroInner, at.X - 8); Canvas.SetTop(retroInner, at.Y + 28);
+            retroOuter.Opacity = braking ? 0.9 : 0;
+            retroInner.Opacity = braking ? 1 : 0;
+
+            // Touchdown: dust blown out sideways from under it, settling
+            for (int i = 0; i < smoke.Count; i++)
+            {
+                double age = t - down + 0.5 - i * 0.06;
+                if (age <= 0 || age > Settle + 0.5) { smoke[i].Opacity = 0; continue; }
+                double side = (i % 2 == 0 ? -1 : 1) * (14 + age * 70 + i * 5);
+                double size = 24 + age * 30;
+                smoke[i].Width = smoke[i].Height = size;
+                smoke[i].Fill = new SolidColorBrush(Color.FromRgb(0xC8, 0xB8, 0x96));
+                Canvas.SetLeft(smoke[i], at.X + side - size / 2);
+                Canvas.SetTop(smoke[i], PadY - size / 2 - age * 12);
+                smoke[i].Opacity = 0.7 * (1 - age / (Settle + 0.5));
+            }
+
+            CaptionText.Text = t < 0.8 ? startCaption : t < Burn ? climbCaption : t < down ? brakeCaption : endCaption;
         }
 
         // A click or a key: to the end at once; when it has ended, close

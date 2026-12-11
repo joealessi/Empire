@@ -379,7 +379,7 @@ namespace EmpireGame
 
             // Satellites, as the player has them: repairs first, then the space programme once there is an
             // army (AIController.Space.cs)
-            if (DecideSpaceOrder(aiPlayer, CanAfford) is UnitProductionOrder space)
+            if (DecideSpaceOrder(aiPlayer, CanAfford, structure) is UnitProductionOrder space)
                 return space;
 
             // Every enemy is across water: without a transport nothing this AI builds can
@@ -538,15 +538,18 @@ namespace EmpireGame
                 List<Unit> motorPool = (s as Base)?.MotorPool ?? (s as City)?.MotorPool;
                 if (barracks == null || motorPool == null) continue;
 
-                while (barracks.Count + motorPool.Count > garrisonToKeep)
+                // A shuttle waits in the motor pool for its launch (LaunchShuttles): it is no garrison and can stand
+                // on no ground, and taken first it found no tile and stopped everything else here deploying
+                while (barracks.Count + motorPool.Count(u => !(u is Shuttle)) > garrisonToKeep)
                 {
                     // Field machines first; infantry stays garrisoned longest.
-                    Unit unit = motorPool.Count > 0 ? motorPool[0] : barracks[0];
+                    Unit? vehicle = motorPool.FirstOrDefault(u => !(u is Shuttle));
+                    Unit unit = vehicle ?? barracks[0];
 
                     var pos = game.FindAdjacentEmptyTile(s.Position, unit);
                     if (pos.X == -1) break; // nowhere to stand — try again next turn
 
-                    if (motorPool.Count > 0) motorPool.RemoveAt(0);
+                    if (vehicle != null) motorPool.Remove(vehicle);
                     else barracks.RemoveAt(0);
 
                     unit.Position = pos;

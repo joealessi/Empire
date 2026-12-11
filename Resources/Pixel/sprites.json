@@ -34,7 +34,12 @@
     "Carrier":       { "frames": ["painted:Carrier"],   "team": "painted", "faces": "right" },
     "OrbitingSatellite":       { "frames": ["painted:OrbitingSatellite"],       "team": "painted" },
     "GeosynchronousSatellite": { "frames": ["painted:GeosynchronousSatellite"], "team": "painted" },
-    "ASATSatellite":           { "frames": ["painted:ASATSatellite"],           "team": "painted" }
+    "ASATSatellite":           { "frames": ["painted:ASATSatellite"],           "team": "painted" },
+    "OrbitalStation":          { "frames": ["painted:OrbitalStation"],          "team": "painted" },
+    "CommsSatellite":          { "frames": ["painted:CommsSatellite"],          "team": "painted" },
+    "MissileDefenceSatellite": { "frames": ["painted:MissileDefenceSatellite"], "team": "painted" },
+    "Shuttle":                 { "frames": ["painted:Shuttle"],                 "team": "painted" },
+    "ICBM":                    { "frames": ["painted:ICBM"],                    "team": "painted" }
   },
   "structures": {
     "City": { "frames": ["battle:8"],  "team": "battle:26" },

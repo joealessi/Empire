@@ -215,17 +215,24 @@ public class Game
     /// Technology 2. The user's numbers.</summary>
     public const int CrashRadius = 2, CrashDamage = 3, RepairRounds = 5, RepairRoundsAdvanced = 7;
 
+    /// <summary>What one blast did (Game.Blast): who was lost, how many were hurt, which structures were hit.
+    /// Its own class so that a falling satellite and, later, a missile's outer ring keep the same record.</summary>
+    public class BlastRecord
+    {
+        public List<string> UnitsLost = new List<string>();
+        public int UnitsDamaged;
+        public List<Structure> StructuresHit = new List<Structure>();
+    }
+
     /// <summary>What one fall did, for the window to show (re-entry window, then the blast on the map).</summary>
-    public sealed class SatelliteCrash
+    public sealed class SatelliteCrash : BlastRecord
     {
         public Satellite Satellite = null!;
         public int OwnerId;
         public TilePosition At;
         public bool Steered;              // brought down on a chosen target, not fallen when its time ran out
         public string? Place;             // the nearest city or base, if one is close
-        public List<string> UnitsLost = new List<string>();
-        public int UnitsDamaged;
-        public List<Structure> StructuresHit = new List<Structure>();
+        public int Aboard;                // an orbital station: the troops lost with it in its docked shuttles
     }
 
     /// <summary>Falls this round, in order. Drained by the window; not saved.</summary>
@@ -236,10 +243,13 @@ public class Game
     public Queue<(Structure Site, Player Player)> RepairLaunches = new Queue<(Structure, Player)>();
 
     /// <summary>The squares a fall at <paramref name="at"/> hits: CrashRadius each way, cut at the map's edge.</summary>
-    public IEnumerable<TilePosition> BlastZone(TilePosition at)
+    public IEnumerable<TilePosition> BlastZone(TilePosition at) => BlastZone(at, CrashRadius);
+
+    /// <summary>The squares <paramref name="radius"/> each way of <paramref name="at"/>, cut at the map's edge.</summary>
+    public IEnumerable<TilePosition> BlastZone(TilePosition at, int radius)
     {
-        for (int dy = -CrashRadius; dy <= CrashRadius; dy++)
-            for (int dx = -CrashRadius; dx <= CrashRadius; dx++)
+        for (int dy = -radius; dy <= radius; dy++)
+            for (int dx = -radius; dx <= radius; dx++)
             {
                 var p = new TilePosition(at.X + dx, at.Y + dy);
                 if (Map.IsValidPosition(p)) yield return p;
@@ -297,13 +307,19 @@ public class Game
                 next = p => { ghost.Position = p; return ghost.GetNextOrbitPosition(Map); };
                 steps = OrbitingSatellite.StepsPerRound;
                 break;
+            case OrbitalStation station:   // its own orbit, by the orbiting satellite's step (MoveAlongOrbit)
+                next = p => OrbitingSatellite.NextOnOrbit(station.Orbit, p, Map);
+                steps = OrbitingSatellite.StepsPerRound;
+                break;
             case ASATSatellite:
                 var hunter = new ASATSatellite();
                 next = p => { hunter.Position = p; return hunter.GetNextOrbitPosition(Map); };
                 steps = 1;
                 break;
+            case Satellite holding when holding.HoldsStation:
+                return path;   // it holds station: the square it is over is the whole path
             default:
-                return path;   // geosynchronous: it holds station
+                return path;
         }
         TilePosition at = satellite.Position;
         for (int round = 1; round < satellite.TurnsToLive; round++)
@@ -369,39 +385,54 @@ public class Game
     public SatelliteCrash Crash(Satellite satellite, TilePosition at, bool steered)
     {
         var crash = new SatelliteCrash { Satellite = satellite, OwnerId = satellite.OwnerId, At = at, Steered = steered, Place = NearestPlace(at) };
-        satellite.Life = 0;
+        // Counted now: the blast's clean-up takes the docked shuttles and their troops with the station (PurgeLostCargo)
+        if (satellite is OrbitalStation station) crash.Aboard = station.Docked.Sum(s => s.Cargo.Count);
+        satellite.Life = 0;   // before the blast, so the same clean-up takes the satellite off its owner's list
         satellite.CrashTarget = null;
 
-        foreach (TilePosition p in BlastZone(at))
-        {
-            Tile tile = Map.GetTile(p);
-            foreach (Unit unit in tile.Units.Where(u => !(u is Satellite) && u.Life > 0).ToList())
-            {
-                unit.Life = Math.Max(0, unit.Life - CrashDamage);
-                if (unit.Life > 0) { crash.UnitsDamaged++; continue; }
-                string owner = Players.FirstOrDefault(pl => pl.PlayerId == unit.OwnerId)?.Name ?? "Someone";
-                crash.UnitsLost.Add($"{owner}'s {unit.GetName()}");
-            }
-            if (tile.Structure is Structure structure && structure.Life > 0)
-            {
-                int before = structure.Life;
-                structure.Life = Math.Max(0, structure.Life - CrashDamage);
-                structure.LastAttackedTurn = TurnNumber;
-                crash.StructuresHit.Add(structure);
-                WarnIfFailing(structure, before);
-            }
-        }
-        foreach (Player player in Players)
-            RemoveDeadUnits(player);
-        RemoveDestroyedMines();   // a mine brought to nothing goes now, not at the next round's start
+        Blast(at, CrashRadius, CrashDamage, crash);
 
         Crashes.Enqueue(crash);
         Report(new NewsEvent
         {
             Kind = NewsKind.SatelliteDown, SubjectId = satellite.OwnerId, SubjectUnit = satellite.DisplayName,
-            Place = crash.Place!, Casualties = crash.UnitsLost.Count, Steered = steered   // null: open country (NewsEvent.Place predates nullable)
+            Place = crash.Place!, Casualties = crash.UnitsLost.Count, Steered = steered,   // null: open country (NewsEvent.Place predates nullable)
+            Aboard = crash.Aboard
         });
         return crash;
+    }
+
+    /// <summary>
+    /// <paramref name="damage"/> to every unit (satellites aside) and every structure within <paramref name="radius"/>
+    /// squares of <paramref name="at"/>, whoever owns them; units kept inside a structure are not on the square and
+    /// are not hit. What it did goes into <paramref name="record"/>. The dead are taken off at once, and a mine
+    /// brought to nothing goes now, not at the next round's start. Pulled out of Crash so that the ICBM's outer
+    /// ring hits by the same rule as a falling satellite.
+    /// </summary>
+    public void Blast(TilePosition at, int radius, int damage, BlastRecord record)
+    {
+        foreach (TilePosition p in BlastZone(at, radius))
+        {
+            Tile tile = Map.GetTile(p);
+            foreach (Unit unit in tile.Units.Where(u => !(u is Satellite) && u.Life > 0).ToList())
+            {
+                unit.Life = Math.Max(0, unit.Life - damage);
+                if (unit.Life > 0) { record.UnitsDamaged++; continue; }
+                string owner = Players.FirstOrDefault(pl => pl.PlayerId == unit.OwnerId)?.Name ?? "Someone";
+                record.UnitsLost.Add($"{owner}'s {unit.GetName()}");
+            }
+            if (tile.Structure is Structure structure && structure.Life > 0)
+            {
+                int before = structure.Life;
+                structure.Life = Math.Max(0, structure.Life - damage);
+                structure.LastAttackedTurn = TurnNumber;
+                record.StructuresHit.Add(structure);
+                WarnIfFailing(structure, before);
+            }
+        }
+        foreach (Player player in Players)
+            RemoveDeadUnits(player);
+        RemoveDestroyedMines();
     }
 
     // The closest city or base within 6 squares, for the news: "near Avalon"
@@ -409,6 +440,203 @@ public class Game
         Players.SelectMany(p => p.Structures).Where(s => s is City || s is Base)
             .Select(s => (s, d: Math.Max(Math.Abs(s.Position.X - at.X), Math.Abs(s.Position.Y - at.Y))))
             .Where(x => x.d <= 6).OrderBy(x => x.d).Select(x => x.s.GetName()).FirstOrDefault();
+
+    // ===================== The orbital station and its shuttles =====================
+
+    private static string OrbitName(OrbitType orbit) => orbit switch
+    {
+        OrbitType.RightDiagonal => "Right Diagonal",
+        OrbitType.LeftDiagonal => "Left Diagonal",
+        _ => orbit.ToString()
+    };
+
+    /// <summary>The player's orbital station, if one is up: alive and on the map.</summary>
+    public OrbitalStation? StationOf(Player player) =>
+        player.Units.OfType<OrbitalStation>().FirstOrDefault(s => s.Life > 0 && s.Position.X >= 0);
+
+    /// <summary>One station per player: true while one is up or one is ordered at any of the player's cities and
+    /// bases. The production menu and the AI both ask this; counting the queues is what stops a second being paid
+    /// for while the first is still being built.</summary>
+    public bool HasOrQueuedStation(Player player) =>
+        player.Units.Any(u => u is OrbitalStation && u.Life > 0)
+        || player.Structures.Any(s => ((IEnumerable<UnitProductionOrder>?)(s as Base)?.ProductionQueue ?? (s as City)?.ProductionQueue)?
+                                          .Any(o => o.UnitType == typeof(OrbitalStation)) == true);
+
+    /// <summary>Shuttles that went up this round: the window has already shown the player's own, so it only
+    /// clears this; the playthrough counts it. Not saved, like the other turn-resolution queues.</summary>
+    public Queue<(Shuttle Shuttle, OrbitalStation Station, Structure Site)> ShuttleLaunches = new Queue<(Shuttle, OrbitalStation, Structure)>();
+
+    /// <summary>One shuttle's landing: where, and who came down.</summary>
+    public sealed class ShuttleDrop
+    {
+        public Shuttle Shuttle = null!;
+        public int OwnerId;
+        public TilePosition At;
+        public List<LandUnit> Landed = new List<LandUnit>();
+        public string? Place;             // the nearest city or base, if one is close
+    }
+
+    /// <summary>Landings this round, in order, for the window to show the ones the player could see (and the
+    /// playthrough to count). Drained by the window; not saved.</summary>
+    public Queue<ShuttleDrop> ShuttleDrops = new Queue<ShuttleDrop>();
+
+    /// <summary>
+    /// Whether <paramref name="shuttle"/>, kept at <paramref name="site"/>, can take <paramref name="units"/> up to
+    /// its owner's station now: one or two of the owner's land units kept at the same city or base (barracks or
+    /// motor pool, not under repair), and a station up with a dock free. The window and the AI both ask this.
+    /// </summary>
+    public bool CanLaunchShuttle(Shuttle shuttle, Structure site, IList<LandUnit> units, out string? reason)
+    {
+        Player? owner = Players.FirstOrDefault(p => p.PlayerId == shuttle.OwnerId);
+        List<Unit>? motorPool = (site as City)?.MotorPool ?? (site as Base)?.MotorPool;
+        List<LandUnit>? barracks = (site as City)?.Barracks ?? (site as Base)?.Barracks;
+        Dictionary<Unit, int>? repairs = (site as City)?.UnitsBeingRepaired ?? (site as Base)?.UnitsBeingRepaired;
+        OrbitalStation? station = owner == null ? null : StationOf(owner);
+        reason = owner == null || site.OwnerId != owner.PlayerId || motorPool == null || barracks == null || !motorPool.Contains(shuttle)
+                     ? "That shuttle is not in this city's motor pool."
+               : units.Count == 0 ? "Choose at least one land unit to go aboard."
+               : units.Count > Shuttle.Capacity ? $"A shuttle carries {Shuttle.Capacity} land units at most."
+               : units.Distinct().Count() != units.Count ? "Choose each unit once."
+               : units.Any(u => u.OwnerId != owner.PlayerId || u.Life <= 0 || !(barracks.Contains(u) || motorPool.Contains(u)))
+                     ? $"Only land units kept at {site.GetName()} can go aboard."
+               : units.Any(u => repairs?.ContainsKey(u) == true) ? "A unit under repair cannot go aboard."
+               : station == null ? "You have no orbital station up for the shuttle to dock with."
+               : station.FreeDocks <= 0 ? $"Your orbital station's {OrbitalStation.DockCapacity} docks are all taken."
+               : null;
+        return reason == null;
+    }
+
+    /// <summary>
+    /// The shuttle lifts off with its troops and docks at its owner's station at once: all of them leave the city
+    /// (off the map at (-1,-1), still in their owner's Units), the troops with CarriedBy = the shuttle and the
+    /// shuttle with CarriedBy = the station. False, with the reason, when CanLaunchShuttle refuses.
+    /// </summary>
+    public bool LaunchShuttle(Shuttle shuttle, Structure site, IList<LandUnit> units, out string? reason)
+    {
+        if (!CanLaunchShuttle(shuttle, site, units, out reason)) return false;
+        Player owner = Players.First(p => p.PlayerId == shuttle.OwnerId);
+        OrbitalStation station = StationOf(owner)!;
+        List<Unit> motorPool = ((site as City)?.MotorPool ?? (site as Base)?.MotorPool)!;
+        List<LandUnit> barracks = ((site as City)?.Barracks ?? (site as Base)?.Barracks)!;
+
+        motorPool.Remove(shuttle);
+        foreach (LandUnit unit in units)
+        {
+            barracks.Remove(unit);
+            motorPool.Remove(unit);
+            CancelAutomaticOrders(unit);
+            unit.Position = new TilePosition(-1, -1);
+            unit.CarriedBy = shuttle;
+            shuttle.Cargo.Add(unit);
+        }
+        shuttle.Position = new TilePosition(-1, -1);
+        shuttle.CarriedBy = station;
+        station.Docked.Add(shuttle);
+        ShuttleLaunches.Enqueue((shuttle, station, site));
+        return true;
+    }
+
+    // A square a landing unit may come down on: ground it can stand on (Tile.CanUnitEnter, so no tank on a
+    // mountain), nobody there but satellites overhead, and no structure but its owner's. An enemy city or base is
+    // taken by fighting into it, as from the sea, not by landing on it.
+    // With a viewer, judged by what that player knows: ground they have explored, units they can see now (not a
+    // hidden submarine or anything in fog), structures where they have looked. The marked squares in the window
+    // came from the true state at first, and every enemy unit on the map showed as a hole in them: a radar for the
+    // whole world. DropShuttle itself always uses the true state.
+    private bool CanLandOn(TilePosition at, LandUnit unit, int ownerId, Player? viewer = null)
+    {
+        if (!Map.IsValidPosition(at)) return false;
+        Tile tile = Map.GetTile(at);
+        VisibilityLevel seen = VisibilityLevel.Visible;
+        if (viewer != null && (!viewer.FogOfWar.TryGetValue(at, out seen) || seen == VisibilityLevel.Hidden)) return false;
+        if (tile.Units.Any(u => !(u is Satellite) && (viewer == null || u.OwnerId == viewer.PlayerId
+                                                     || (seen == VisibilityLevel.Visible && !IsHiddenFrom(u, viewer.PlayerId)))))
+            return false;
+        if (tile.Structure != null && tile.Structure.OwnerId != ownerId) return false;
+        return tile.CanUnitEnter(unit);
+    }
+
+    // Where the second unit comes down: the first free neighbour of the first unit's square, in the order
+    // FindAdjacentEmptyTile looks (straight sides before corners)
+    private TilePosition? SecondLandingSquare(TilePosition first, LandUnit unit, int ownerId, Player? viewer = null)
+    {
+        int[] dx = { -1, 0, 1, 0, -1, 1, -1, 1 };
+        int[] dy = { 0, 1, 0, -1, -1, -1, 1, 1 };
+        for (int i = 0; i < 8; i++)
+        {
+            var p = new TilePosition(first.X + dx[i], first.Y + dy[i]);
+            if (CanLandOn(p, unit, ownerId, viewer)) return p;
+        }
+        return null;
+    }
+
+    /// <summary>Every square the docked <paramref name="shuttle"/> may land on, anywhere on the map: one its first
+    /// unit may come down on, with a free neighbour for the second if it carries two. With a <paramref name="viewer"/>,
+    /// as far as that player knows (what the window marks); without, the true state.</summary>
+    public List<TilePosition> ShuttleLandingSquares(Shuttle shuttle, Player? viewer = null)
+    {
+        var squares = new List<TilePosition>();
+        if (shuttle.Cargo.Count == 0) return squares;
+        for (int y = 0; y < Map.Height; y++)
+            for (int x = 0; x < Map.Width; x++)
+            {
+                var p = new TilePosition(x, y);
+                if (CanLandOn(p, shuttle.Cargo[0], shuttle.OwnerId, viewer)
+                    && (shuttle.Cargo.Count < 2 || SecondLandingSquare(p, shuttle.Cargo[1], shuttle.OwnerId, viewer) != null))
+                    squares.Add(p);
+            }
+        return squares;
+    }
+
+    /// <summary>
+    /// The docked <paramref name="shuttle"/> lands its troops at <paramref name="at"/> (the second on a free
+    /// neighbour) and is lost. They arrive with no movement left, so an assault from orbit takes a turn on the
+    /// ground first, as one from the sea does. Not on an enemy city or base; beside one is allowed. News only to
+    /// the lander and to those who could see the square, as a battle is.
+    /// </summary>
+    public bool DropShuttle(OrbitalStation station, Shuttle shuttle, TilePosition at, out string? reason)
+    {
+        Tile? tile = Map.IsValidPosition(at) ? Map.GetTile(at) : null;
+        TilePosition? second = shuttle.Cargo.Count > 1 ? SecondLandingSquare(at, shuttle.Cargo[1], shuttle.OwnerId) : null;
+        reason = station.Life <= 0 || station.OwnerId != shuttle.OwnerId || !station.Docked.Contains(shuttle) || shuttle.CarriedBy != station
+                     ? "That shuttle is not docked at a station of yours."
+               : shuttle.Cargo.Count == 0 ? "That shuttle has nobody aboard."
+               : tile?.Structure is Structure held && held.OwnerId != shuttle.OwnerId && !(held is Mine)
+                     ? $"A shuttle cannot land on {held.GetName()}: land beside it and fight your way in."
+               : !CanLandOn(at, shuttle.Cargo[0], shuttle.OwnerId) ? "The landing zone is not clear: the shuttle needs empty ground its troops can stand on."
+               : shuttle.Cargo.Count > 1 && second == null ? "There is no empty ground beside it for the second unit."
+               : null;
+        if (reason != null) return false;
+
+        Player owner = Players.First(p => p.PlayerId == shuttle.OwnerId);
+        var drop = new ShuttleDrop { Shuttle = shuttle, OwnerId = owner.PlayerId, At = at, Place = NearestPlace(at) };
+        var squares = new List<TilePosition> { at };
+        if (second is TilePosition beside) squares.Add(beside);
+        for (int i = 0; i < shuttle.Cargo.Count; i++)
+        {
+            LandUnit unit = shuttle.Cargo[i];
+            unit.CarriedBy = null!;   // CarriedBy predates nullable; null means on its own feet
+            unit.Position = squares[i];
+            Map.GetTile(squares[i]).Units.Add(unit);
+            unit.MovementPoints = 0;
+            drop.Landed.Add(unit);
+        }
+        shuttle.Cargo.Clear();
+        station.Docked.Remove(shuttle);
+        shuttle.CarriedBy = null!;
+        shuttle.Life = 0;   // a shuttle is spent by its landing
+        RemoveDeadUnits(owner);
+        owner.UpdateVision(Map);
+        ShuttleDrops.Enqueue(drop);
+
+        Report(new NewsEvent
+        {
+            Kind = NewsKind.OrbitalDrop, ActorId = owner.PlayerId, Place = drop.Place!,   // null: open country
+            SubjectUnit = string.Join(",", drop.Landed.Select(u => u.GetName())),   // NewsDesk counts them: "1 tank, 1 army"
+            SeenBy = Players.Where(p => p.FogOfWar.TryGetValue(at, out var seen) && seen == VisibilityLevel.Visible).Select(p => p.PlayerId).ToList()
+        });
+        return true;
+    }
 
     private void ProcessTurnMechanics()
     {
@@ -582,6 +810,8 @@ public class Game
                 if (unit is Satellite aging && aging.Position.X >= 0 && !AgeSatellite(aging, player)) continue;   // came down
                 if (unit is OrbitingSatellite orbitSat && orbitSat.Position.X >= 0)
                     MoveOrbitingSatellite(orbitSat, player);
+                else if (unit is OrbitalStation station && station.Position.X >= 0)
+                    MoveAlongOrbit(station, station.Orbit, player);
                 else if (unit is ASATSatellite asatSat && asatSat.Position.X >= 0)
                     MoveASATSatellite(asatSat, player);
             }
@@ -626,6 +856,11 @@ public class Game
 
             // Remove from player's unit list
             player.Units.Remove(unit);
+
+            // Off the shuttle it rode or the station it was docked at: those lists are saved as references, so a
+            // disbanded passenger left on one would still be loaded, counted and landed
+            if (unit.CarriedBy is Shuttle rode && unit is LandUnit rider) rode.Cargo.Remove(rider);
+            if (unit.CarriedBy is OrbitalStation dockedAt && unit is Shuttle dockedShuttle) dockedAt.Docked.Remove(dockedShuttle);
 
             // Remove from any structure storage list (hangar, barracks, motor pool,
             // shipyard) — a dead unit left in one permanently occupies a slot.
@@ -740,15 +975,19 @@ public class Game
         var keep = AutomaticOrdersQueue.Where(o => o.Unit.UnitId != unit.UnitId).ToList();
         AutomaticOrdersQueue = new Queue<AutomaticOrder>(keep);
     }
-    // OrbitingSatellite.StepsPerRound tiles along its orbit, each step recorded for the window's replay. (It used to
-    // sleep 100 ms here "for visual tracking", which only froze the whole game while nothing was drawn.)
-    private void MoveOrbitingSatellite(OrbitingSatellite satellite, Player player)
+    private void MoveOrbitingSatellite(OrbitingSatellite satellite, Player player) => MoveAlongOrbit(satellite, satellite.Orbit, player);
+
+    // OrbitingSatellite.StepsPerRound tiles along an orbit, each step recorded for the window's replay. (It used to
+    // sleep 100 ms here "for visual tracking", which only froze the whole game while nothing was drawn.) Takes the
+    // orbit rather than an OrbitingSatellite so the orbital station, which must not hold one of the four orbit slots,
+    // moves by the same step.
+    private void MoveAlongOrbit(Satellite satellite, OrbitType orbit, Player player)
     {
         for (int step = 0; step < OrbitingSatellite.StepsPerRound; step++)
         {
             TilePosition from = satellite.Position;
             Map.GetTile(from).Units.Remove(satellite);
-            TilePosition to = satellite.GetNextOrbitPosition(Map);
+            TilePosition to = OrbitingSatellite.NextOnOrbit(orbit, from, Map);
             satellite.Position = to;
             Map.GetTile(to).Units.Add(satellite);
             SatelliteMoves.Add((satellite, from, to));
@@ -800,7 +1039,17 @@ public class Game
         }
 
         foreach (var (asat, target) in kills)
+        {
             PendingASATKills.Enqueue((asat.Position, target.Position, asat.OwnerId, target.OwnerId));
+            // A station shot down takes its shuttles and troops with it (counted before the clean-up removes them).
+            // A fall is already news (Crash); this is the other way a station is lost, and as much the world's news.
+            if (target is OrbitalStation station)
+                Report(new NewsEvent
+                {
+                    Kind = NewsKind.StationLost, ActorId = asat.OwnerId, SubjectId = target.OwnerId, SubjectUnit = station.DisplayName,
+                    Aboard = station.Docked.Sum(s => s.Cargo.Count)
+                });
+        }
 
         foreach (var player in Players)
             RemoveDeadUnits(player);
@@ -1078,6 +1327,13 @@ public class Game
                 };
                 ProductionMessages.Enqueue($"🛰️ Orbiting Satellite launched! ({orbitName} orbit)");
             }
+            else if (unit is OrbitalStation station)
+            {
+                // The orbit chosen with the order, never registered: the four orbit slots are the orbiting
+                // satellites', and a station must not stop its owner putting one there
+                if (currentOrder is SatelliteProductionOrder stationOrder) station.Orbit = stationOrder.OrbitType;
+                ProductionMessages.Enqueue($"🛰️ Orbital Station launched! ({OrbitName(station.Orbit)} orbit)");
+            }
             else if (unit is GeosynchronousSatellite geosyncSat)
             {
                 // Set to invalid position so it's not rendered yet
@@ -1092,14 +1348,14 @@ public class Game
             bool placed = false;
 
             // Orbiting satellites auto-deploy adjacent to base
-            if (unit is OrbitingSatellite orbitingSat)
+            if (unit is OrbitingSatellite || unit is OrbitalStation)   // a station also goes up beside its site and follows its orbit from there
             {
                 var adjacentPos = FindAdjacentEmptyTile(baseStructure.Position);
                 if (adjacentPos.X != -1)
                 {
-                    orbitingSat.Position = adjacentPos;
+                    unit.Position = adjacentPos;
                     var tile = Map.GetTile(adjacentPos);
-                    tile.Units.Add(orbitingSat);
+                    tile.Units.Add(unit);
                     placed = true;
                 }
             }
@@ -1137,7 +1393,7 @@ public class Game
                     placed = true;
                 }
             }
-            else if (unit is Tank || unit is Artillery || unit is AntiAircraft)
+            else if (unit is Tank || unit is Artillery || unit is AntiAircraft || unit is Shuttle)   // a shuttle waits in the motor pool for its launch
             {
                 baseStructure.MotorPool.Add(unit);
                 placed = true;
@@ -1152,7 +1408,7 @@ public class Game
             }
 
             // Mark storage units as off-map so they can't be accidentally moved
-            if (placed && !(unit is OrbitingSatellite) && !(unit is ASATSatellite))
+            if (placed && !(unit is OrbitingSatellite) && !(unit is ASATSatellite) && !(unit is OrbitalStation))
                 unit.Position = new TilePosition(-1, -1);
 
             // If couldn't place in storage, put on adjacent tile
@@ -1227,6 +1483,13 @@ public class Game
                 };
                 ProductionMessages.Enqueue($"🛰️ Orbiting Satellite launched! ({orbitName} orbit)");
             }
+            else if (unit is OrbitalStation station)
+            {
+                // The orbit chosen with the order, never registered: the four orbit slots are the orbiting
+                // satellites', and a station must not stop its owner putting one there
+                if (currentOrder is SatelliteProductionOrder stationOrder) station.Orbit = stationOrder.OrbitType;
+                ProductionMessages.Enqueue($"🛰️ Orbital Station launched! ({OrbitName(station.Orbit)} orbit)");
+            }
             else if (unit is GeosynchronousSatellite geosyncSat)
             {
                 // Set to invalid position so it's not rendered yet
@@ -1241,14 +1504,14 @@ public class Game
             bool placed = false;
 
             // Orbiting satellites auto-deploy adjacent to city
-            if (unit is OrbitingSatellite orbitingSat)
+            if (unit is OrbitingSatellite || unit is OrbitalStation)   // a station also goes up beside its site and follows its orbit from there
             {
                 var adjacentPos = FindAdjacentEmptyTile(city.Position);
                 if (adjacentPos.X != -1)
                 {
-                    orbitingSat.Position = adjacentPos;
+                    unit.Position = adjacentPos;
                     var tile = Map.GetTile(adjacentPos);
-                    tile.Units.Add(orbitingSat);
+                    tile.Units.Add(unit);
                     placed = true;
                 }
             }
@@ -1278,7 +1541,7 @@ public class Game
                     placed = true;
                 }
             }
-            else if (unit is Tank || unit is Artillery || unit is AntiAircraft)
+            else if (unit is Tank || unit is Artillery || unit is AntiAircraft || unit is Shuttle)   // a shuttle waits in the motor pool for its launch
             {
                 city.MotorPool.Add(unit);
                 placed = true;
@@ -1293,7 +1556,7 @@ public class Game
             }
 
             // Mark storage units as off-map so they can't be accidentally moved
-            if (placed && !(unit is OrbitingSatellite) && !(unit is ASATSatellite))
+            if (placed && !(unit is OrbitingSatellite) && !(unit is ASATSatellite) && !(unit is OrbitalStation))
                 unit.Position = new TilePosition(-1, -1);
 
             // If couldn't place in storage, put on adjacent tile
@@ -2815,20 +3078,29 @@ public class Game
     /// </summary>
     public void PurgeLostCargo()
     {
-        foreach (Player player in Players)
+        // Repeated until nothing more goes: a lost orbital station takes its docked shuttles, and each shuttle its
+        // troops. In one pass, troops listed before their shuttle saw it still alive and lived on aboard nothing.
+        for (bool lost = true; lost;)
         {
-            foreach (Unit unit in player.Units.ToList())
+            lost = false;
+            foreach (Player player in Players)
             {
-                Unit vessel = unit.CarriedBy;
-                if (vessel == null) continue;
-                if (vessel.Life > 0 && player.Units.Contains(vessel)) continue;
+                foreach (Unit unit in player.Units.ToList())
+                {
+                    Unit? vessel = unit.CarriedBy;
+                    if (vessel == null) continue;
+                    if (vessel.Life > 0 && player.Units.Contains(vessel)) continue;
 
-                unit.Life = 0;
-                unit.CarriedBy = null;
-                player.Units.Remove(unit);
-                if (vessel is Transport transport && unit is LandUnit passenger) transport.LoadedUnits.Remove(passenger);
-                if (vessel is Carrier carrier && unit is AirUnit plane) carrier.DockedAircraft.Remove(plane);
-                ProductionMessages.Enqueue($"💀 {unit.GetName()} lost with the {vessel.GetName()}.");
+                    lost = true;
+                    unit.Life = 0;
+                    unit.CarriedBy = null!;   // CarriedBy predates nullable; null means aboard nothing
+                    player.Units.Remove(unit);
+                    if (vessel is Transport transport && unit is LandUnit passenger) transport.LoadedUnits.Remove(passenger);
+                    if (vessel is Carrier carrier && unit is AirUnit plane) carrier.DockedAircraft.Remove(plane);
+                    if (vessel is Shuttle shuttle && unit is LandUnit rider) shuttle.Cargo.Remove(rider);
+                    if (vessel is OrbitalStation station && unit is Shuttle docked) station.Docked.Remove(docked);
+                    ProductionMessages.Enqueue($"💀 {unit.GetName()} lost with the {(vessel is Satellite sat ? sat.DisplayName : vessel.GetName())}.");
+                }
             }
         }
     }
@@ -3364,7 +3636,8 @@ public class Game
 
     public bool IsPlayerEliminated(Player player)
     {
-        // Count units on the map
+        // Every unit the player has, wherever it is: Units also holds what is aboard a ship or docked at an orbital
+        // station (troops in a shuttle wait there off the map), so a power down to its troops in orbit is not out
         int unitsOnMap = player.Units.Count;
 
         // Count units in storage at structures

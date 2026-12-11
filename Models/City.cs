@@ -43,7 +43,8 @@
         // Barracks and motor-pool units garrison the city, raising its defense.
         // Capped so a stockpiled garrison can't make the city mathematically unkillable.
         int bonus = WallDefense;
-        int garrisonCount = Math.Min(Barracks.Count + MotorPool.Count, Structure.MAX_GARRISON_BONUS_UNITS);
+        // A shuttle waiting for its launch is not a defender
+        int garrisonCount = Math.Min(Barracks.Count + MotorPool.Count(u => !(u is Shuttle)), Structure.MAX_GARRISON_BONUS_UNITS);
         bonus += garrisonCount * 3;
         return bonus;
     }

@@ -49,6 +49,12 @@ namespace EmpireGame
             SaveSpaceShow(Path.Combine(folder, "reentry_impact.png"), LaunchWindow.Drift + LaunchWindow.Fall + 0.35, repair: false);
             SaveSpaceShow(Path.Combine(folder, "reentry_after.png"), LaunchWindow.ReentryLength, repair: false);
             SaveMissionControl(Path.Combine(folder, "mission_control.png"));
+            SaveStationMissionControl(Path.Combine(folder, "mission_control_station.png"));
+            SaveShuttleShow(Path.Combine(folder, "shuttle_ascent.png"), LaunchWindow.Countdown + 1.7, landing: false);
+            SaveShuttleShow(Path.Combine(folder, "shuttle_docked.png"), LaunchWindow.Length, landing: false);
+            SaveShuttleShow(Path.Combine(folder, "landing_burn.png"), LaunchWindow.Burn * 0.7, landing: true);
+            SaveShuttleShow(Path.Combine(folder, "landing_retro.png"), LaunchWindow.Burn + LaunchWindow.Brake * 0.6, landing: true);
+            SaveShuttleShow(Path.Combine(folder, "landing_down.png"), LaunchWindow.LandingLength, landing: true);
             SaveIconSheet(Path.Combine(folder, "icons.png"));
             SaveStartForm(Path.Combine(folder, "start_form.png"), new StartChoices());
             SaveStartForm(Path.Combine(folder, "start_form_7.png"), new StartChoices { Opponents = 7 });   // the tallest it gets
@@ -364,6 +370,63 @@ namespace EmpireGame
             Place(game, new GeosynchronousSatellite(), 0, 30, 20);
             var hunter = Place(game, new ASATSatellite(), 0, 8, 25);
             hunter.TurnsToLive = 11;
+            var window = new MissionControlWindow(game, player);
+            PixelTheme.Apply(window);
+            var root = (System.Windows.FrameworkElement)window.Content;
+            root.Measure(new System.Windows.Size(window.Width - 16, double.PositiveInfinity));
+            var size = new System.Windows.Size(window.Width - 16, Math.Ceiling(root.DesiredSize.Height));
+            root.Arrange(new System.Windows.Rect(size));
+            root.UpdateLayout();
+            var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            var backdrop = new System.Windows.Media.DrawingVisual();
+            using (var context = backdrop.RenderOpen())
+                context.DrawRectangle(window.Background, null, new System.Windows.Rect(size));
+            target.Render(backdrop);
+            target.Render(root);
+            Save(target, path);
+            window.Close();
+        }
+
+        // The orbital station's shuttles: a launch to the station, or a landing, at one moment of its show
+        private static void SaveShuttleShow(string path, double seconds, bool landing)
+        {
+            var game = new Game(30, 30, 2, 0, 0, 0);
+            var station = Place(game, new OrbitalStation { Orbit = OrbitType.Vertical }, 0, 12, 12);
+            var shuttle = new Shuttle { OwnerId = 0, Position = new TilePosition(-1, -1), CarriedBy = station };
+            var troops = new LandUnit[] { new Tank { OwnerId = 0 }, new Army { OwnerId = 0 } };
+            City site = new City { OwnerId = 0, CustomName = "Avalon" };
+            LaunchWindow window;
+            if (landing)
+            {
+                var drop = new Game.ShuttleDrop { Shuttle = shuttle, OwnerId = 0, At = new TilePosition(14, 9), Place = "Carthage" };
+                drop.Landed.AddRange(troops);
+                window = new LaunchWindow(drop, "Commander");
+            }
+            else
+            {
+                shuttle.Cargo.AddRange(troops);
+                station.Docked.Add(shuttle);
+                window = new LaunchWindow(shuttle, station, site, "Commander");
+            }
+            Render(window, seconds, path);
+        }
+
+        // Mission Control with an orbital station: two shuttles docked, one with two troops aboard and one with one,
+        // and a satellite beside it
+        private static void SaveStationMissionControl(string path)
+        {
+            var game = new Game(40, 30, 2, 0, 0, 0);
+            Player player = game.Players[0];
+            player.HasHighTechnology = true;
+            var station = Place(game, new OrbitalStation { Orbit = OrbitType.RightDiagonal }, 0, 14, 9);
+            station.TurnsToLive = 17;
+            foreach (LandUnit[] load in new[] { new LandUnit[] { new Tank { OwnerId = 0 }, new Army { OwnerId = 0, IsVeteran = true } }, new LandUnit[] { new Army { OwnerId = 0 } } })
+            {
+                var shuttle = new Shuttle { OwnerId = 0, Position = new TilePosition(-1, -1), CarriedBy = station };
+                foreach (LandUnit rider in load) { rider.CarriedBy = shuttle; rider.Position = new TilePosition(-1, -1); shuttle.Cargo.Add(rider); }
+                station.Docked.Add(shuttle);
+            }
+            Place(game, new OrbitingSatellite { Orbit = OrbitType.Horizontal }, 0, 3, 4).TurnsToLive = 12;
             var window = new MissionControlWindow(game, player);
             PixelTheme.Apply(window);
             var root = (System.Windows.FrameworkElement)window.Content;

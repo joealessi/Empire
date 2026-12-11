@@ -249,6 +249,8 @@ namespace EmpireGame
                 units.Add(unit.CurrentOrders?.TargetUnit);
                 if (unit is Carrier carrier) units.AddAll(carrier.DockedAircraft);
                 if (unit is Transport transport) units.AddAll(transport.LoadedUnits);
+                if (unit is OrbitalStation station) units.AddAll(station.Docked);
+                if (unit is Shuttle shuttle) units.AddAll(shuttle.Cargo);
             }
         }
 
@@ -356,6 +358,8 @@ namespace EmpireGame
             if (unit is Bomber bomber) node["flightPath"] = Positions(bomber.FlightPath);
             if (unit is Carrier carrier) node["docked"] = units.Refs(carrier.DockedAircraft);
             if (unit is Transport transport) node["loaded"] = units.Refs(transport.LoadedUnits);
+            if (unit is OrbitalStation station) node["docked"] = units.Refs(station.Docked);
+            if (unit is Shuttle shuttle) node["cargo"] = units.Refs(shuttle.Cargo);
             return node;
         }
 
@@ -629,6 +633,8 @@ namespace EmpireGame
             if (unit is Bomber bomber) bomber.FlightPath = Positions(node["flightPath"]);
             if (unit is Carrier carrier) carrier.DockedAircraft = Pick(node["docked"], units).Cast<AirUnit>().ToList();
             if (unit is Transport transport) transport.LoadedUnits = Pick(node["loaded"], units).Cast<LandUnit>().ToList();
+            if (unit is OrbitalStation station) station.Docked = Pick(node["docked"]!, units).Cast<Shuttle>().ToList();
+            if (unit is Shuttle shuttle) shuttle.Cargo = Pick(node["cargo"]!, units).Cast<LandUnit>().ToList();
         }
 
         private static Queue<UnitProductionOrder> ReadQueue(JsonNode node)

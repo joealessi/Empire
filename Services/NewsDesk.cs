@@ -6,7 +6,7 @@ public enum NewsKind
 {
     Battle, StructureCaptured, StructureDestroyed, PlayerEliminated, HydrogenBomb,
     SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, MarketWatch,
-    RoadsOpened, HighwaysOpened, FirstSatellite, SatelliteDown
+    RoadsOpened, HighwaysOpened, FirstSatellite, SatelliteDown, OrbitalDrop, StationLost
 }
 
 /// <summary>
@@ -28,6 +28,8 @@ public class NewsEvent
     public bool Retracted;                  // a fight the player broke off: it did not happen
     public int Casualties;                  // a satellite's fall: units lost on the ground
     public bool Steered;                    // a satellite's fall: brought down on a chosen target
+    public int Aboard;                      // an orbital station lost: the troops that went with it
+    public List<int>? SeenBy;               // an orbital drop: the players who could see the square it landed on
 
     // Market Watch: each traded resource's price now, and when Market Watch last ran
     public List<(ResourceType Resource, double Now, double Before)> Prices;
@@ -152,8 +154,11 @@ public static class NewsDesk
         !item.Retracted && item.Kind switch
         {
             NewsKind.Battle => item.ActorId == humanId || item.SubjectId == humanId,
+            // A landing from orbit is news, like a battle, only to the lander and to whoever could see where it came
+            // down: telling everyone would give away what the fog of war hides
+            NewsKind.OrbitalDrop => item.ActorId == humanId || item.SeenBy?.Contains(humanId) == true,
             NewsKind.StructureCaptured or NewsKind.StructureDestroyed or NewsKind.PlayerEliminated or NewsKind.HydrogenBomb
-                or NewsKind.MarketWatch or NewsKind.FirstSatellite or NewsKind.SatelliteDown => true,   // the sky is seen by everyone
+                or NewsKind.MarketWatch or NewsKind.FirstSatellite or NewsKind.SatelliteDown or NewsKind.StationLost => true,   // the sky is seen by everyone
             _ => item.SubjectId == humanId
         };
 
@@ -230,6 +235,7 @@ public static class NewsDesk
         NewsKind.AircraftLost => NewsCommentators.Topic.AircraftLost,
         NewsKind.FirstSatellite => NewsCommentators.Topic.Space,
         NewsKind.SatelliteDown => NewsCommentators.Topic.Reentry,
+        NewsKind.StationLost => NewsCommentators.Topic.Space,
         _ => null
     };
 
@@ -306,10 +312,17 @@ public static class NewsDesk
                 string toll = item.Casualties == 0 ? "No losses are reported on the ground."
                             : item.Casualties == 1 ? "One unit on the ground was lost."
                             : $"{item.Casualties} units on the ground were lost.";
+                if (item.Aboard > 0) toll += item.Aboard == 1 ? " One soldier aboard went down with it." : $" {item.Aboard} troops aboard went down with it.";
                 return item.Steered
                     ? $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} {satellite} has been brought down out of orbit on purpose, {where}. {toll}"
                     : $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} {satellite} has fallen out of orbit, burning across the sky before coming down {where}. {toll}";
             }
+            case NewsKind.StationLost:
+                return $"ENN SPECIAL REPORT. {Capital(Possessive(subject))} orbital station has been destroyed by {Possessive(actor)} anti-satellite weapon."
+                     + (item.Aboard == 0 ? " No troops were aboard." : item.Aboard == 1 ? " One soldier aboard was lost with it." : $" {item.Aboard} troops aboard were lost with it.");
+            case NewsKind.OrbitalDrop:
+                return $"{opener} {actor} has landed troops from orbit {(item.Place != null ? $"near {item.Place}" : "in open country")}: "
+                     + $"{Count((item.SubjectUnit ?? "army").Split(','))}, brought down by shuttle.";
             case NewsKind.FirstSatellite:
                 return $"ENN SPECIAL REPORT. We interrupt this broadcast: {subject} has put the world's first satellite into orbit. "
                      + "Look up tonight. For the first time, something up there is looking back.";

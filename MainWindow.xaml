@@ -948,6 +948,9 @@
                         <TextBlock Text="🚗 Motor Pool" FontSize="14" FontWeight="Bold" Foreground="Orange" Margin="0,0,0,5"/>
                         <ListBox x:Name="MotorPoolList" Height="80" Margin="0,0,0,5" SelectionChanged="MotorPoolList_SelectionChanged"/>
                         <Button x:Name="DeployMotorButton" Content="Deploy Unit" Margin="0,0,0,10" Click="DeployMotorButton_Click"/>
+                        <!-- Shown only while a shuttle is selected: it leaves the motor pool by launch, never by Deploy -->
+                        <Button x:Name="LaunchShuttleButton" Content="🚀 Launch Shuttle" Margin="0,-6,0,10" Visibility="Collapsed"
+                                ToolTip="Take one or two land units from here up to your orbital station" Click="LaunchShuttleButton_Click"/>
 
                         <!-- Barracks -->
                         <TextBlock Text="🪖 Barracks" FontSize="14" FontWeight="Bold" Foreground="LimeGreen" Margin="0,0,0,5"/>

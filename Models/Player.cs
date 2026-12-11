@@ -190,9 +190,7 @@ public class Player
             AntiAircraft => 2,
             Spy => 3,
             Army => 1,
-            OrbitingSatellite sat => sat.VisionRadius,
-            ASATSatellite asat => asat.VisionRadius,
-            GeosynchronousSatellite geosat => geosat.VisionRadius,
+            Satellite sat => sat.VisionRadius,   // every kind carries its own; naming each left new kinds at 2
             _ => 2
         };
     }

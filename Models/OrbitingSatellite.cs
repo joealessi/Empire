@@ -19,12 +19,17 @@
         Orbit = OrbitType.Polar;
     }
 
-    public TilePosition GetNextOrbitPosition(Map map)
-    {
-        int nextX = Position.X;
-        int nextY = Position.Y;
+    public TilePosition GetNextOrbitPosition(Map map) => NextOnOrbit(Orbit, Position, map);
 
-        switch (Orbit)
+    /// <summary>The square after <paramref name="at"/> on <paramref name="orbit"/>. Static, so that the orbital
+    /// station, which follows an orbit without being an OrbitingSatellite (it must not take one of the four orbit
+    /// slots), moves by the same rule.</summary>
+    public static TilePosition NextOnOrbit(OrbitType orbit, TilePosition at, Map map)
+    {
+        int nextX = at.X;
+        int nextY = at.Y;
+
+        switch (orbit)
         {
             case OrbitType.Horizontal:
                 nextX++;

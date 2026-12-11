@@ -51,7 +51,8 @@
         // Capped: uncapped, ~17 stored tanks pushed the minimum defender score above
         // the maximum attacker score of any unit, making the base unkillable.
         int bonus = WallDefense;
-        int garrisonCount = Math.Min(Barracks.Count + MotorPool.Count, Structure.MAX_GARRISON_BONUS_UNITS);
+        // A shuttle waiting for its launch is not a defender
+        int garrisonCount = Math.Min(Barracks.Count + MotorPool.Count(u => !(u is Shuttle)), Structure.MAX_GARRISON_BONUS_UNITS);
         bonus += garrisonCount * 3;
         return bonus;
     }
@@ -123,6 +124,10 @@
         else if (unitType == typeof(Army) || unitType == typeof(Sapper) || unitType == typeof(Spy) || unitType == typeof(Miner))
         {
             return GetBarracksSpaceUsed() < MAX_BARRACKS_CAPACITY;
+        }
+        else if (unitType == typeof(Shuttle))
+        {
+            return false;   // shuttles are built at cities only (the plan's rule)
         }
         
         return true; // Other units (tanks, artillery, etc.) have no capacity limit
