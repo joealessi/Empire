@@ -83,6 +83,8 @@ namespace EmpireGame
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
             Section("A destroyed mine is gone at once", DestroyedMineIsGoneAtOnce);
+            Section("A ruined city falls to whoever fights their way in", RuinedCityFallsToTheWinner);
+            Section("An eliminated power leaves nothing behind", EliminatedPowerLeavesNothing);
             Section("A map seed gives the same map again", SeededMaps);
             Section("Save and load", SaveRoundTrip);
 
@@ -1744,6 +1746,104 @@ namespace EmpireGame
                 "a mine at 0 life does not outlast a computer player's turn");
         }
 
+
+        // The computer's attacks are private to AIController; call the one it uses
+        private static void AiAttack(Game game, Unit attacker, Unit defender) =>
+            typeof(AIController).GetMethod("ExecuteCombat", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(new AIController(game), new object[] { attacker, defender, game.Players[attacker.OwnerId] });
+
+        private static Game ThreePowers()
+        {
+            var game = new Game(12, 6, 3, 0, 0, 0);
+            for (int x = 0; x < 12; x++)
+                for (int y = 0; y < 6; y++)
+                    game.Map.GetTile(new TilePosition(x, y)).Terrain = TerrainType.Plains;
+            game.TurnNumber = 10;   // past the first rounds, when nobody can be eliminated
+            return game;
+        }
+
+        private static void RuinedCityFallsToTheWinner()
+        {
+            // Player 0's city is in ruins, a revealed spy of player 2 stands in it, and player
+            // 1's tank attacks the spy. The tank used to move in without taking the city,
+            // because the city was not the spy's. Combat is a dice roll, so try until it wins.
+            bool won = false, taken = false, unlisted = false, standing = false;
+            for (int attempt = 0; attempt < 40 && !won; attempt++)
+            {
+                Game game = ThreePowers();
+                AddCity(game, 0, 1, 1);
+                AddCity(game, 2, 10, 4);
+                Structure ruin = AddCity(game, 0, 6, 2);
+                ruin.Life = 0;
+                var spy = Place(game, new Spy { IsRevealed = true }, 2, 6, 2);
+                var tank = Place(game, new Tank(), 1, 5, 2);
+                AiAttack(game, tank, spy);
+                if (game.Players[2].Units.Contains(spy) || !game.Players[1].Units.Contains(tank)) continue;
+
+                won = true;
+                taken = ruin.OwnerId == 1 && game.Players[1].Structures.Contains(ruin) && ruin.Life == ruin.MaxLife;
+                unlisted = !game.Players[0].Structures.Contains(ruin);
+                standing = tank.Position.Equals(ruin.Position);
+            }
+            Check(won && taken && unlisted && standing,
+                "a tank that beats another power's spy in a ruined city moves in and takes the city from its owner");
+
+            // A winner that cannot enter the tile does not take it from where it stands
+            bool sank = false, kept = false;
+            for (int attempt = 0; attempt < 40 && !sank; attempt++)
+            {
+                Game game = ThreePowers();
+                for (int y = 0; y < 6; y++)
+                    for (int x = 7; x < 12; x++) game.Map.GetTile(new TilePosition(x, y)).Terrain = TerrainType.Ocean;
+                AddCity(game, 0, 1, 1);
+                Structure ruin = AddCity(game, 0, 6, 2);
+                ruin.Life = 0;
+                var army = Place(game, new Army(), 0, 6, 2);
+                var battleship = Place(game, new Battleship(), 1, 7, 2);
+                AiAttack(game, battleship, army);
+                if (game.Players[0].Units.Contains(army)) continue;
+
+                sank = true;
+                kept = ruin.OwnerId == 0 && battleship.Position.Equals(new TilePosition(7, 2));
+            }
+            Check(sank && kept, "a battleship that shells the defender out of a ruined coastal city does not capture it from the sea");
+        }
+
+        private static void EliminatedPowerLeavesNothing()
+        {
+            // Player 2's last army dies to player 1's tank while player 2 still owns a mine.
+            // It was marked eliminated with the mine left on the map and in its list.
+            bool won = false, gone = false;
+            for (int attempt = 0; attempt < 40 && !won; attempt++)
+            {
+                Game game = ThreePowers();
+                AddCity(game, 0, 1, 1);
+                AddCity(game, 1, 1, 4);
+                var mine = new Mine(ResourceType.Steel) { StructureId = 950 + attempt, OwnerId = 2, Position = new TilePosition(10, 1) };
+                game.Players[2].Structures.Add(mine);
+                game.Map.GetTile(mine.Position).Structure = mine;
+                var army = Place(game, new Army(), 2, 6, 3);
+                var tank = Place(game, new Tank(), 1, 5, 3);
+                AiAttack(game, tank, army);
+                if (game.Players[2].Units.Contains(army)) continue;
+
+                won = true;
+                Player out2 = game.Players[2];
+                gone = out2.HasBeenEliminated && out2.Structures.Count == 0 && game.Map.GetTile(mine.Position).Structure == null;
+            }
+            Check(won && gone, "a power whose last unit dies in battle is eliminated, and its mines go with it");
+
+            // The end-of-round sweep follows the same rule
+            Game swept = ThreePowers();
+            AddCity(swept, 0, 1, 1);
+            AddCity(swept, 1, 1, 4);
+            var lone = new Mine(ResourceType.Oil) { StructureId = 999, OwnerId = 2, Position = new TilePosition(10, 1) };
+            swept.Players[2].Structures.Add(lone);
+            swept.Map.GetTile(lone.Position).Structure = lone;
+            swept.CheckForEliminatedPlayers();
+            Check(swept.Players[2].HasBeenEliminated && swept.Players[2].Structures.Count == 0 && swept.Map.GetTile(lone.Position).Structure == null,
+                "a power left with only a mine is eliminated at the end of the round, and the mine is abandoned");
+        }
 
         private static void SteelOilAndTheMarket()
         {

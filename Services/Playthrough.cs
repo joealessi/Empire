@@ -353,7 +353,11 @@ namespace EmpireGame
                             if (moved)
                                 Flag($"A {unit.GetName()} stands on {tile.Terrain}, which its own CanMoveOn rule says it cannot enter", $"{name} at {Where(unit)}; it was {before}");
                         }
-                        if (unit is LandUnit && tile.Structure != null && tile.Structure.OwnerId != unit.OwnerId && !(tile.Structure is Mine))
+                        // An unrevealed spy is meant to stand in enemy cities (see "Known and meant" in
+                        // CLAUDE.md). Once the AI's combat capture was fixed, every remaining hit of this
+                        // check in a full set of games (1,422 of them) was a hidden spy, so they are left out.
+                        if (unit is LandUnit && !(unit is Spy { IsRevealed: false })
+                            && tile.Structure != null && tile.Structure.OwnerId != unit.OwnerId && !(tile.Structure is Mine))
                             Flag("A land unit stands on an enemy city or base that still belongs to the enemy", $"{name} on {tile.Structure.GetName()} at {Where(unit)}");
                         if (unit is AirUnit flier)
                         {

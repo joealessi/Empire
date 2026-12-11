@@ -156,7 +156,7 @@ icon is unchanged.
 
 ## Core Game Systems
 
-**Turn flow**: `Game.NextTurn()` advances the player index; when a full round completes, `ProcessTurnMechanics()` runs: remove destroyed mines → `UpdateSupplyLines()` → `UpdateSiegeStatus()` → per-player (sentry checks, resource income, air fuel burn, movement restore, automatic orders, sapper building, dead-unit cleanup, structure healing, production and populace growth) → rehome-transit orders → `CheckForEliminatedPlayers()`. AI players receive income scaled by `Game.AIIncomeMultiplier` (0.75–1.5 by difficulty, from `GameSettings.GetAIBonusMultiplier`); that is the only thing difficulty changes in the engine.
+**Turn flow**: `Game.NextTurn()` advances the player index; when a full round completes, `ProcessTurnMechanics()` runs: remove destroyed mines → `UpdateSupplyLines()` → `UpdateSiegeStatus()` → per-player (sentry checks, resource income, air fuel burn, movement restore, automatic orders, sapper building, dead-unit cleanup, structure healing, production and populace growth) → rehome-transit orders → satellites age and move. Elimination is not in this list: `CheckForEliminatedPlayers()` runs at the end of each computer player's turn, so a power whose last unit (a satellite burning up, say) goes in the round's mechanics is marked out one turn later. AI players receive income scaled by `Game.AIIncomeMultiplier` (0.75–1.5 by difficulty, from `GameSettings.GetAIBonusMultiplier`); that is the only thing difficulty changes in the engine.
 
 **Economy**: Income comes from owned structures and Mines built on resource tiles, but only if a supply line connects the mine to the owner's network. A city or base standing on a resource tile is paid that tile's yield, as a mine there would be (a mine cannot be built on an occupied tile, so the resource used to be lost); siege stops it with the rest of the structure's income, and uranium needs High Technology. All of this is `Player.StructureYields`, the one place for what a structure makes: income adds up its paying lines, and the structure panel shows each line as a chip (struck through with the reason when not paid). Sappers can disrupt supply lines (a disrupting sapper is immobilized). Connected mines transfer to the victor when their city/base is captured.
 
@@ -425,9 +425,23 @@ two games repeat the first two with `Upkeep.Suspended`, to tell what upkeep chan
 window: the move, attack and capture code in `MainWindow` is not exercised. Fights are not seeded, so two runs
 differ. An anomaly is a question; check the code before treating it as a defect. Known and meant: an unrevealed
 spy shares tiles with enemy units and stands in enemy cities; a city or base at 0 life stays its owner's until a
-unit walks in and takes it. A mine at 0 life is different: it is destroyed, and is removed at once wherever that
+unit walks in and takes it. The audit leaves out unrevealed spies when it looks for land units on enemy cities. A mine at 0 life is different: it is destroyed, and is removed at once wherever that
 happens (`Game.RemoveDestroyedMines`, called by the window, the AI's attack and the bombing run), not left for
 the end of the round.
+
+**Capture and elimination rules** (both found by the playthrough, both in the self-test). *Capture:* an enemy city
+or base at 0 life falls to the unit that enters it, whoever the beaten defender belonged to. The AI's
+`ExecuteCombat` used to capture only when the structure was the defender's owner's, so a tank that killed a third
+power's spy in a ruined city moved in and stood on a city still the enemy's; it also captured before checking the
+winner could enter, so a warship took a ruined port from the sea. It now captures only after advancing, charges
+the loss (garrison, connected mines, elimination) to the structure's owner. `MoveToward` and the window's three
+capture paths already used the owner rule. The window's unit-against-unit attack does not check `CanUnitEnter`
+before advancing, so a player's warship may still move onto a ruined coastal city; the playthrough does not run
+that code. *Elimination:* every place that eliminates a player calls
+`Game.MarkEliminated` (`CheckForEliminatedPlayers`, run at the end of each computer turn, and the AI's battle results); never set
+`HasBeenEliminated` by hand. `IsPlayerEliminated` does not count mines, so a power whose last unit died with a
+remote mine left was marked out still owning it. An eliminated power's mines are abandoned: removed from the map
+and its list, which frees the resource for another power's miner. There is no neutral owner to give them to.
 
 **Art styles: Classic and Pixel** (`Services/Art.cs`). Pixel is 16-pixel art from four CC0 Kenney packs in
 `Resources/Pixel` (Tiny Battle, Tiny Town, Pixel Shmup, Kenney Fonts), each folder with its License.txt; only the
