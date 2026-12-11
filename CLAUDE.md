@@ -52,7 +52,25 @@ The AI ferries through `AIController.HandleFerrying`: it numbers the land masses
 
 **Map navigation.** All zooming goes through `MainWindow.SetZoom`, which rebuilds the renderer for the new tile size and then restores the scroll position so the map point under the anchor (the pointer for the wheel, the viewport centre otherwise) stays put; it refuses to zoom while a unit is sliding or an AI replay is running, because elements on the effects layer are placed in pixels of the current tile size. The mouse wheel zooms (it no longer scrolls), the middle button drags the map, and so does the left button once the pointer has moved `DragThreshold` (6 px) with it held, and the arrow keys scroll three tiles. Because of that drag, a left click on the map acts when the button comes *up* without a drag (`MapScrollViewer_PreviewMouseUp` → `HandleMapLeftClick`); `MapCanvas` has no `MouseLeftButtonDown` handler, and giving it one again would make every drag start by selecting, moving or attacking. The minimap (`MapRenderer.RenderMinimap`, two pixels a tile, redrawn with every `RenderMap`) shows what the player knows of the map; `UpdateMinimapViewport` keeps its white box in step with the scroll position, and clicking or dragging on it re-centres the view. The map is still one bitmap of the whole map: at 150×150 tiles and 64 px that is about 350 MB, and drawing only the visible part remains undone.
 
-**Resources toggle** (top bar, off by default; `MapRenderer.ShowResources`). Every resource the player has seen,
+**Resource icons** (`Services/ResourceArt.Icon`, the one place that picks them). Pixel style: `sprites.json`
+"resources", the packs' coin (Tiny Town 93) and fuel can (Tiny Battle 192), and a steel ingot and uranium canister
+drawn in `PixelPainter`; shown at whole multiples of 16 (16 in the top bar and chips, 32 in the Economy window, half a
+tile on the map). Classic: `ResourceDefinition.IconPath`. The top bar, yield chips, Economy window and map all ask it,
+and the top bar is rebuilt when the style changes.
+
+**Top bar.** A wrapping row (`WrapPanel`): turn, player and resource chips first, then each button on its own, so on a
+narrow screen the buttons move to a second line instead of being drawn over the chips (in the old two-column grid the
+Market button already covered a chip, and icons made every button wider). Buttons carry an icon from the game's own
+vector set (`MainWindow.IconLabel`, `LabelTopBarButtons`; Themes/Icons.xaml): no icon pack was needed.
+
+**Economy window** (top-bar Economy button;`Services/Economy.cs` builds the lines, `EconomyWindow` lays them out).
+A card per resource: income by source ("1 – City", "2 – Mines", "1 – City on oil", stopped lines faded with the
+reason), then upkeep by unit type ("3 – Armies Free", "2 – Tanks −0.8"). Built only from
+`Player.StructureYields` and `Upkeep.Assess`, the same sources the top bar adds up, so a card's total always
+equals the chip's "+income −upkeep"; the self-test checks that. Units a home keeps for nothing are listed once,
+under gold, as Free. Nothing in it changes the game.
+
+**Resources toggle** (top bar, off by default;`MapRenderer.ShowResources`). Every resource the player has seen,
 explored tiles included (fainter), gets a frame in the resource's colour and a badge in the top-right corner (a
 dark disc, a rim in that colour, the icon), drawn after the units so a unit on a deposit no longer hides it.
 Uranium only with High Technology. The badge stays inside its tile (`DrawResourceHighlight`). The always-on small

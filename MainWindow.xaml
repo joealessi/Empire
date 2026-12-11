@@ -126,13 +126,11 @@
 
             <!-- Top Info Bar -->
             <Border Grid.Row="0" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel Grid.Column="0" Orientation="Horizontal">
+                <!-- A wrapping row: on a wide screen one line; when the buttons do not fit beside the turn,
+                     player and resources they move to a second line. In a fixed two-column grid they were
+                     drawn over the resource chips instead (the icons made the buttons wider still). -->
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,16,0" MinHeight="30">
                         <TextBlock x:Name="TurnNumberText" Text="Turn 1" FontSize="16" FontWeight="Bold" Foreground="White" Margin="0,0,20,0"/>
                         <TextBlock x:Name="CurrentPlayerText" Text="Player 0" FontSize="16" Foreground="LightBlue" Margin="0,0,20,0"/>
 
@@ -140,26 +138,29 @@
                         <StackPanel x:Name="ResourcePanel" Orientation="Horizontal"/>
                     </StackPanel>
 
-                    <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <Button x:Name="MarketButton" Content="Market" Height="30" Padding="12,0" Margin="0,0,14,0"
+                    <!-- The buttons sit straight in the wrapping row, so each moves down on its own when there is no room -->
+                        <Button x:Name="EconomyButton" Content="Economy" Height="30" Padding="10,0" Margin="0,2,6,2"
+                                Click="EconomyButton_Click" ToolTip="Where each resource's income comes from and its upkeep goes, a turn"/>
+                        <Button x:Name="MarketButton" Content="Market" Height="30" Padding="10,0" Margin="0,2,8,2"
                                 Click="MarketButton_Click" ToolTip="Trade steel, oil and uranium for gold (needs the Market civic upgrade)"/>
-                        <Button x:Name="SaveGameButton" Content="Save" Height="30" Padding="12,0" Margin="0,0,6,0"
+                        <Button x:Name="SaveGameButton" Content="Save" Height="30" Padding="10,0" Margin="0,2,6,2"
                                 Click="SaveGameButton_Click" ToolTip="Save this game to a file"/>
-                        <Button x:Name="LoadGameButton" Content="Load" Height="30" Padding="12,0" Margin="0,0,14,0"
+                        <Button x:Name="LoadGameButton" Content="Load" Height="30" Padding="10,0" Margin="0,2,8,2"
                                 Click="LoadGameButton_Click" ToolTip="Load a saved game"/>
-                        <Button x:Name="ToggleGridButton" Content="Grid" Height="30" Padding="12,0" Margin="0,0,14,0"
+                        <Button x:Name="ToggleGridButton" Content="Grid" Height="30" Padding="10,0" Margin="0,2,8,2"
                                 Click="ToggleGridButton_Click" ToolTip="Show or hide the tile grid"/>
-                        <Button x:Name="ToggleResourcesButton" Content="Resources" Height="30" Padding="12,0" Margin="0,0,14,0"
+                        <Button x:Name="ToggleResourcesButton" Content="Resources" Height="30" Padding="10,0" Margin="0,2,8,2"
                                 Click="ToggleResourcesButton_Click" ToolTip="Mark every resource you have seen, large and above any unit standing on it"/>
-                        <Button x:Name="ToggleMinimapButton" Content="Map" Height="30" Padding="12,0" Margin="0,0,14,0"
+                        <Button x:Name="ToggleMinimapButton" Content="Map" Height="30" Padding="10,0" Margin="0,2,8,2"
                                 Click="ToggleMinimapButton_Click" ToolTip="Show or hide the minimap"/>
-                        <Button x:Name="ToggleArtButton" Content="Pixel" Height="30" Padding="12,0" Margin="0,0,14,0"
+                        <Button x:Name="ToggleArtButton" Content="Pixel" Height="30" Padding="10,0" Margin="0,2,8,2"
                                 Click="ToggleArtButton_Click" ToolTip="Switch between the classic pictures and pixel art"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
                         <Button x:Name="ZoomOutButton" Content="-" Width="30" Height="30" Click="ZoomOutButton_Click" Margin="0,0,5,0" Style="{StaticResource StepperButton}"/>
                         <TextBlock x:Name="ZoomLevelText" Text="32px" FontSize="14" Foreground="White" VerticalAlignment="Center" Margin="5,0"/>
                         <Button x:Name="ZoomInButton" Content="+" Width="30" Height="30" Click="ZoomInButton_Click" Margin="5,0,0,0" Style="{StaticResource StepperButton}"/>
                     </StackPanel>
-                </Grid>
+                </WrapPanel>
             </Border>
             <!-- Map ScrollViewer -->
             <ScrollViewer x:Name="MapScrollViewer" Grid.Row="1" 

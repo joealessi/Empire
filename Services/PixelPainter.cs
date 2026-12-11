@@ -12,7 +12,8 @@ namespace EmpireGame
     /// its grey ramp from dark to light, 'w' white, 'b'/'B' the cyan of water and windows. Greys written
     /// as '2', '3' and '4' are the paint that takes the owner's colour (see PixelArt); '1' and the rest do
     /// not. Terrain letters: 'g' grass, 'G' dark grass, 'h' light grass, 'd' deep green, 'k' and 'K' earth,
-    /// 'r' rock, 'R' light rock, 'n' snow. '.' is transparent.
+    /// 'r' rock, 'R' light rock, 'n' snow. For the resource icons: 'v' and 'V' uranium green, 'y' warning yellow,
+    /// 'x' near black. '.' is transparent.
     ///
     /// To add one: a grid of 16 rows of 16 characters under its name, and "painted:Name" in sprites.json.
     /// The self-test fails on a grid of the wrong size or an unknown letter.
@@ -25,13 +26,53 @@ namespace EmpireGame
             ['o'] = 0xFF3F2631, ['1'] = 0xFF52607C, ['2'] = 0xFF677794, ['3'] = 0xFF8B9BB4, ['4'] = 0xFFC0CBDC,
             ['w'] = 0xFFFFFFFF, ['b'] = 0xFF46C4E4, ['B'] = 0xFFD9F7FF,
             ['g'] = 0xFF84C669, ['G'] = 0xFF65A556, ['h'] = 0xFF8BD87D, ['d'] = 0xFF439545,
-            ['k'] = 0xFFBD8A5A, ['K'] = 0xFF8E5F3E, ['r'] = 0xFF8B8B96, ['R'] = 0xFFB4B6C2, ['n'] = 0xFFF2F6FA
+            ['k'] = 0xFFBD8A5A, ['K'] = 0xFF8E5F3E, ['r'] = 0xFF8B8B96, ['R'] = 0xFFB4B6C2, ['n'] = 0xFFF2F6FA,
+            ['v'] = 0xFF6FC23A, ['V'] = 0xFFA8EE6C, ['y'] = 0xFFF4CE46, ['x'] = 0xFF2A2A30
         };
 
         private const string TeamLetters = "234";
 
         internal static readonly Dictionary<string, string[]> Grids = new Dictionary<string, string[]>
         {
+            // Resource icons the packs lack (gold and oil come from the packs: a coin and a fuel can)
+            ["Steel"] = new[]
+            {
+                "................",
+                "................",
+                "................",
+                "....oooooooo....",
+                "...o4w44444Ro...",
+                "..o4444444443o..",
+                ".oooooooooooooo.",
+                ".o333333333332o.",
+                ".o333333333322o.",
+                ".o333333333322o.",
+                ".oooooooooooooo.",
+                "................",
+                "................",
+                "................",
+                "................",
+                "................",
+            },
+            ["Uranium"] = new[]
+            {
+                "................",
+                "....oooooooo....",
+                "...o11111111o...",
+                "...oooooooooo...",
+                "...ovVVVVVVvo...",
+                "...ovyyyyyyvo...",
+                "...ovyxxyyxvo...",
+                "...ovyxxxxyvo...",
+                "...ovyyxxyyvo...",
+                "...ovyxyyxyvo...",
+                "...ovyyyyyyvo...",
+                "...ovvvvvvvvo...",
+                "...oooooooooo...",
+                "...o11111111o...",
+                "....oooooooo....",
+                "................",
+            },
             ["Transport"] = new[]
             {
                 "................",

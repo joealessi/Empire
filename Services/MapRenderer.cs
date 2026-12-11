@@ -666,31 +666,30 @@ namespace EmpireGame
             float cx = x0 + tileSize - radius - frame * 2, cy = y0 + radius + frame * 2;
             FillDisc(pBackBuffer, stride, cx, cy, radius, Color.FromRgb(18, 22, 32), alpha * 0.92f);
             DrawRing(pBackBuffer, stride, cx, cy, radius - 0.5f, Math.Max(1.5f, tileSize / 20f), rim, alpha);
-            BitmapSource icon = resource switch
-            {
-                ResourceType.Oil => oilIcon,
-                ResourceType.Uranium => uraniumIcon,
-                _ => steelIcon
-            };
+            BitmapSource? icon = ResourceIconFor(resource);
             int box = (int)(radius * 1.35f);
             if (icon != null && box >= 4)
                 RenderSprite(pBackBuffer, stride, icon, (int)(cx - box / 2f), (int)(cy - box / 2f), box, box);
         }
 
-        private unsafe void RenderResourceIcon(IntPtr pBackBuffer, int stride, int tileX, int tileY, ResourceType resource)
-        {
-            BitmapSource icon = resource switch
+        // The icon a resource is drawn with on the map: the pixel one in Pixel style, the classic one otherwise
+        private BitmapSource? ResourceIconFor(ResourceType resource) =>
+            (Pixel ? PixelArt.ResourceIcon(resource) : null) ?? resource switch
             {
                 ResourceType.Oil     => oilIcon,
                 ResourceType.Uranium => uraniumIcon,
                 _                    => steelIcon
             };
 
+        private unsafe void RenderResourceIcon(IntPtr pBackBuffer, int stride, int tileX, int tileY, ResourceType resource)
+        {
+            BitmapSource? icon = ResourceIconFor(resource);
+
             if (icon == null)
                 return;
 
-            // Calculate position (top-right corner of tile)
-            int iconDisplaySize = Math.Min(16, tileSize - 4);
+            // Calculate position (top-right corner of tile). A pixel icon is half the tile, a whole-number scale.
+            int iconDisplaySize = Pixel ? Math.Max(8, tileSize / 2) : Math.Min(16, tileSize - 4);
             int destX = tileX * tileSize + tileSize - iconDisplaySize - 2;
             int destY = tileY * tileSize + 2;
 
