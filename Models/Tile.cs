@@ -17,10 +17,27 @@ public class Tile
     public List<Unit> Units { get; set; }
     public bool HasBridge { get; set; }
     public string BridgeName { get; set; }
-    
+
+    /// <summary>Whose road runs across this tile, -1 for none; laid by Roads.Update. See Services/Roads.cs.</summary>
+    public int RoadOwnerId { get; set; } = -1;
+
+    /// <summary>True when the road here is a highway.</summary>
+    public bool IsHighway { get; set; }
+
+    /// <summary>True when the unit is a land unit on its own empire's road: only the owner's units use roads.
+    /// Not on a city or base that has changed hands since the roads were last laid (they are laid again at
+    /// the end of the round): a lost city's road must not carry its old owner's units in.</summary>
+    public bool HasRoadFor(Unit unit) => RoadOwnerId >= 0 && unit is LandUnit && unit.OwnerId == RoadOwnerId
+                                         && (Structure == null || Structure.OwnerId == RoadOwnerId);
+
     // Movement cost by terrain type
     public double GetMovementCost(Unit unit)
     {
+        // On its own road a land unit pays the road's price, whatever the ground (a road is laid on
+        // water only where there is a bridge)
+        if (unit != null && HasRoadFor(unit))
+            return IsHighway ? Roads.HighwayCost : Roads.RoadCost;
+
         // Bridges make water crossable for land units
         if (HasBridge && unit is LandUnit)
         {
@@ -53,7 +70,7 @@ public class Tile
     }
 
     // What the ground itself costs to cross, whoever is crossing
-    private double TerrainCost => Terrain switch
+    internal double TerrainCost => Terrain switch
     {
         TerrainType.Plains => 1.0,
         TerrainType.Land => 1.0,
@@ -117,7 +134,8 @@ public class Tile
     /// could enter any land tile, a mountain cost a tank its whole 3 movement and no
     /// more, and tanks were deployed from motor pools straight onto mountains.
     /// </summary>
-    private bool LandUnitMayStand(Unit unit) => Structure != null || unit.CanMoveOn(Terrain);
+    /// Its own road waives it too: a road over a mountain is passable to the owner's vehicles.
+    private bool LandUnitMayStand(Unit unit) => Structure != null || HasRoadFor(unit) || unit.CanMoveOn(Terrain);
 
     public bool CanUnitEnter(Unit unit)
     {

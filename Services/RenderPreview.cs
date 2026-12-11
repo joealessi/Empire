@@ -37,6 +37,7 @@ namespace EmpireGame
             }
 
             SavePixelPreviews(folder);
+            SaveRoadPreviews(folder);
 
             SaveCombatWindow(Path.Combine(folder, "combat_window.png"));
             SaveIconSheet(Path.Combine(folder, "icons.png"));
@@ -56,7 +57,34 @@ namespace EmpireGame
         }
 
         /// <summary>
-        /// The Pixel art style: the sample map at each pixel zoom level and in its second idle frame,
+        /// Roads and highways on the sample map, in both styles: roads_classic_32.png and roads_pixel_16/32/64.png.
+        /// Separate stills, so the ones without roads stay comparable with earlier runs. A road runs along the
+        /// south of the island with a branch up through the forest and over the hills; the eastern half is a
+        /// highway, one tile of it crossing a mountain.
+        /// </summary>
+        private static void SaveRoadPreviews(string folder)
+        {
+            Game game = BuildSampleGame();
+            void Lay(int x, int y, bool highway)
+            {
+                Tile tile = game.Map.GetTile(new TilePosition(x, y));
+                tile.RoadOwnerId = 0;
+                tile.IsHighway = highway;
+            }
+            for (int x = 3; x <= 21; x++) Lay(x, 11, x >= 12);
+            for (int i = 1; i <= 6; i++) Lay(8 - i / 2, 11 - i, false);   // a winding branch north, west of the lake
+            Lay(16, 10, true); Lay(17, 9, true);                                    // a short highway spur
+            game.Map.GetTile(new TilePosition(17, 9)).Terrain = TerrainType.Mountain;
+            game.Map.RefreshRoadSummary();
+
+            Save(new MapRenderer(game, 32, ArtStyle.Classic).RenderMap(game.Players[0]), Path.Combine(folder, "roads_classic_32.png"));
+            if (!PixelArt.Available) return;
+            foreach (int tileSize in new[] { 16, 32, 64 })
+                Save(new MapRenderer(game, tileSize, ArtStyle.Pixel).RenderMap(game.Players[0]), Path.Combine(folder, $"roads_pixel_{tileSize}.png"));
+        }
+
+        /// <summary>
+        /// The Pixel art style: the sample map at each pixel zoom leveland in its second idle frame,
         /// a contact sheet of every piece in every owner's colours (pixel_sprites.png), and the combat
         /// and main windows drawn in the style. Classic stays the style in force afterwards.
         /// </summary>

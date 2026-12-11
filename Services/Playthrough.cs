@@ -156,7 +156,7 @@ namespace EmpireGame
         private static string Standing(Game game, int round) =>
             $"round {round,3}: " + string.Join(" | ", game.Players.Select(p =>
                 $"{p.Name}: {p.Structures.Count(s => s is City)}c {p.Structures.Count(s => s is Base)}b {p.Structures.Count(s => s is Mine)}m, " +
-                $"{p.Units.Count}u, gold {p.Gold} steel {p.Steel} oil {p.Oil}{(p.HasMarket ? " M" : "")}{(p.InDeficit ? " DEFICIT" : "")}{(p.HasBeenEliminated ? " (out)" : "")}"))
+                $"{p.Units.Count}u, gold {p.Gold} steel {p.Steel} oil {p.Oil}{(p.HasMarket ? " M" : "")}{(p.HasHighways ? " RH" : p.HasRoads ? " R" : "")}{(p.InDeficit ? " DEFICIT" : "")}{(p.HasBeenEliminated ? " (out)" : "")}"))
             + " || market: " + string.Join(", ", Market.Traded.Select(r => $"{Market.Name(r)} {game.MarketStock(r)} @ {Market.SellPrice(game, r):0.00}"));
 
         // ───────────────────────── the human seat ─────────────────────────
@@ -330,7 +330,8 @@ namespace EmpireGame
                         if (!tile.Units.Contains(unit)) Flag("A unit has a map position but is not on that tile", $"{name} at {Where(unit)}");
                         if (storedSomewhere.Contains(unit)) continue;   // reported above
                         if (unit.CarriedBy != null) Flag("A unit aboard a vessel also has a position on the map", $"{name} at {Where(unit)}");
-                        if (!(unit is AirUnit) && !(unit is Satellite) && !unit.CanMoveOn(tile.Terrain) && !tile.HasBridge && tile.Structure == null)
+                        if (!(unit is AirUnit) && !(unit is Satellite) && !unit.CanMoveOn(tile.Terrain) && !tile.HasBridge && tile.Structure == null
+                            && !tile.HasRoadFor(unit))   // its own road opens a mountain to a vehicle
                         {
                             string before = log.LastSeen.TryGetValue(unit, out var seen)
                                 ? (seen.At.X < 0 ? $"off the map {seen.When}" : $"at ({seen.At.X},{seen.At.Y}) on {game.Map.GetTile(seen.At).Terrain} {seen.When}")

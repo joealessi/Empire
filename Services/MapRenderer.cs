@@ -582,6 +582,10 @@ namespace EmpireGame
             if (ShowGrid)
                 DrawGridLines(destination, stride);
 
+            // Roads and highways lie on the ground: after the grid, under the resource icon, bridge and pieces
+            if (visibility != VisibilityLevel.Hidden && tile.RoadOwnerId >= 0)
+                RenderRoad(destination, stride, tileX, tileY, tile, visibility == VisibilityLevel.Explored);
+
             // Render resource icons BEFORE units (so units render on top).
             // Uranium is hidden until the viewing player has High Technology.
             if (visibility == VisibilityLevel.Visible && tile.Resource != ResourceType.None)
@@ -922,6 +926,11 @@ namespace EmpireGame
                         else
                         {
                             color = GetTerrainColor(tile.Terrain);
+                            if (tile.RoadOwnerId >= 0)   // a road shows as a paler dot, a highway a greyer one
+                            {
+                                Color paving = tile.IsHighway ? Color.FromRgb(150, 150, 160) : Color.FromRgb(214, 190, 140);
+                                color = Color.FromRgb((byte)((color.R + paving.R * 2) / 3), (byte)((color.G + paving.G * 2) / 3), (byte)((color.B + paving.B * 2) / 3));
+                            }
                             if (visibility == VisibilityLevel.Explored)
                                 color = Color.FromRgb((byte)(color.R / 2), (byte)(color.G / 2), (byte)(color.B / 2));
                             else if (tile.Structure != null)
@@ -1395,6 +1404,108 @@ namespace EmpireGame
         }
 
         // A plank deck with rails, laid across the water in the direction of the land it joins.
+        // ───────── roads ─────────
+
+        // Road colours: a narrow light-brown track with darker edges; a highway twice as wide, dark grey
+        // asphalt with a dashed yellow line. Different in width, colour and marking, so the two read apart at
+        // every zoom, and neither looks like any terrain.
+        private static readonly Color RoadFill = Color.FromRgb(214, 178, 122), RoadEdge = Color.FromRgb(128, 94, 58);
+        private static readonly Color HighwayFill = Color.FromRgb(74, 76, 86), HighwayEdge = Color.FromRgb(34, 34, 40),
+                                      HighwayLine = Color.FromRgb(244, 206, 70);
+
+        /// <summary>
+        /// A road tile: a band from the tile's centre toward each of its eight neighbours that carries the same
+        /// owner's road, or a small patch when it has none. Drawn at the art's resolution, 16 to a tile in Pixel
+        /// style so it steps in whole source pixels like everything else, the full tile size in Classic, and
+        /// kept inside the tile (a partial redraw must equal a full render).
+        /// </summary>
+        private unsafe void RenderRoad(byte* tileOrigin, int stride, int tileX, int tileY, Tile tile, bool dimmed)
+        {
+            // Which of the eight neighbours carry the same owner's road: one bit each
+            int mask = 0, bit = 0;
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    if (dx == 0 && dy == 0) continue;
+                    var near = new TilePosition(tileX + dx, tileY + dy);
+                    if (game.Map.IsValidPosition(near) && game.Map.GetTile(near).RoadOwnerId == tile.RoadOwnerId) mask |= 1 << bit;
+                    bit++;
+                }
+
+            // Made once per shape and kept: a shape is the neighbours, the kind of road and the fog
+            int key = mask | (tile.IsHighway ? 1 << 8 : 0) | (dimmed ? 1 << 9 : 0);
+            if (!roadBlocks.TryGetValue(key, out uint[]? block))
+                roadBlocks[key] = block = RoadBlock(mask, tile.IsHighway, dimmed);
+
+            for (int py = 0; py < tileSize; py++)
+            {
+                uint* row = (uint*)(tileOrigin + (long)py * stride);
+                for (int px = 0; px < tileSize; px++)
+                {
+                    uint colour = block[py * tileSize + px];
+                    if (colour != 0) row[px] = colour;
+                }
+            }
+        }
+
+        private readonly Dictionary<int, uint[]> roadBlocks = new Dictionary<int, uint[]>();
+
+        // One road shape at the tile size (0 where there is no road), worked out on the art's grid
+        private uint[] RoadBlock(int mask, bool highway, bool dimmed)
+        {
+            int res = Pixel ? Art.PixelSource : tileSize;      // 16 in Pixel style: the road steps in source pixels
+            double unit = tileSize / (double)res;
+            double c = res / 2.0;
+            double half = res * (highway ? 0.17 : 0.09), edge = Math.Max(1.0, res / 16.0);
+            double lineHalf = Math.Max(0.5, res / 32.0), dash = res / 8.0;
+
+            // The ends of the bands: the middle of a side, or a corner for a diagonal neighbour
+            var ends = new List<(double x, double y)>();
+            int bit = 0;
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    if (dx == 0 && dy == 0) continue;
+                    if ((mask & (1 << bit)) != 0) ends.Add((c + dx * c, c + dy * c));
+                    bit++;
+                }
+
+            uint Pack(Color k)
+            {
+                double f = dimmed ? 0.55 : 1.0;
+                return 0xFF000000u | ((uint)(k.R * f) << 16) | ((uint)(k.G * f) << 8) | (uint)(k.B * f);
+            }
+            uint fill = Pack(highway ? HighwayFill : RoadFill), rim = Pack(highway ? HighwayEdge : RoadEdge), line = Pack(HighwayLine);
+
+            var block = new uint[tileSize * tileSize];
+            for (int gy = 0; gy < res; gy++)
+                for (int gx = 0; gx < res; gx++)
+                {
+                    double px = gx + 0.5, py = gy + 0.5;
+                    double best = double.MaxValue, along = 0;
+                    if (ends.Count == 0)
+                        best = Math.Sqrt((px - c) * (px - c) + (py - c) * (py - c)) - half * 0.6;   // a lone patch
+                    foreach (var (ex, ey) in ends)
+                    {
+                        double vx = ex - c, vy = ey - c, len2 = vx * vx + vy * vy;
+                        double t = Math.Clamp(((px - c) * vx + (py - c) * vy) / len2, 0, 1);
+                        double qx = c + t * vx - px, qy = c + t * vy - py, d = Math.Sqrt(qx * qx + qy * qy);
+                        if (d < best) { best = d; along = t * Math.Sqrt(len2); }
+                    }
+                    if (best > half) continue;
+
+                    uint colour = best > half - edge ? rim : fill;
+                    if (highway && ends.Count > 0 && best <= lineHalf && (int)Math.Floor(along / dash) % 2 == 0) colour = line;
+
+                    int x0 = (int)Math.Round(gx * unit), x1 = (int)Math.Round((gx + 1) * unit);
+                    int y0 = (int)Math.Round(gy * unit), y1 = (int)Math.Round((gy + 1) * unit);
+                    for (int sy = y0; sy < y1; sy++)
+                        for (int sx = x0; sx < x1; sx++)
+                            block[sy * tileSize + sx] = colour;
+                }
+            return block;
+        }
+
         private unsafe void RenderBridge(IntPtr pBackBuffer, int stride, int tileX, int tileY, bool dimmed)
         {
             float ox = tileX * tileSize, oy = tileY * tileSize, ts = tileSize;

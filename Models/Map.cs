@@ -153,7 +153,7 @@
         var fScore = new Dictionary<TilePosition, double>();
         
         gScore[start] = 0;
-        fScore[start] = Heuristic(start, goal);
+        fScore[start] = Heuristic(start, goal, unit);
         openSet.Add(new PathNode(start, fScore[start]));
         
         while (openSet.Count > 0)
@@ -185,7 +185,7 @@
                 {
                     cameFrom[neighbor.Position] = current.Position;
                     gScore[neighbor.Position] = tentativeGScore;
-                    fScore[neighbor.Position] = tentativeGScore + Heuristic(neighbor.Position, goal);
+                    fScore[neighbor.Position] = tentativeGScore + Heuristic(neighbor.Position, goal, unit);
                     
                     openSet.Add(new PathNode(neighbor.Position, fScore[neighbor.Position]));
                 }
@@ -219,14 +219,34 @@
         return dx == 1 && dy == 1;
     }
 
-    private int Heuristic(TilePosition a, TilePosition b)
+    private double Heuristic(TilePosition a, TilePosition b) => Heuristic(a, b, null);
+
+    private double Heuristic(TilePosition a, TilePosition b, Unit? unit)
     {
         // Chebyshev distance: movement is 8-directional and a diagonal step costs the
         // same as a straight one, so this is the tightest admissible estimate.
         // (Manhattan overestimated by up to 2× and produced detours around obstacles.)
+        // Times the cheapest step the unit could take: a highway step costs 0.75, and an
+        // estimate above the true cost makes A* return paths that are not the shortest.
         int dx = Math.Abs(a.X - b.X);
         int dy = Math.Abs(a.Y - b.Y);
-        return Math.Max(dx, dy);
+        return Math.Max(dx, dy) * CheapestStepFor(unit);
+    }
+
+    // Owners with at least one highway tile, so path finding knows when a step can cost less than 1.
+    // Kept by RefreshRoadSummary (Roads.Update, and loading a save), not saved.
+    private readonly HashSet<int> highwayOwners = new HashSet<int>();
+
+    private double CheapestStepFor(Unit? unit) =>
+        unit is LandUnit && highwayOwners.Contains(unit.OwnerId) ? Roads.CheapestStep : 1.0;
+
+    /// <summary>Notes which owners have highways. Called whenever roads are laid or loaded.</summary>
+    public void RefreshRoadSummary()
+    {
+        highwayOwners.Clear();
+        foreach (Tile tile in tiles)
+            if (tile.IsHighway && tile.RoadOwnerId >= 0)
+                highwayOwners.Add(tile.RoadOwnerId);
     }
 
     private List<TilePosition> ReconstructPath(Dictionary<TilePosition, TilePosition> cameFrom, TilePosition current)

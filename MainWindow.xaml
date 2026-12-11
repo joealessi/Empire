@@ -1020,6 +1020,8 @@
                                         <Button x:Name="UpgHighTechButton" Click="UpgHighTech_Click"/>
                                         <Button x:Name="UpgHydrogenBombButton" Click="UpgHydrogenBomb_Click"/>
                                         <Button x:Name="UpgMarketButton" Click="UpgMarket_Click"/>
+                                        <Button x:Name="UpgRoadsButton" Click="UpgRoads_Click"/>
+                                        <Button x:Name="UpgHighwaysButton" Click="UpgHighways_Click"/>
                                         <Button x:Name="UpgConscriptButton" Click="UpgConscript_Click"/>
                                         <Button x:Name="UpgRepairButton" Click="UpgRepair_Click"/>
                                     </StackPanel>

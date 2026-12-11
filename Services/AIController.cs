@@ -89,13 +89,15 @@ namespace EmpireGame
             switch (playstyle)
             {
                 // Everyone wants a market, after the first thing their style is about: it
-                // turns steel and oil they cannot use into gold, and buys what they lack
-                case AIPlaystyle.Aggressive: priority = new[] { "mil1", "market", "mil2", "industry", "conscript" }; break;
-                case AIPlaystyle.Defensive:  priority = new[] { "fortify", "market", "watchtower", "mil1", "repair" }; break;
-                case AIPlaystyle.Buildup:    priority = new[] { "housing", "market", "treasury", "industry" }; break;
-                case AIPlaystyle.Naval:      priority = new[] { "treasury", "market", "industry", "hightech" }; break;
-                case AIPlaystyle.Aerial:     priority = new[] { "industry", "market", "hightech", "watchtower" }; break;
-                default:                     priority = new[] { "industry", "market", "housing", "mil1" }; break;
+                // turns steel and oil they cannot use into gold, and buys what they lack.
+                // Roads come next for everyone (they move every land unit faster at home and
+                // let tanks over mountains), highways late.
+                case AIPlaystyle.Aggressive: priority = new[] { "mil1", "market", "roads", "mil2", "industry", "highways", "conscript" }; break;
+                case AIPlaystyle.Defensive:  priority = new[] { "fortify", "market", "roads", "watchtower", "mil1", "highways", "repair" }; break;
+                case AIPlaystyle.Buildup:    priority = new[] { "housing", "market", "roads", "treasury", "industry", "highways" }; break;
+                case AIPlaystyle.Naval:      priority = new[] { "treasury", "market", "industry", "roads", "hightech", "highways" }; break;
+                case AIPlaystyle.Aerial:     priority = new[] { "industry", "market", "roads", "hightech", "watchtower", "highways" }; break;
+                default:                     priority = new[] { "industry", "market", "roads", "housing", "mil1", "highways" }; break;
             }
 
             // One purchase per structure per turn, in priority order. While a one-time upgrade
@@ -137,6 +139,8 @@ namespace EmpireGame
             "mil2" => ai.HasMilitary2,
             "hightech" => ai.HasHighTechnology,
             "market" => ai.HasMarket,
+            "roads" => ai.HasRoads,
+            "highways" => ai.HasHighways,
             _ => false
         };
 
@@ -148,6 +152,9 @@ namespace EmpireGame
             "hightech" => ai.GetResource(ResourceType.Oil) >= CivicUpgrades.OilCostHighTechnology,
             "fortify" => ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostFortify,
             "watchtower" => ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostWatchtower,
+            "roads" => ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostRoads,
+            "highways" => ai.HasRoads && ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostHighways
+                          && ai.GetResource(ResourceType.Oil) >= CivicUpgrades.OilCostHighways,
             _ => true
         };
 
@@ -170,6 +177,14 @@ namespace EmpireGame
                 case "market":
                     if (!(s.Population >= CivicUpgrades.CostMarket + buffer && CivicUpgrades.BuyMarket(ai, s))) return false;
                     Market.AiSetCeilings(ai);
+                    return true;
+                case "roads":
+                    if (!(s.Population >= CivicUpgrades.CostRoads + buffer && CivicUpgrades.BuyRoads(ai, s))) return false;
+                    Roads.Update(game);   // its units use them this turn
+                    return true;
+                case "highways":
+                    if (!(s.Population >= CivicUpgrades.CostHighways + buffer && CivicUpgrades.BuyHighways(ai, s))) return false;
+                    Roads.Update(game);
                     return true;
                 case "conscript":  return s.Population >= CivicUpgrades.CostConscript  + buffer && Upkeep.AiCanSustain(game, ai, s, typeof(Army))
                                           && CivicUpgrades.Conscript(game, ai, s) != null;

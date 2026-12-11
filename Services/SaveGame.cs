@@ -319,11 +319,12 @@ namespace EmpireGame
                     owners.Add(tile.OwnerId);
 
                     // Only tiles that hold something get an entry
-                    if (tile.Structure == null && tile.Units.Count == 0 && !tile.HasBridge) continue;
+                    if (tile.Structure == null && tile.Units.Count == 0 && !tile.HasBridge && tile.RoadOwnerId < 0) continue;
                     var entry = new JsonObject { ["at"] = Position(tile.Position) };
                     if (tile.Structure != null) entry["structure"] = structures.Ref(tile.Structure);
                     if (tile.Units.Count > 0) entry["units"] = units.Refs(tile.Units);     // in stacking order
                     if (tile.HasBridge) { entry["bridge"] = true; entry["bridgeName"] = tile.BridgeName; }
+                    if (tile.RoadOwnerId >= 0) { entry["road"] = tile.RoadOwnerId; if (tile.IsHighway) entry["highway"] = true; }
                     contents.Add(entry);
                 }
 
@@ -573,7 +574,13 @@ namespace EmpireGame
                     tile.HasBridge = true;
                     tile.BridgeName = (string)entry["bridgeName"];
                 }
+                if (entry["road"] is JsonValue road)
+                {
+                    tile.RoadOwnerId = (int)road;
+                    tile.IsHighway = (bool?)entry["highway"] == true;
+                }
             }
+            game.Map.RefreshRoadSummary();   // path finding must know about highways before the first move
 
             // 3. Players
             for (int i = 0; i < playerNodes.Count; i++)
