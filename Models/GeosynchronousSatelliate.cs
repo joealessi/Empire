@@ -11,6 +11,7 @@
         Attack = 0;
         Defense = 0;
         VisionRadius = 15;
+        TurnsToLive = LifetimeGeosynchronous;
         Orbit = OrbitType.Geosynchronous;
     }
 }

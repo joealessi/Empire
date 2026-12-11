@@ -27,7 +27,7 @@ public static class NewsCommentators
     public enum Topic
     {
         BattleLost, BattleWon, CityFallen, CityDestroyed, PowerEliminated, HydrogenBomb,
-        SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, QuietTurn, Space
+        SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, QuietTurn, Space, Reentry
     }
 
     public sealed class Commentator
@@ -75,6 +75,11 @@ public static class NewsCommentators
             {
                 "\"Up there? Fine. As long as nobody tries to pave the Moon. I am watching the Moon, man.\"",
                 "\"No birds up there to bother, I checked. That is the first good news I have had all year.\""
+            },
+            [Topic.Reentry] = new[]
+            {
+                "\"It came down in a field, man. A field that was minding its own business.\"",
+                "\"Somebody is going to say it was only a little crater. Tell that to the worms.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
@@ -139,6 +144,11 @@ public static class NewsCommentators
             {
                 "\"I just hope whoever is up there remembers to look down sometimes. And wave.\"",
                 "\"It is very beautiful. I am sure it will only be used for beautiful things. I am almost sure.\""
+            },
+            [Topic.Reentry] = new[]
+            {
+                "\"I keep thinking about whoever was standing underneath it. I am so sorry. I am so sorry to everyone.\"",
+                "\"It was up there being useful for so long. And then it just. Oh, I need to sit down.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
@@ -208,6 +218,11 @@ public static class NewsCommentators
                 "Sagen: \"For the first time, our world has a new moon of its own making.\" Curie: \"A small one. With a battery.\"",
                 "Sagen: \"We have reached for the heavens, and the heavens have let us in.\" Curie: \"Orbital mechanics let us in, Albert.\""
             },
+            [Topic.Reentry] = new[]
+            {
+                "Sagen: \"A shooting star, made by our own hands.\" Curie: \"A shooting star does not leave a crater with a serial number.\"",
+                "Sagen: \"What goes up must come down, as the old poets knew.\" Curie: \"That was Newton, Albert. He was not a poet.\""
+            },
             [Topic.HydrogenBomb] = new[]
             {
                 "Sagen: \"For one instant, a star was born on the surface of our world.\" Curie: \"It was fusion, Albert. It is always fusion.\"",
@@ -271,6 +286,11 @@ public static class NewsCommentators
             {
                 "\"High ground. The highest there is. Every general since Caesar has wanted it, and some fool built it before me.\"",
                 "\"A tank cannot climb up there, I have been told. Repeatedly. I have asked for that to be looked into.\""
+            },
+            [Topic.Reentry] = new[]
+            {
+                "\"Orbital bombardment. Somebody finally said it out loud. About time.\"",
+                "\"Three damage to everything in a five-by-five. I have commanded divisions that could not do that on a good day.\""
             },
             [Topic.HydrogenBomb] = new[]
             {

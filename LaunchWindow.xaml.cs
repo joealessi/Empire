@@ -12,18 +12,32 @@ using System.Windows.Threading;
 namespace EmpireGame
 {
     /// <summary>
-    /// The pomp and circumstance of a satellite launch, shown when one of the player's satellites is built: a
-    /// countdown on the pad, liftoff in smoke and flame, the climb from blue sky into a field of stars, and the
-    /// satellite unfolding in orbit. About six and a half seconds; a click or a key jumps to the end.
+    /// The pomp and circumstance of space, in three shows on one stage:
+    ///   a launch, when one of the player's satellites is built: a countdown on the pad, liftoff in smoke and
+    ///   flame, the climb from blue sky into a field of stars, and the satellite unfolding in orbit;
+    ///   a repair mission: the same countdown and climb, ending with the crew docked at the chosen satellite;
+    ///   a re-entry, when a satellite falls out of orbit: it tumbles out of the dark, burns up through the sky
+    ///   and hits the ground in a flash.
+    /// Each runs about six seconds; a click or a key jumps to the end.
     ///
     /// Everything on the scene is placed by <see cref="Show(double)"/> from one clock in seconds, not by
     /// storyboards, so skipping is setting the clock to the end, and the preview can draw any moment of it
-    /// (ShowAt). It changes nothing in the game: the satellite is already built when this opens.
+    /// (ShowAt). It changes nothing in the game: what it shows has already happened.
     /// </summary>
     public partial class LaunchWindow : Window
     {
         public const double Countdown = 2.4, Ascent = 2.8, Unfold = 1.3;
         public static double Length => Countdown + Ascent + Unfold;
+
+        // Re-entry: drifting, falling, and the impact
+        public const double Drift = 1.0, Fall = 2.8, Aftermath = 2.2;
+        public static double ReentryLength => Drift + Fall + Aftermath;
+
+        private enum Show_ { Launch, Repair, Reentry }
+        private readonly Show_ kind;
+
+        /// <summary>How long this window's show runs.</summary>
+        public double Duration => kind == Show_.Reentry ? ReentryLength : Length;
 
         private const double W = 488, H = 480, PadY = 400;
 
@@ -31,32 +45,91 @@ namespace EmpireGame
         private readonly Rectangle space = new Rectangle { Width = W, Height = H, Opacity = 0 };
         private readonly List<Ellipse> stars = new List<Ellipse>();
         private readonly Canvas ground = new Canvas { Width = W, Height = H };
+        private readonly Canvas pad = new Canvas { Width = W, Height = H };
         private readonly Canvas rocket = new Canvas { Width = 80, Height = 150 };
         private readonly Ellipse flameOuter = new Ellipse { Width = 34, Height = 60 };
         private readonly Ellipse flameInner = new Ellipse { Width = 18, Height = 34 };
         private readonly List<Ellipse> smoke = new List<Ellipse>();
         private readonly TextBlock countdown = new TextBlock { FontSize = 64, FontWeight = FontWeights.Bold, Foreground = Brushes.White };
         private readonly Image satellite = new Image { Width = 112, Height = 112, Opacity = 0 };
+
+        // Re-entry only
+        private readonly Ellipse fireball = new Ellipse { Opacity = 0 };
+        private readonly List<Ellipse> trail = new List<Ellipse>();
+        private readonly Ellipse blast = new Ellipse { Opacity = 0 };
+        private readonly Ellipse crater = new Ellipse { Width = 150, Height = 26, Opacity = 0, Fill = new SolidColorBrush(Color.FromRgb(0x3A, 0x2C, 0x22)) };
+        private readonly Rectangle flash = new Rectangle { Width = W, Height = H, Fill = Brushes.White, Opacity = 0 };
+
         private readonly DispatcherTimer clock = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
         private DateTime started;
         private bool finished;
-        private readonly string satelliteName, orbitLine;
+        private readonly string satelliteName, startCaption, climbCaption, endCaption;
 
+        /// <summary>A satellite going up.</summary>
         public LaunchWindow(Unit unit, Structure? site, string ownerName)
         {
             InitializeComponent();
-            satelliteName = System.Text.RegularExpressions.Regex.Replace(unit.GetName(), "(?<=[a-z])(?=[A-Z])", " ");   // "Orbiting Satellite"
-            orbitLine = unit switch
+            kind = Show_.Launch;
+            satelliteName = NameOf(unit);
+            string orbitLine = unit switch
             {
                 OrbitingSatellite orbiting => $"{orbiting.Orbit} orbit, {OrbitingSatellite.StepsPerRound} squares a round",
                 ASATSatellite => "Polar orbit, hunting enemy satellites",
                 GeosynchronousSatellite => "Geosynchronous: choose where over the world it will hold station",
                 _ => "In orbit"
             };
+            if (unit is Satellite up) orbitLine += $", {up.TurnsToLive} rounds of life";
             SubtitleText.Text = $"{ownerName}'s {satelliteName}" + (site != null ? $", from {site.GetName()}" : "");
+            startCaption = "All systems go.";
+            climbCaption = "Liftoff! Clearing the tower.";
+            endCaption = $"{satelliteName} is in orbit. {orbitLine}.";
+            Start(unit);
+        }
+
+        /// <summary>A repair crew going up to <paramref name="target"/>, which has already been given its rounds.</summary>
+        public LaunchWindow(Satellite target, Structure? site, string ownerName, int roundsAdded)
+        {
+            InitializeComponent();
+            kind = Show_.Repair;
+            satelliteName = NameOf(target);
+            TitleText.Text = "REPAIR MISSION";
+            SubtitleText.Text = $"{ownerName}'s repair crew for the {satelliteName}" + (site != null ? $", from {site.GetName()}" : "");
+            startCaption = $"Repair crew aboard. Target: the {satelliteName} at ({target.Position.X},{target.Position.Y}).";
+            climbCaption = $"Liftoff! On course for the {satelliteName}.";
+            endCaption = $"Docked with the {satelliteName}: +{roundsAdded} rounds in orbit, {target.TurnsToLive} left.";
+            Start(target);
+        }
+
+        /// <summary>A satellite falling out of orbit and where it came down.</summary>
+        public LaunchWindow(Game.SatelliteCrash crash, string ownerName)
+        {
+            InitializeComponent();
+            kind = Show_.Reentry;
+            satelliteName = NameOf(crash.Satellite);
+            TitleText.Text = "RE-ENTRY";
+            TitleText.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0x7A, 0x45));
+            SubtitleText.Text = $"{ownerName}'s {satelliteName}" + (crash.Steered ? ", brought down on target" : ", out of orbit");
+            startCaption = crash.Steered ? "Retro-rockets firing. Bringing it down." : "Its orbit has decayed. It is coming down.";
+            climbCaption = "Re-entry! Burning up as it falls.";
+
+            string where = crash.Place != null ? $"near {crash.Place}" : "in open country";
+            var hits = new List<string>();
+            if (crash.UnitsLost.Count > 0) hits.Add(crash.UnitsLost.Count == 1 ? "1 unit lost" : $"{crash.UnitsLost.Count} units lost");
+            if (crash.UnitsDamaged > 0) hits.Add(crash.UnitsDamaged == 1 ? "1 unit damaged" : $"{crash.UnitsDamaged} units damaged");
+            if (crash.StructuresHit.Count > 0) hits.Add(crash.StructuresHit.Count == 1 ? $"{crash.StructuresHit[0].GetName()} hit" : $"{crash.StructuresHit.Count} structures hit");
+            int side = 2 * Game.CrashRadius + 1;
+            endCaption = $"Impact at ({crash.At.X},{crash.At.Y}), {where}: {Game.CrashDamage} damage across {side}×{side} squares. "
+                       + (hits.Count > 0 ? string.Join(", ", hits) + "." : "Nothing on the ground was hit.");
+            Start(crash.Satellite);
+        }
+
+        private static string NameOf(Unit unit) => unit is Satellite s ? s.DisplayName
+            : System.Text.RegularExpressions.Regex.Replace(unit.GetName(), "(?<=[a-z])(?=[A-Z])", " ");
+
+        private void Start(Unit unit)
+        {
             BuildScene(unit);
             Show(0);
-
             Loaded += (_, _) =>
             {
                 started = DateTime.Now;
@@ -76,7 +149,7 @@ namespace EmpireGame
             Scene.Children.Add(day);
             Scene.Children.Add(space);
 
-            var random = new Random(7);   // the same sky every launch
+            var random = new Random(7);   // the same sky every time
             for (int i = 0; i < 90; i++)
             {
                 double size = random.NextDouble() < 0.15 ? 3 : 1.6;
@@ -87,22 +160,26 @@ namespace EmpireGame
                 Scene.Children.Add(star);
             }
 
-            // The ground: grass, the pad, a gantry beside it
+            // The ground: grass, and for a launch the pad with a gantry beside it
             var grass = new Rectangle { Width = W, Height = H - PadY, Fill = new SolidColorBrush(Color.FromRgb(0x5E, 0xA8, 0x4A)) };
             Canvas.SetTop(grass, PadY);
-            var pad = new Rectangle { Width = 120, Height = 14, Fill = new SolidColorBrush(Color.FromRgb(0x6A, 0x70, 0x80)) };
-            Canvas.SetLeft(pad, W / 2 - 60); Canvas.SetTop(pad, PadY - 6);
+            var slab = new Rectangle { Width = 120, Height = 14, Fill = new SolidColorBrush(Color.FromRgb(0x6A, 0x70, 0x80)) };
+            Canvas.SetLeft(slab, W / 2 - 60); Canvas.SetTop(slab, PadY - 6);
             var gantry = new Rectangle { Width = 14, Height = 170, Fill = new SolidColorBrush(Color.FromRgb(0xC0, 0x4A, 0x3A)) };
             Canvas.SetLeft(gantry, W / 2 + 46); Canvas.SetTop(gantry, PadY - 170);
             for (int i = 0; i < 6; i++)
             {
                 var arm = new Rectangle { Width = 26, Height = 4, Fill = gantry.Fill };
                 Canvas.SetLeft(arm, W / 2 + 22); Canvas.SetTop(arm, PadY - 160 + i * 26);
-                ground.Children.Add(arm);
+                pad.Children.Add(arm);
             }
+            pad.Children.Add(gantry);
+            pad.Children.Add(slab);
             ground.Children.Add(grass);
-            ground.Children.Add(gantry);
+            Canvas.SetLeft(crater, W / 2 - 75); Canvas.SetTop(crater, PadY - 4);
+            ground.Children.Add(crater);
             ground.Children.Add(pad);
+            pad.Visibility = kind == Show_.Reentry ? Visibility.Collapsed : Visibility.Visible;
             ground.RenderTransform = new TranslateTransform();
             Scene.Children.Add(ground);
 
@@ -153,7 +230,20 @@ namespace EmpireGame
             rocket.RenderTransform = new TranslateTransform();
             Canvas.SetLeft(rocket, W / 2 - 40);
             Canvas.SetTop(rocket, PadY - 120);
+            rocket.Visibility = kind == Show_.Reentry ? Visibility.Collapsed : Visibility.Visible;
             Scene.Children.Add(rocket);
+
+            // Re-entry: the trail of fire, the fireball round the satellite, the blast
+            var fire = new RadialGradientBrush(Color.FromArgb(0xFF, 0xFF, 0xF0, 0x9A), Color.FromArgb(0x00, 0xFF, 0x50, 0x10));
+            fire.GradientStops.Insert(1, new GradientStop(Color.FromArgb(0xE0, 0xFF, 0x8A, 0x1E), 0.45));
+            for (int i = 0; i < 7; i++)
+            {
+                var ember = new Ellipse { Fill = fire, Opacity = 0 };
+                trail.Add(ember);
+                Scene.Children.Add(ember);
+            }
+            fireball.Fill = fire;
+            Scene.Children.Add(fireball);
 
             // The satellite as the map draws it, larger
             satellite.Source = Art.IsPixel && PixelArt.Unit(unit.GetType().Name, unit.OwnerId) is BitmapSource pixel
@@ -164,6 +254,13 @@ namespace EmpireGame
             Canvas.SetTop(satellite, H / 2 - 70);
             Scene.Children.Add(satellite);
 
+            blast.Fill = new RadialGradientBrush(Color.FromArgb(0xFF, 0xFF, 0xF4, 0xC0), Color.FromArgb(0x00, 0xE0, 0x40, 0x10))
+            {
+                GradientStops = { new GradientStop(Color.FromArgb(0xE8, 0xFF, 0x7A, 0x1E), 0.5) }
+            };
+            Scene.Children.Add(blast);
+            Scene.Children.Add(flash);
+
             Canvas.SetTop(countdown, 70);
             Scene.Children.Add(countdown);
         }
@@ -173,6 +270,20 @@ namespace EmpireGame
         private static double EaseOut(double t) => 1 - Math.Pow(1 - t, 3);
 
         private void Show(double t)
+        {
+            if (kind == Show_.Reentry) ShowReentry(t);
+            else ShowLaunch(t);
+
+            if (t >= Duration && !finished)
+            {
+                finished = true;
+                clock.Stop();
+                ContinueButton.Content = "Continue";
+                CaptionText.Text = endCaption;
+            }
+        }
+
+        private void ShowLaunch(double t)
         {
             // Countdown: 3, 2, 1, then LIFTOFF as the engines light
             double step = Countdown / 4;
@@ -221,24 +332,92 @@ namespace EmpireGame
             ((ScaleTransform)parts[0]).ScaleX = ((ScaleTransform)parts[0]).ScaleY = scale;
             ((RotateTransform)parts[1]).Angle = -90 * (1 - EaseOut(unfold));
 
-            CaptionText.Text = t < Countdown ? "All systems go."
-                : t < Countdown + Ascent ? "Liftoff! Clearing the tower."
-                : $"{satelliteName} is in orbit. {orbitLine}.";
+            CaptionText.Text = t < Countdown ? startCaption : t < Countdown + Ascent ? climbCaption : endCaption;
+        }
 
-            if (t >= Length && !finished)
+        // Where the falling satellite's centre is at time t: drifting near the top, then dropping onto the ground
+        private static Point FallingAt(double t)
+        {
+            double fall = EaseIn(Clamp01((t - Drift) / Fall));
+            double x = W / 2 + 90 - 90 * fall + 6 * Math.Sin(t * 1.7);
+            double y = 90 + 10 * Math.Sin(t * 1.3) * (1 - fall) + fall * (PadY - 90);
+            return new Point(x, y);
+        }
+
+        private void ShowReentry(double t)
+        {
+            countdown.Opacity = 0;
+            double impact = Drift + Fall;
+            double fall = Clamp01((t - Drift) / Fall);
+
+            // The sky: space turning to day as it comes down; the ground rising to meet it
+            double night = 1 - Clamp01((fall - 0.35) / 0.5);
+            space.Opacity = night;
+            foreach (Ellipse star in stars)
+                star.Opacity = night * (double)star.Tag;
+            ((TranslateTransform)ground.RenderTransform).Y = (1 - EaseOut(Clamp01((fall - 0.4) / 0.6))) * (H - PadY + 40);
+
+            // The satellite tumbling, shrinking a little as it burns
+            Point at = FallingAt(t);
+            bool falling = t < impact;
+            satellite.Opacity = falling ? 1 : 0;
+            Canvas.SetLeft(satellite, at.X - 56);
+            Canvas.SetTop(satellite, at.Y - 56);
+            var parts = ((TransformGroup)satellite.RenderTransform).Children;
+            double scale = 0.8 - 0.35 * fall;
+            ((ScaleTransform)parts[0]).ScaleX = ((ScaleTransform)parts[0]).ScaleY = scale;
+            ((RotateTransform)parts[1]).Angle = t * 150;
+
+            // Fire round it once it meets the air, and a trail of embers behind
+            double heat = falling ? Clamp01((fall - 0.12) / 0.3) : 0;
+            double flicker = 0.85 + 0.15 * Math.Sin(t * 41);
+            double ball = (60 + 70 * fall) * flicker;
+            fireball.Width = fireball.Height = ball;
+            Canvas.SetLeft(fireball, at.X - ball / 2);
+            Canvas.SetTop(fireball, at.Y - ball / 2 - 10);
+            fireball.Opacity = heat * 0.9;
+            for (int i = 0; i < trail.Count; i++)
             {
-                finished = true;
-                clock.Stop();
-                ContinueButton.Content = "Continue";
-                CaptionText.Text = $"{satelliteName} is in orbit. {orbitLine}.";
+                Point back = FallingAt(t - (i + 1) * 0.07);
+                double size = ball * (0.85 - i * 0.1);
+                trail[i].Width = trail[i].Height = Math.Max(4, size);
+                Canvas.SetLeft(trail[i], back.X - size / 2);
+                Canvas.SetTop(trail[i], back.Y - size / 2 - 12);
+                trail[i].Opacity = heat * (0.7 - i * 0.09);
             }
+
+            // Impact: a white flash, a fireball spreading over the ground, smoke, and the crater left behind
+            double since = t - impact;
+            flash.Opacity = since < 0 ? 0 : Clamp01(1 - since / 0.45) * 0.9;
+            double spread = Clamp01(since / 0.6);
+            double size2 = 30 + 300 * EaseOut(spread);
+            blast.Width = size2; blast.Height = size2 * 0.62;
+            Canvas.SetLeft(blast, W / 2 - size2 / 2);
+            Canvas.SetTop(blast, PadY - size2 * 0.38);
+            blast.Opacity = since < 0 ? 0 : Clamp01(1 - (since - 0.6) / 1.2);
+            crater.Opacity = since < 0 ? 0 : Clamp01(since / 0.4);
+
+            for (int i = 0; i < smoke.Count; i++)
+            {
+                double age = since - 0.2 - i * 0.08;
+                if (age <= 0 || age > Aftermath) { smoke[i].Opacity = 0; continue; }
+                double side = (i % 2 == 0 ? -1 : 1) * (10 + age * 45 + i * 7);
+                double size = 34 + age * 46;
+                smoke[i].Width = smoke[i].Height = size;
+                smoke[i].Fill = i % 3 == 0 ? new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x5A)) : new SolidColorBrush(Color.FromRgb(0x8C, 0x8C, 0x92));
+                Canvas.SetLeft(smoke[i], W / 2 + side - size / 2);
+                Canvas.SetTop(smoke[i], PadY - size / 2 - age * 55);
+                smoke[i].Opacity = 0.85 * (1 - age / Aftermath);
+            }
+
+            CaptionText.Text = t < Drift ? startCaption : t < impact ? climbCaption : endCaption;
         }
 
         // A click or a key: to the end at once; when it has ended, close
         private void SkipOrClose()
         {
             if (finished) { DialogResult = true; return; }
-            Show(Length);
+            Show(Duration);
         }
 
         private void ContinueButton_Click(object sender, RoutedEventArgs e) => SkipOrClose();

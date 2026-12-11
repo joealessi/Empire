@@ -121,6 +121,7 @@ ApplyShortcutTooltips();
             // A placement left pending in the previous game must not carry over
             isSelectingGeosyncLocation = false;
             geosyncToPlace = null;
+            crashTargetSatellite = null;
 
             // Use settings from the start form
             int mapSize = gameSettings.MapSize;
@@ -1535,6 +1536,7 @@ ApplyShortcutTooltips();
             _overlayLayer.Children.Clear();
             RenderMineOverlays(humanPlayer);
             RenderWaypointOverlay();
+            RenderCrashSight();
             UpdateMinimap(humanPlayer);
         }
 
@@ -2000,8 +2002,8 @@ ApplyShortcutTooltips();
 
         /// <summary>
         /// A launch for each satellite of the player's own that went up this round (LaunchWindow), with the map
-        /// centred on the site behind it, then the news. Other players' launches are not shown; the game's first
-        /// launch, by anyone, reaches the player as an ENN special report.
+        /// centred on the site behind it. Other players' launches are not shown; the game's first launch, by
+        /// anyone, reaches the player as an ENN special report (the caller plays the news afterwards).
         /// </summary>
         private void ShowLaunches()
         {
@@ -2012,7 +2014,6 @@ ApplyShortcutTooltips();
                 if (site != null) CenterOnPosition(site.Position);
                 new LaunchWindow(satellite, site, game.Players[0].Name) { Owner = this }.ShowDialog();
             }
-            ShowNews();
         }
 
         // Shows where the selected unit's multi-turn move is heading:a dotted line along
@@ -2102,6 +2103,12 @@ ApplyShortcutTooltips();
                 // A double-click on a valid target chooses it and launches
                 if (clickCount == 2 && StartBombingRunButton.IsEnabled && _pendingBombTarget.HasValue && _pendingBombTarget.Value.Equals(tilePos))
                     StartBombingRunButton_Click(this, new RoutedEventArgs());
+                return;
+            }
+
+            if (crashTargetSatellite != null)
+            {
+                HandleCrashTargetClick(tilePos);
                 return;
             }
 
@@ -4073,7 +4080,10 @@ ApplyShortcutTooltips();
         // A unit's picture at list size, or an empty slot of the same width when it has none.
         private FrameworkElement MakeUnitThumbnail(string unitTypeName, bool veteran)
         {
-            BitmapSource picture = MapRenderer.GetIconSource(unitTypeName, veteran);
+            // A repair mission is a rocket, not a unit the map draws
+            BitmapSource picture = unitTypeName == nameof(SatelliteRepairMission)
+                ? (Art.IsPixel ? PixelArt.Scenery("Rocket", 0) : null) ?? MapRenderer.GetIconSource("OrbitingSatellite", false)
+                : MapRenderer.GetIconSource(unitTypeName, veteran);
             var image = new System.Windows.Controls.Image
             {
                 Source = picture,
@@ -4446,6 +4456,21 @@ ApplyShortcutTooltips();
             // Add Geosynchronous Satellite (no restrictions)
             AddUnit("Geosync Satellite", typeof(GeosynchronousSatellite));
             AddUnit("ASAT Satellite", typeof(ASATSatellite));
+
+            // A repair mission, once there is a satellite up to repair. The satellite is chosen at liftoff.
+            if (game.SatellitesInOrbit(player).Count > 0)
+            {
+                var (canAfford, costText) = DescribeCost(UnitProductionOrder.GetCost(typeof(SatelliteRepairMission)));
+                var mission = new ComboBoxItem
+                {
+                    Content = $"Satellite Repair Mission ({costText}) +{game.RepairRoundsFor(player)} rounds" + (canAfford ? " ✓" : " [Need Resources]"),
+                    Tag = new UnitProductionOrder(typeof(SatelliteRepairMission), "Satellite Repair Mission"),
+                    IsEnabled = canAfford,
+                    Foreground = canAfford ? System.Windows.Media.Brushes.LimeGreen : System.Windows.Media.Brushes.Red,
+                    ToolTip = $"Adds {game.RepairRoundsFor(player)} rounds to one satellite's time in orbit. You choose which at liftoff."
+                };
+                UnitTypesCombo.Items.Add(mission);
+            }
 
             if (baseStructure != null && baseStructure.HasShipyard)
             {
@@ -6228,6 +6253,10 @@ ApplyShortcutTooltips();
             if (game.HasSurrendered || !IsHumanInputAllowed())
                 return;
 
+            // A crash site half chosen is dropped: by next round the flight path has moved on
+            if (crashTargetSatellite != null)
+                EndCrashTargeting();
+
             // Check if any units still have movement points remaining
             List<Unit> unitsWithMovement = game.CurrentPlayer.Units
                 .Where(u => u.MovementPoints >= 0.5 &&
@@ -6336,12 +6365,28 @@ ApplyShortcutTooltips();
             // automatic orders and combat replays are shown (not only at the very end).
             UpdateResourceDisplay();
 
-            // The round's satellite orbits (10 squares each), as far as the player can see them, then the
-            // launch of any satellite of the player's own that went up, then the news (a first launch is a
-            // special report)
+            // Satellites, in this order: the launch of any of the player's own that went up (LaunchWindow), the
+            // round's orbits (10 squares each) as far as the player can see them, and last the new satellites
+            // arriving on the map. They are kept off the map until then. The news follows (a first launch is a
+            // special report).
+            var arriving = game.LaunchedThisRound.Where(s => s.Position.X >= 0 && s.Life > 0).ToList();
+            foreach (Unit satellite in arriving) _hiddenUnits.Add(satellite);
+            if (arriving.Count > 0) RenderMap();
+            ShowLaunches();
+            ShowRepairLaunches();
             if (game.SatelliteMoves.Count > 0)
                 await ReplayAiMovesAsync(game.SatelliteMoves.ToList(), "Satellites", "Satellites in orbit...  (Space to skip)");
-            ShowLaunches();
+            await ShowCrashesAsync();
+            foreach (Unit satellite in arriving)
+            {
+                _hiddenUnits.Remove(satellite);
+                RenderMap();
+                if (!IsVisibleToHuman(satellite.Position) || game.IsHiddenFrom(satellite, 0)) continue;
+                CenterOnPosition(satellite.Position);
+                FlashTile(satellite.Position);
+                await Task.Delay(700);
+            }
+            ShowNews();
 
             // AFTER all AI turns complete, process human automatic orders again
             if (!game.CurrentPlayer.IsAI && game.AutomaticOrdersQueue.Count > 0)
@@ -6484,6 +6529,7 @@ ApplyShortcutTooltips();
             ClearSelection();
             isSelectingGeosyncLocation = false;
             geosyncToPlace = null;
+            crashTargetSatellite = null;
 
             gameSettings = loaded.Settings;
             game = loaded.Game;
@@ -7130,6 +7176,7 @@ ApplyShortcutTooltips();
         }
         private void UpdateResourceDisplay()
         {
+            UpdateMissionControlButton();
             Player player = game.CurrentPlayer;
             var income = player.GetResourceIncome(game.Map);
             Upkeep.Report upkeep = Upkeep.Assess(player);
@@ -7392,6 +7439,15 @@ ApplyShortcutTooltips();
             if (_aiReplayRunning && (e.Key == Key.Space || e.Key == Key.Escape))
             {
                 _skipAiReplay = true;
+                e.Handled = true;
+                return;
+            }
+
+            // Esc calls off choosing where a satellite comes down
+            if (crashTargetSatellite != null && e.Key == Key.Escape)
+            {
+                EndCrashTargeting();
+                AddMessage("Crash targeting cancelled.", MessageType.Info);
                 e.Handled = true;
                 return;
             }
@@ -8073,6 +8129,10 @@ ApplyShortcutTooltips();
                 : People(CostHighTechnology),
                 ("People", CostHighTechnology), ("Drop", OilCostHighTechnology));
 
+            CivicUpgrades.CanBuyHighTechnology2(p, s, out string? noHighTech2);
+            Row(UpgHighTech2Button, "High Tech 2", CivicUpgrades.EffectHighTechnology2, p.HasHighTechnology2, noHighTech2?.TrimEnd('.'),
+                ("People", CivicUpgrades.CostHighTechnology2), ("Drop", CivicUpgrades.OilCostHighTechnology2), ("Atom", CivicUpgrades.UraniumCostHighTechnology2));
+
             CivicUpgrades.CanBuyHydrogenBomb(p, s, out string noBomb);
             Row(UpgHydrogenBombButton, "H-Bomb", CivicUpgrades.EffectHydrogenBomb, p.HydrogenBombs > 0, noBomb?.TrimEnd('.'),
                 ("People", CivicUpgrades.CostHydrogenBomb), ("Atom", CivicUpgrades.UraniumCostHydrogenBomb));
@@ -8327,6 +8387,15 @@ ApplyShortcutTooltips();
             }
         }
 
+        private void UpgHighTech2_Click(object sender, RoutedEventArgs e)
+        {
+            if (selectedStructure != null && CivicUpgrades.BuyHighTechnology2(game.CurrentPlayer, selectedStructure))
+            {
+                AddMessage($"🛰️ High Technology 2 researched: repair missions add {Game.RepairRoundsAdvanced} rounds, and Mission Control can bring a satellite down where you choose.", MessageType.Success);
+                AfterUpgrade();
+            }
+        }
+
         private void UpgHydrogenBomb_Click(object sender, RoutedEventArgs e)
         {
             if (selectedStructure != null && CivicUpgrades.BuyHydrogenBomb(game.CurrentPlayer, selectedStructure))
@@ -8389,6 +8458,7 @@ ApplyShortcutTooltips();
         private void LabelTopBarButtons()
         {
             EconomyButton.Content = IconLabel("Bank", "Economy");
+            MissionControlButton.Content = IconLabel("Radio", "Mission Control");
             MarketButton.Content = IconLabel("Recycle", "Market");
             SaveGameButton.Content = IconLabel("Book", "Save");
             LoadGameButton.Content = IconLabel("Play", "Load");
@@ -8403,6 +8473,183 @@ ApplyShortcutTooltips();
         {
             if (game == null) return;
             new EconomyWindow(game, game.Players[0]) { Owner = this }.ShowDialog();
+        }
+
+        // ───────── Mission Control: satellites' time to live, repairs, falls and steered crashes ─────────
+
+        // Shown once the player has put a satellite up, and kept from then on
+        private void UpdateMissionControlButton()
+        {
+            Player human = game.Players[0];
+            MissionControlButton.Visibility = human.SatellitesLaunched > 0 || game.SatellitesInOrbit(human).Count > 0
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void MissionControlButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (game == null) return;
+            var window = new MissionControlWindow(game, game.Players[0]) { Owner = this };
+            if (window.ShowDialog() != true || window.Chosen == null) { RenderMap(); return; }
+            Satellite satellite = window.Chosen;
+            if (window.Requested == MissionControlWindow.Request.Show)
+            {
+                CenterOnPosition(satellite.Position);
+                FlashTile(satellite.Position);
+            }
+            else if (window.Requested == MissionControlWindow.Request.Target)
+                BeginCrashTargeting(satellite);
+        }
+
+        // Choosing where a satellite comes down: the map shows every square on its flight path before its time
+        // runs out (Game.FlightPath), and a click on one of them sets it. Esc calls it off.
+        private Satellite? crashTargetSatellite;
+        private List<(TilePosition At, int Round)> crashTargetPath = new List<(TilePosition, int)>();
+
+        private void BeginCrashTargeting(Satellite satellite)
+        {
+            crashTargetSatellite = satellite;
+            crashTargetPath = game.FlightPath(satellite);
+            MapCanvas.Cursor = Cursors.Cross;
+            CenterOnPosition(satellite.Position);
+            RenderMap();
+            AddMessage($"🎯 Choose where the {satellite.DisplayName} comes down: click a marked square on its flight path. "
+                     + $"Everything within {Game.CrashRadius} squares of it takes {Game.CrashDamage} damage. Esc to cancel.", MessageType.Info);
+        }
+
+        private void EndCrashTargeting()
+        {
+            crashTargetSatellite = null;
+            crashTargetPath = new List<(TilePosition, int)>();
+            MapCanvas.Cursor = Cursors.Arrow;
+            RenderMap();
+        }
+
+        private void HandleCrashTargetClick(TilePosition tilePos)
+        {
+            if (crashTargetSatellite == null) return;
+            Satellite satellite = crashTargetSatellite;
+            if (satellite.Life <= 0)
+            {
+                EndCrashTargeting();
+                return;
+            }
+            if (!game.SetCrashTarget(satellite, game.Players[0], tilePos, out string? reason))
+            {
+                AddMessage($"⚠ {reason}", MessageType.Warning);
+                return;
+            }
+            int round = game.FlightPath(satellite).First(p => p.At.Equals(tilePos)).Round;   // fresh: the path moves on each round
+            AddMessage($"🎯 The {satellite.DisplayName} will come down at ({tilePos.X},{tilePos.Y}) "
+                     + (round == 1 ? "next round." : $"in {round} rounds.") + " Mission Control can call it off.", MessageType.Success);
+            EndCrashTargeting();
+        }
+
+        // The flight path while a crash site is being chosen: each square it will pass, brighter the sooner,
+        // with the round it gets there on the first square of each round
+        private void RenderCrashSight()
+        {
+            if (crashTargetSatellite == null || crashTargetSatellite.Life <= 0) return;
+            var seenRound = new HashSet<int>();
+            foreach (var (at, round) in crashTargetPath)
+            {
+                double soon = 1 - (round - 1) / (double)Math.Max(1, crashTargetSatellite.TurnsToLive);
+                var square = new System.Windows.Shapes.Rectangle
+                {
+                    Width = TILE_SIZE, Height = TILE_SIZE, IsHitTestVisible = false,
+                    Fill = new SolidColorBrush(System.Windows.Media.Color.FromArgb((byte)(50 + 60 * soon), 0xFF, 0x7A, 0x1E)),
+                    Stroke = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0xC0, 0xFF, 0xA9, 0x4D)), StrokeThickness = 1
+                };
+                Canvas.SetLeft(square, at.X * TILE_SIZE);
+                Canvas.SetTop(square, at.Y * TILE_SIZE);
+                _overlayLayer.Children.Add(square);
+                if (seenRound.Add(round) && TILE_SIZE >= 20)
+                {
+                    var label = new TextBlock
+                    {
+                        Text = round.ToString(), Foreground = Brushes.White, FontWeight = FontWeights.Bold,
+                        FontSize = Math.Max(9, TILE_SIZE / 3.0), IsHitTestVisible = false
+                    };
+                    Canvas.SetLeft(label, at.X * TILE_SIZE + 2);
+                    Canvas.SetTop(label, at.Y * TILE_SIZE);
+                    _overlayLayer.Children.Add(label);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Repair missions that lifted off this round: the player picks the satellite when more than one is up
+        /// (Mission Control as a picker), the rounds are added, and the launch is shown.
+        /// </summary>
+        private void ShowRepairLaunches()
+        {
+            while (game.RepairLaunches.Count > 0)
+            {
+                var (site, player) = game.RepairLaunches.Dequeue();
+                if (player.IsAI) continue;
+                List<Satellite> inOrbit = game.SatellitesInOrbit(player);
+                string from = site != null ? $"from {site.GetName()}" : "";
+                if (inOrbit.Count == 0)
+                {
+                    AddMessage($"🚀 The repair mission {from} had no satellite left to reach. It stands down.", MessageType.Warning);
+                    continue;
+                }
+                Satellite target = inOrbit[0];
+                if (inOrbit.Count > 1)
+                {
+                    var picker = new MissionControlWindow(game, player, from) { Owner = this };
+                    picker.ShowDialog();
+                    target = picker.Chosen ?? inOrbit.OrderBy(s => s.TurnsToLive).First();
+                }
+                if (site != null) CenterOnPosition(site.Position);
+                int added = game.RepairSatellite(target, player);
+                new LaunchWindow(target, site, player.Name, added) { Owner = this }.ShowDialog();
+                AddMessage($"🛠 The repair crew docked with the {target.DisplayName}: +{added} rounds, {target.TurnsToLive} left.", MessageType.Success);
+            }
+        }
+
+        /// <summary>
+        /// Satellites that fell this round, each as a re-entry window and then the blast on the map: the
+        /// player's own, and any whose landing they could see.
+        /// </summary>
+        private async Task ShowCrashesAsync()
+        {
+            while (game.Crashes.Count > 0)
+            {
+                Game.SatelliteCrash crash = game.Crashes.Dequeue();
+                bool own = crash.OwnerId == game.Players[0].PlayerId;
+                if (!own && !game.BlastZone(crash.At).Any(IsVisibleToHuman)) continue;
+                CenterOnPosition(crash.At);
+                RenderMap();
+                new LaunchWindow(crash, OwnerName(crash.OwnerId)) { Owner = this }.ShowDialog();
+                await AnimateCrashAsync(crash.At);
+            }
+        }
+
+        // The 5 by 5 square lighting up and fading where it hit
+        private async Task AnimateCrashAsync(TilePosition at)
+        {
+            var squares = new List<UIElement>();
+            foreach (TilePosition p in game.BlastZone(at))
+            {
+                bool centre = p.Equals(at);
+                var square = new System.Windows.Shapes.Rectangle
+                {
+                    Width = TILE_SIZE, Height = TILE_SIZE, IsHitTestVisible = false,
+                    Fill = new SolidColorBrush(centre ? System.Windows.Media.Color.FromArgb(0xE0, 0xFF, 0xE0, 0x80)
+                                                      : System.Windows.Media.Color.FromArgb(0xB0, 0xFF, 0x6A, 0x1E))
+                };
+                Canvas.SetLeft(square, p.X * TILE_SIZE);
+                Canvas.SetTop(square, p.Y * TILE_SIZE);
+                Canvas.SetZIndex(square, 90);
+                EffectsLayer.Children.Add(square);
+                squares.Add(square);
+                square.BeginAnimation(UIElement.OpacityProperty,
+                    new System.Windows.Media.Animation.DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(1100)) { BeginTime = TimeSpan.FromMilliseconds(150) });
+            }
+            FlashTile(at);
+            await Task.Delay(1300);
+            foreach (UIElement square in squares) EffectsLayer.Children.Remove(square);
+            RenderMap();
         }
 
         private void MarketButton_Click(object sender, RoutedEventArgs e)

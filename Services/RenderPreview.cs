@@ -44,6 +44,11 @@ namespace EmpireGame
             SaveLaunch(Path.Combine(folder, "launch_countdown.png"), 1.0);
             SaveLaunch(Path.Combine(folder, "launch_ascent.png"), LaunchWindow.Countdown + 1.7);
             SaveLaunch(Path.Combine(folder, "launch_orbit.png"), LaunchWindow.Length);
+            SaveSpaceShow(Path.Combine(folder, "repair_docked.png"), LaunchWindow.Length, repair: true);
+            SaveSpaceShow(Path.Combine(folder, "reentry_falling.png"), LaunchWindow.Drift + 2.0, repair: false);
+            SaveSpaceShow(Path.Combine(folder, "reentry_impact.png"), LaunchWindow.Drift + LaunchWindow.Fall + 0.35, repair: false);
+            SaveSpaceShow(Path.Combine(folder, "reentry_after.png"), LaunchWindow.ReentryLength, repair: false);
+            SaveMissionControl(Path.Combine(folder, "mission_control.png"));
             SaveIconSheet(Path.Combine(folder, "icons.png"));
             SaveStartForm(Path.Combine(folder, "start_form.png"), new StartChoices());
             SaveStartForm(Path.Combine(folder, "start_form_7.png"), new StartChoices { Opponents = 7 });   // the tallest it gets
@@ -323,6 +328,73 @@ namespace EmpireGame
         // The combat window laid out off-screen, frozen after the second round of a made-up
         // fight. A layout check only: the animations cannot be seen in a still.
         private static void SaveCombatWindow(string path) => SaveCombatWindow(path, withFocus: false);
+
+        // A repair mission or a re-entry at one moment of its show
+        private static void SaveSpaceShow(string path, double seconds, bool repair)
+        {
+            var game = new Game(30, 30, 2, 0, 0, 0);
+            var satellite = Place(game, new OrbitingSatellite { Orbit = OrbitType.Vertical }, 0, 12, 12);
+            LaunchWindow window;
+            if (repair)
+            {
+                satellite.TurnsToLive = 9;
+                window = new LaunchWindow(satellite, null, "Commander", 5);
+            }
+            else
+            {
+                var crash = new Game.SatelliteCrash { Satellite = satellite, OwnerId = 0, At = satellite.Position, Place = "Avalon", UnitsDamaged = 1 };
+                crash.UnitsLost.Add("Player 2's Tank");
+                crash.UnitsLost.Add("Player 2's Army");
+                window = new LaunchWindow(crash, "Commander");
+            }
+            Render(window, seconds, path);
+        }
+
+        // Mission Control with a few satellites: one about to fall, one steered, one with time to spare
+        private static void SaveMissionControl(string path)
+        {
+            var game = new Game(40, 30, 2, 0, 0, 0);
+            Player player = game.Players[0];
+            player.HasHighTechnology = player.HasHighTechnology2 = true;
+            var low = Place(game, new OrbitingSatellite { Orbit = OrbitType.Horizontal }, 0, 3, 4);
+            low.TurnsToLive = 2;
+            var aimed = Place(game, new OrbitingSatellite { Orbit = OrbitType.Vertical }, 0, 20, 2);
+            aimed.TurnsToLive = 6;
+            aimed.CrashTarget = new TilePosition(20, 14);
+            Place(game, new GeosynchronousSatellite(), 0, 30, 20);
+            var hunter = Place(game, new ASATSatellite(), 0, 8, 25);
+            hunter.TurnsToLive = 11;
+            var window = new MissionControlWindow(game, player);
+            PixelTheme.Apply(window);
+            var root = (System.Windows.FrameworkElement)window.Content;
+            root.Measure(new System.Windows.Size(window.Width - 16, double.PositiveInfinity));
+            var size = new System.Windows.Size(window.Width - 16, Math.Ceiling(root.DesiredSize.Height));
+            root.Arrange(new System.Windows.Rect(size));
+            root.UpdateLayout();
+            var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            var backdrop = new System.Windows.Media.DrawingVisual();
+            using (var context = backdrop.RenderOpen())
+                context.DrawRectangle(window.Background, null, new System.Windows.Rect(size));
+            target.Render(backdrop);
+            target.Render(root);
+            Save(target, path);
+            window.Close();
+        }
+
+        private static void Render(LaunchWindow window, double seconds, string path)
+        {
+            PixelTheme.Apply(window);
+            window.ShowAt(seconds);
+            var root = (System.Windows.FrameworkElement)window.Content;
+            var size = new System.Windows.Size(window.Width, window.Height);
+            root.Measure(size);
+            root.Arrange(new System.Windows.Rect(size));
+            root.UpdateLayout();
+            var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            target.Render(root);
+            Save(target, path);
+            window.Close();
+        }
 
         // The launch window at one moment of its show (seconds from the start)
         private static void SaveLaunch(string path, double seconds)

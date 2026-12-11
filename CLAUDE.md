@@ -39,9 +39,37 @@ mechanics, not saved), and `MainWindow` replays them through `ReplayAiMovesAsync
 replay slides only one-tile steps: an orbit wrapping round the world's edge jumps instead of sliding across the map.
 A satellite finished in `ProcessProduction` calls `RecordLaunch`, which queues it on `Game.Launches` and, for the
 game's first satellite by anyone (`Game.SatellitesLaunched`, saved), reports `NewsKind.FirstSatellite`: world news,
-told as an ENN special report with a commentator always on it (`Topic.Space`). `ShowLaunches` opens a
-`LaunchWindow` for each of the human's own launches, then plays the news. `LaunchWindow` draws its whole show from
+told as an ENN special report with a commentator always on it (`Topic.Space`). The order after the AI turns is
+the user's: the launch first (`ShowLaunches` opens a `LaunchWindow` for each of the human's own), then the round's
+orbit replay, and **last** the new satellite appearing on the map with a flash, then the news. To make that true, a
+satellite in `Game.LaunchedThisRound` does not move on its launch round, and `MainWindow` keeps it in
+`_hiddenUnits` until its reveal. `LaunchWindow` draws its whole show from
 one clock (`Show(seconds)`), so a click or key skips to the end and the preview can draw any moment (`launch_*.png`).
+
+**Satellite lifetimes, falls, repairs and Mission Control.** Every satellite has `TurnsToLive` (Orbiting 25,
+ASAT 15, Geosynchronous 40: the user's "shorter lifetimes") and an optional `CrashTarget`, both saved. In the round's
+satellite step `Game.AgeSatellite` takes a round off before the satellite moves; at 0, or when it is on its target,
+`Game.Crash` brings it down: `CrashDamage` (3) to every non-satellite unit and every structure within `CrashRadius`
+(2, a 5×5 square), whoever owns them; units kept inside a structure are off the map and safe. A steered satellite
+also checks its target after each step. Every fall is world news (`NewsKind.SatelliteDown`, an ENN special report
+with a commentator always on, `Topic.Reentry`) and is queued on `Game.Crashes`; the window shows the player's own, and
+any it could see, as a re-entry `LaunchWindow` and then the blast on the map (`ShowCrashesAsync`), after the orbit
+replay. The owner is warned at `Satellite.LowWarning` (6) rounds, time to build a repair mission at a city (40
+points at 8 a round). Production runs before the satellite step but the human's repair is applied by the window
+afterwards, so a satellite whose time runs out in the round its owner's repair lifts off is held at 1 round
+(`AgeSatellite`); if the crew goes to another satellite, it falls the next round.
+While a crash site is being chosen, End Turn drops the choice (the flight path moves on each round).
+A **Satellite Repair Mission** is a production item (`SatelliteRepairMission` is a `Unit` subclass only so the
+queue and the save handle it; it is excluded from the "every unit type" self-test checks and never reaches the map).
+Finished, it goes through `CompleteRepairMission`: the human's waits on `Game.RepairLaunches` until the window asks
+which satellite (Mission Control in pick mode, only with more than one up), then shows the same launch, ending
+docked; it adds `RepairRounds` (5), or `RepairRoundsAdvanced` (7) with **High Technology 2**
+(`Player.HasHighTechnology2`, needs High Technology). HT2 also allows steering: `Game.FlightPath` lists every square
+the satellite passes before its time runs out (it falls before moving in its last round) with the round it gets
+there, and `SetCrashTarget` accepts only those. In the window, Mission Control's Target crash shows that path on
+the map (`RenderCrashSight`, in the overlay layer) and the next click sets it; Esc cancels. The **Mission Control**
+button appears once the player has launched a satellite (`Player.SatellitesLaunched`, saved). The AI never builds
+satellites, so it has no use for repairs or HT2 and does not buy them.
 
 **Combat window Focus** (top right, or F): `CombatWindow.BattleTile` (the defender's tile, taken when the window
 opens) is passed to `FocusRequested`, which both callers in `MainWindow` set to `FocusOnBattle`. The window is modal
