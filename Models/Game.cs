@@ -407,12 +407,15 @@ public class Game
     /// squares of <paramref name="at"/>, whoever owns them; units kept inside a structure are not on the square and
     /// are not hit. What it did goes into <paramref name="record"/>. The dead are taken off at once, and a mine
     /// brought to nothing goes now, not at the next round's start. Pulled out of Crash so that the ICBM's outer
-    /// ring hits by the same rule as a falling satellite.
+    /// ring hits by the same rule as a falling satellite (FireICBM).
     /// </summary>
-    public void Blast(TilePosition at, int radius, int damage, BlastRecord record)
+    /// <param name="spareCentre">Leave <paramref name="at"/> itself alone: the ICBM's own rule has already dealt
+    /// with the square it hit, and its ring must not add 3 to the structure the warhead did 100 to.</param>
+    public void Blast(TilePosition at, int radius, int damage, BlastRecord record, bool spareCentre = false)
     {
         foreach (TilePosition p in BlastZone(at, radius))
         {
+            if (spareCentre && p.Equals(at)) continue;
             Tile tile = Map.GetTile(p);
             foreach (Unit unit in tile.Units.Where(u => !(u is Satellite) && u.Life > 0).ToList())
             {
@@ -443,7 +446,8 @@ public class Game
 
     // ===================== The orbital station and its shuttles =====================
 
-    private static string OrbitName(OrbitType orbit) => orbit switch
+    /// <summary>"Right Diagonal", not "RightDiagonal": for every window and message that names an orbit.</summary>
+    internal static string OrbitName(OrbitType orbit) => orbit switch
     {
         OrbitType.RightDiagonal => "Right Diagonal",
         OrbitType.LeftDiagonal => "Left Diagonal",
@@ -636,6 +640,175 @@ public class Game
             SeenBy = Players.Where(p => p.FogOfWar.TryGetValue(at, out var seen) && seen == VisibilityLevel.Visible).Select(p => p.PlayerId).ToList()
         });
         return true;
+    }
+
+    // ===================== Nuclear missiles and missile defence =====================
+
+    /// <summary>A shuttle or an ICBM: kept in a motor pool until it is launched or fired, never deployed onto the
+    /// ground, rehomed or counted as garrison. One test, so the places that step over them cannot disagree.</summary>
+    public static bool LeavesOnlyByLaunch(Unit unit) => unit is Shuttle || unit is ICBM;
+
+    /// <summary>The rolls an ICBM's interception is decided by, each a number from 0 up to 1 (a defence with chance c
+    /// stops the missile when the roll is below c). Random by default; the self-test puts fixed numbers in to see each
+    /// defence succeed and fail. A field, not a property, so the save's reflection never looks at it.</summary>
+    public Func<double> Roll = () => Random.Shared.NextDouble();
+
+    /// <summary>The ICBM's outer ring: a falling satellite's blast, CrashDamage across the 5 by 5 round the target.
+    /// The square it hits takes the hydrogen bomb's damage instead (FireICBM).</summary>
+    public const int ICBMBlastRadius = CrashRadius, ICBMBlastDamage = CrashDamage;
+
+    /// <summary>One defence that rolls against a missile: an enemy missile defence satellite whose footprint covers
+    /// the target, or an enemy city or base with Missile Defence near it.</summary>
+    public sealed class MissileDefence
+    {
+        public string Name = "";          // "missile defence satellite", or "missile defences at Avalon": follows its owner's name
+        public int OwnerId;
+        public TilePosition At;
+        public double Chance;
+        public Satellite? Satellite;
+        public Structure? Structure;
+    }
+
+    /// <summary>What one ICBM did, for the window to show (the flight, then the interception or the blast) and the
+    /// playthrough to count. The blast's own record (BlastRecord) is the ring; the hit square is added to it.</summary>
+    public sealed class MissileStrike : BlastRecord
+    {
+        public ICBM Missile = null!;
+        public int OwnerId;
+        public Structure Site = null!;
+        public TilePosition From, Target;
+        public MissileDefence? InterceptedBy;
+        public Structure? StructureStruck;   // the city, base or mine on the target square, if any
+        public int StructureDamage;
+        public string? Place;                // the struck structure, or the nearest city or base, for the news
+        public bool Intercepted => InterceptedBy != null;
+    }
+
+    /// <summary>Missiles fired this round, in order: the window plays the player's own at once and the others it
+    /// could see after the AI turns. Drained by the window; not saved.</summary>
+    public Queue<MissileStrike> MissileStrikes = new Queue<MissileStrike>();
+
+    /// <summary>
+    /// Every defence that would roll against a missile fired by <paramref name="firerId"/> at <paramref name="target"/>,
+    /// in the order they roll: satellites first (the higher chance, met first on the way down), then cities and bases,
+    /// each by owner and then by id, so the same state always rolls the same way. Only other players' defences: a
+    /// power's own do not shoot at its missiles. A satellite still waiting off the map for its station covers nothing,
+    /// and a city or base brought to no life has no defences left to fire.
+    /// </summary>
+    public List<MissileDefence> MissileDefencesCovering(TilePosition target, int firerId)
+    {
+        var defences = new List<MissileDefence>();
+        foreach (Player player in Players.Where(p => p.PlayerId != firerId))
+            foreach (MissileDefenceSatellite satellite in player.Units.OfType<MissileDefenceSatellite>()
+                         .Where(s => s.Life > 0 && s.Position.X >= 0 && Tiles(s.Position, target) <= MissileDefenceSatellite.FootprintRadius)
+                         .OrderBy(s => s.UnitId))
+                defences.Add(new MissileDefence { Name = "missile defence satellite", OwnerId = player.PlayerId, At = satellite.Position,
+                                                  Chance = MissileDefenceSatellite.InterceptChance, Satellite = satellite });
+        foreach (Player player in Players.Where(p => p.PlayerId != firerId))
+            foreach (Structure structure in player.Structures
+                         .Where(s => (s is City || s is Base) && s.HasMissileDefence && s.Life > 0
+                                     && Tiles(s.Position, target) <= CivicUpgrades.MissileDefenceRange)
+                         .OrderBy(s => s.StructureId))
+                defences.Add(new MissileDefence { Name = $"missile defences at {structure.GetName()}", OwnerId = player.PlayerId, At = structure.Position,
+                                                  Chance = CivicUpgrades.MissileDefenceChance, Structure = structure });
+        return defences;
+    }
+
+    /// <summary>The defences covering <paramref name="target"/> that <paramref name="viewer"/> knows of: a missile defence
+    /// satellite it can see now, and a city or base with Missile Defence on ground it has explored (walls and launchers
+    /// do not move). What the window shows while a target is chosen, and what the AI weighs; the roll itself uses them
+    /// all, seen or not.</summary>
+    public List<MissileDefence> KnownMissileDefences(TilePosition target, Player viewer) =>
+        MissileDefencesCovering(target, viewer.PlayerId)
+            .Where(d => viewer.FogOfWar.TryGetValue(d.At, out var seen)
+                        && (d.Satellite != null ? seen == VisibilityLevel.Visible && !IsHiddenFrom(d.Satellite, viewer.PlayerId)
+                                                : seen != VisibilityLevel.Hidden))
+            .ToList();
+
+    /// <summary>Whether <paramref name="icbm"/>, kept at <paramref name="site"/>, can be fired at <paramref name="target"/>:
+    /// the owner's, in that structure's motor pool, and the target on the map within ICBM.Range. The window and the
+    /// AI both ask this; any square in range will do, the player's own included.</summary>
+    public bool CanFireICBM(ICBM icbm, Structure site, TilePosition target, out string? reason)
+    {
+        List<Unit>? motorPool = (site as City)?.MotorPool ?? (site as Base)?.MotorPool;
+        int distance = Tiles(site.Position, target);
+        reason = icbm.Life <= 0 || motorPool == null || !motorPool.Contains(icbm) || site.OwnerId != icbm.OwnerId
+                     ? "That missile is not in this city's motor pool."
+               : !Map.IsValidPosition(target) ? "That is not a square on the map."
+               : distance > ICBM.Range ? $"({target.X},{target.Y}) is out of range: {distance} squares, reach {ICBM.Range}."
+               : null;
+        return reason == null;
+    }
+
+    /// <summary>
+    /// Fires <paramref name="icbm"/> from <paramref name="site"/> at <paramref name="target"/>. It is spent either way.
+    /// Every enemy defence covering the target rolls once (MissileDefencesCovering) and the first success stops it in
+    /// the air. Otherwise it hits: HydrogenBombDamage to a structure on the square, every unit on the square destroyed
+    /// whoever owns it (satellites overhead aside), and CrashDamage across the 5 by 5 round it, as a falling satellite
+    /// does. Units kept inside a structure are off the map and safe, as from a crash. Both outcomes are world news.
+    /// Null, with the reason, when CanFireICBM refuses; then nothing has changed.
+    /// </summary>
+    public MissileStrike? FireICBM(ICBM icbm, Structure site, TilePosition target, out string? reason)
+    {
+        if (!CanFireICBM(icbm, site, target, out reason)) return null;
+        Player owner = Players.First(p => p.PlayerId == icbm.OwnerId);
+        Tile tile = Map.GetTile(target);
+        var strike = new MissileStrike
+        {
+            Missile = icbm, OwnerId = owner.PlayerId, Site = site, From = site.Position, Target = target,
+            Place = tile.Structure is Structure aimedAt && !(aimedAt is Mine) ? aimedAt.GetName() : NearestPlace(target)
+        };
+        icbm.Life = 0;   // spent at launch: RemoveDeadUnits takes it out of the motor pool and its owner's list
+        RemoveDeadUnits(owner);
+        owner.ICBMsFired++;
+
+        foreach (MissileDefence defence in MissileDefencesCovering(target, owner.PlayerId))
+            if (Roll() < defence.Chance)
+            {
+                strike.InterceptedBy = defence;
+                break;
+            }
+
+        if (strike.InterceptedBy is MissileDefence stopper)
+        {
+            MissileStrikes.Enqueue(strike);
+            Report(new NewsEvent
+            {
+                Kind = NewsKind.MissileIntercepted, ActorId = owner.PlayerId, SubjectId = stopper.OwnerId,
+                SubjectUnit = stopper.Name, Place = strike.Place!   // null: open country (NewsEvent.Place predates nullable)
+            });
+            return strike;
+        }
+
+        // The square it hits: everyone on it, and the hydrogen bomb's damage to what stands there
+        foreach (Unit unit in tile.Units.Where(u => !(u is Satellite) && u.Life > 0).ToList())
+        {
+            unit.Life = 0;
+            string who = Players.FirstOrDefault(pl => pl.PlayerId == unit.OwnerId)?.Name ?? "Someone";
+            strike.UnitsLost.Add($"{who}'s {unit.GetName()}");
+        }
+        if (tile.Structure is Structure struck && struck.Life > 0)
+        {
+            int before = struck.Life;
+            struck.Life = Math.Max(0, struck.Life - HydrogenBombDamage);
+            struck.LastAttackedTurn = TurnNumber;
+            strike.StructureStruck = struck;
+            strike.StructureDamage = before - struck.Life;
+            strike.StructuresHit.Add(struck);
+            WarnIfFailing(struck, before);
+        }
+        // ...and the ring round it. Its clean-up takes the dead off the map and a mine brought to nothing with them.
+        Blast(target, ICBMBlastRadius, ICBMBlastDamage, strike, spareCentre: true);
+
+        MissileStrikes.Enqueue(strike);
+        Report(new NewsEvent
+        {
+            Kind = NewsKind.NuclearStrike, ActorId = owner.PlayerId,
+            SubjectId = strike.StructureStruck != null && strike.StructureStruck.OwnerId != owner.PlayerId ? strike.StructureStruck.OwnerId : -1,
+            SubjectUnit = strike.StructureStruck?.GetName()!,   // what it hit, if anything stood there; Place may only be nearby
+            Place = strike.Place!, Casualties = strike.UnitsLost.Count   // null: open country
+        });
+        return strike;
     }
 
     private void ProcessTurnMechanics()
@@ -1334,10 +1507,11 @@ public class Game
                 if (currentOrder is SatelliteProductionOrder stationOrder) station.Orbit = stationOrder.OrbitType;
                 ProductionMessages.Enqueue($"🛰️ Orbital Station launched! ({OrbitName(station.Orbit)} orbit)");
             }
-            else if (unit is GeosynchronousSatellite geosyncSat)
+            else if (unit is Satellite { HoldsStation: true } holding)
             {
-                // Set to invalid position so it's not rendered yet
-                geosyncSat.Position = new TilePosition(-1, -1);
+                // Set to invalid position so it's not rendered yet: its owner chooses its station (a missile defence
+                // satellite as much as a geosynchronous one)
+                holding.Position = new TilePosition(-1, -1);
             }
             else if (unit is ASATSatellite)
             {
@@ -1369,8 +1543,8 @@ public class Game
                     placed = true;
                 }
             }
-            // Geosync satellites need user to select location
-            else if (unit is GeosynchronousSatellite)
+            // Satellites that hold station need their owner to select the location
+            else if (unit is Satellite { HoldsStation: true })
             {
                 // DO NOT PLACE ON MAP - user will select location
                 // Position already set to (-1, -1)
@@ -1393,7 +1567,7 @@ public class Game
                     placed = true;
                 }
             }
-            else if (unit is Tank || unit is Artillery || unit is AntiAircraft || unit is Shuttle)   // a shuttle waits in the motor pool for its launch
+            else if (unit is Tank || unit is Artillery || unit is AntiAircraft || LeavesOnlyByLaunch(unit))   // a shuttle or an ICBM waits in the motor pool for its launch
             {
                 baseStructure.MotorPool.Add(unit);
                 placed = true;
@@ -1490,10 +1664,11 @@ public class Game
                 if (currentOrder is SatelliteProductionOrder stationOrder) station.Orbit = stationOrder.OrbitType;
                 ProductionMessages.Enqueue($"🛰️ Orbital Station launched! ({OrbitName(station.Orbit)} orbit)");
             }
-            else if (unit is GeosynchronousSatellite geosyncSat)
+            else if (unit is Satellite { HoldsStation: true } holding)
             {
-                // Set to invalid position so it's not rendered yet
-                geosyncSat.Position = new TilePosition(-1, -1);
+                // Set to invalid position so it's not rendered yet: its owner chooses its station (a missile defence
+                // satellite as much as a geosynchronous one)
+                holding.Position = new TilePosition(-1, -1);
             }
             else if (unit is ASATSatellite)
             {
@@ -1525,8 +1700,8 @@ public class Game
                     placed = true;
                 }
             }
-            // Geosync satellites need user to select location
-            else if (unit is GeosynchronousSatellite)
+            // Satellites that hold station need their owner to select the location
+            else if (unit is Satellite { HoldsStation: true })
             {
                 // DO NOT PLACE ON MAP - user will select location
                 // Position already set to (-1, -1)
@@ -1541,7 +1716,7 @@ public class Game
                     placed = true;
                 }
             }
-            else if (unit is Tank || unit is Artillery || unit is AntiAircraft || unit is Shuttle)   // a shuttle waits in the motor pool for its launch
+            else if (unit is Tank || unit is Artillery || unit is AntiAircraft || LeavesOnlyByLaunch(unit))   // a shuttle or an ICBM waits in the motor pool for its launch
             {
                 city.MotorPool.Add(unit);
                 placed = true;

@@ -6,7 +6,8 @@ public enum NewsKind
 {
     Battle, StructureCaptured, StructureDestroyed, PlayerEliminated, HydrogenBomb,
     SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, MarketWatch,
-    RoadsOpened, HighwaysOpened, FirstSatellite, SatelliteDown, OrbitalDrop, StationLost
+    RoadsOpened, HighwaysOpened, FirstSatellite, SatelliteDown, OrbitalDrop, StationLost,
+    NuclearStrike, MissileIntercepted
 }
 
 /// <summary>
@@ -26,7 +27,7 @@ public class NewsEvent
     public string Promotion;                // "Veteran" or "Elite" when the winner was promoted
     public string Place;                    // a structure's name
     public bool Retracted;                  // a fight the player broke off: it did not happen
-    public int Casualties;                  // a satellite's fall: units lost on the ground
+    public int Casualties;                  // a satellite's fall or a nuclear strike: units lost on the ground
     public bool Steered;                    // a satellite's fall: brought down on a chosen target
     public int Aboard;                      // an orbital station lost: the troops that went with it
     public List<int>? SeenBy;               // an orbital drop: the players who could see the square it landed on
@@ -159,6 +160,8 @@ public static class NewsDesk
             NewsKind.OrbitalDrop => item.ActorId == humanId || item.SeenBy?.Contains(humanId) == true,
             NewsKind.StructureCaptured or NewsKind.StructureDestroyed or NewsKind.PlayerEliminated or NewsKind.HydrogenBomb
                 or NewsKind.MarketWatch or NewsKind.FirstSatellite or NewsKind.SatelliteDown or NewsKind.StationLost => true,   // the sky is seen by everyone
+            // A missile's flight is seen round the world, whether it lands or is stopped
+            NewsKind.NuclearStrike or NewsKind.MissileIntercepted => true,
             _ => item.SubjectId == humanId
         };
 
@@ -186,7 +189,7 @@ public static class NewsDesk
         {
             if (headline == null) return;
             bool must = topic == NewsCommentators.Topic.HydrogenBomb || topic == NewsCommentators.Topic.Space
-                        || topic == NewsCommentators.Topic.Reentry;
+                        || topic == NewsCommentators.Topic.Reentry || topic == NewsCommentators.Topic.Interception;
             if (topic.HasValue && (must || (comments < MostComments && random.Next(2) == 0)))
             {
                 string remark = NewsCommentators.Comment(topic.Value, random);
@@ -236,6 +239,8 @@ public static class NewsDesk
         NewsKind.FirstSatellite => NewsCommentators.Topic.Space,
         NewsKind.SatelliteDown => NewsCommentators.Topic.Reentry,
         NewsKind.StationLost => NewsCommentators.Topic.Space,
+        NewsKind.NuclearStrike => NewsCommentators.Topic.HydrogenBomb,   // a warhead is a warhead, however it arrives
+        NewsKind.MissileIntercepted => NewsCommentators.Topic.Interception,
         _ => null
     };
 
@@ -323,6 +328,18 @@ public static class NewsDesk
             case NewsKind.OrbitalDrop:
                 return $"{opener} {actor} has landed troops from orbit {(item.Place != null ? $"near {item.Place}" : "in open country")}: "
                      + $"{Count((item.SubjectUnit ?? "army").Split(','))}, brought down by shuttle.";
+            case NewsKind.NuclearStrike:
+            {
+                string where = item.SubjectUnit != null ? $"has struck {item.SubjectUnit}" + (item.SubjectId >= 0 ? $", held by {subject}" : "")
+                             : item.Place != null ? $"has come down near {item.Place}" : "has come down in open country";
+                string toll = item.Casualties == 0 ? "No units are reported lost."
+                            : item.Casualties == 1 ? "One unit was lost in the blast."
+                            : $"{item.Casualties} units were lost in the blast.";
+                return $"ENN SPECIAL REPORT. A nuclear missile fired by {actor} {where}. {toll}";
+            }
+            case NewsKind.MissileIntercepted:
+                return $"ENN SPECIAL REPORT. A nuclear missile fired by {actor} {(item.Place != null ? $"at {item.Place}" : "into open country")} was shot down in flight by "
+                     + $"{Possessive(subject)} {item.SubjectUnit ?? "missile defences"}. Nothing on the ground was hit.";
             case NewsKind.FirstSatellite:
                 return $"ENN SPECIAL REPORT. We interrupt this broadcast: {subject} has put the world's first satellite into orbit. "
                      + "Look up tonight. For the first time, something up there is looking back.";

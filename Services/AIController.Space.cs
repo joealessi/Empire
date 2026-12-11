@@ -28,6 +28,14 @@ namespace EmpireGame
     /// armies), and a loaded shuttle lands them beside the enemy city or base it knows of with the fewest visible
     /// defenders, when that place is worn down or thinly held and the troops would take it on (ShouldCaptureStructure's
     /// test, against the landing party's life).
+    ///
+    /// Nuclear missiles and missile defence (the plan's Part 2): once any enemy has High Technology or has fired an
+    /// ICBM, one missile defence satellite, stationed over its most valuable city or base. With High Technology,
+    /// uranium to spare and an enemy city or base it knows of in range of where it would be built, one ICBM (never
+    /// two in stock), fired at once at the enemy city or base in range worth the most: size and visible garrison, by
+    /// the chance the missile gets through the defences it can see covering the target; one a satellite covers is
+    /// passed over. Missile Defence comes after High Technology in every playstyle's civic list, on its two largest
+    /// cities and bases only (HandleCivicUpgrades).
     /// </summary>
     public partial class AIController
     {
@@ -37,6 +45,16 @@ namespace EmpireGame
         /// <summary>The orbital station waits for an empire worth defending and a war well under way: four cities and
         /// bases, and round 30. The plan's numbers.</summary>
         public const int StationStartRound = 30, StationMinHoldings = 4;
+
+        /// <summary>Uranium the AI keeps after paying for an ICBM: enough that a satellite near its end can still be
+        /// repaired or replaced. "Uranium to spare", in the plan's words.</summary>
+        public const int ICBMUraniumSpare = 2;
+
+        /// <summary>The AI does not fire at a target whose known defences give the missile less than this chance of
+        /// getting through: a city's own Missile Defence (50%) still leaves a fair shot, a satellite overhead (30%) does not.</summary>
+        public const double ICBMLeastChanceThrough = 0.5;
+
+        private static int Squares(TilePosition a, TilePosition b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
 
         private static readonly OrbitType[] FourOrbits = { OrbitType.Horizontal, OrbitType.Vertical, OrbitType.RightDiagonal, OrbitType.LeftDiagonal };
 
@@ -66,6 +84,12 @@ namespace EmpireGame
             if (enemyOverhead && Have(typeof(ASATSatellite)) == 0 && canAfford(typeof(ASATSatellite)))
                 return new UnitProductionOrder(typeof(ASATSatellite), "ASAT Satellite");
 
+            // A shield before its own satellites once someone could fire at it: an enemy with High Technology can build an
+            // ICBM, and one that has fired has shown it will
+            bool threatened = game.Players.Any(p => p.PlayerId != ai.PlayerId && !p.HasBeenEliminated && (p.HasHighTechnology || p.ICBMsFired > 0));
+            if (threatened && Have(typeof(MissileDefenceSatellite)) == 0 && canAfford(typeof(MissileDefenceSatellite)))
+                return new UnitProductionOrder(typeof(MissileDefenceSatellite), "Missile Defence Satellite");
+
             if (Have(typeof(OrbitingSatellite)) < (structures >= 4 ? 2 : 1) && canAfford(typeof(OrbitingSatellite)))
             {
                 // A queued station has an orbit too, but not one of these slots: only orbiting satellites' orders count
@@ -83,6 +107,13 @@ namespace EmpireGame
             if (ai.HasHighTechnology && structures >= StationMinHoldings && game.TurnNumber > StationStartRound
                 && !game.HasOrQueuedStation(ai) && canAfford(typeof(OrbitalStation)))
                 return new MainWindow.SatelliteProductionOrder(typeof(OrbitalStation), "Orbital Station", FourOrbits[rand.Next(FourOrbits.Length)]);
+
+            // One ICBM at a time, built where an enemy city or base it knows of is in range, since it is fired from there
+            Structure? launchSite = at ?? ai.Structures.FirstOrDefault(s => s is City || s is Base);
+            if (ai.HasHighTechnology && launchSite != null && Have(typeof(ICBM)) == 0 && canAfford(typeof(ICBM))
+                && ai.GetResource(ResourceType.Uranium) >= UnitProductionOrder.GetCost(typeof(ICBM))[ResourceType.Uranium] + ICBMUraniumSpare
+                && KnownEnemyHoldings(ai).Any(e => Squares(e.Position, launchSite.Position) <= ICBM.Range))
+                return new UnitProductionOrder(typeof(ICBM), "ICBM");
 
             // A shuttle for each dock nobody is coming for, built where the troops it takes up are nearest the fighting
             if (at is City && game.StationOf(ai) is OrbitalStation station && ReferenceEquals(at, FrontCity(ai))
@@ -205,6 +236,7 @@ namespace EmpireGame
             // below, so a station about to be brought down lands what it can first.
             DropFromOrbit(ai);
             LaunchShuttles(ai);
+            FireMissiles(ai);
 
             // About to fall with no rescue coming: bring it down where it hurts the enemy most
             if (ai.HasHighTechnology2 && !QueuedOrders(ai).Any(o => o.UnitType == typeof(SatelliteRepairMission)))
@@ -234,10 +266,15 @@ namespace EmpireGame
 
             switch (satellite)
             {
-                // Placeholder until Part 2: over its own largest city or base, the one most worth defending
+                // Over its most valuable city or base, the one an enemy missile is likeliest to be aimed at: a city before
+                // a base, then the most people. One another of its own already covers is passed over.
                 case MissileDefenceSatellite:
-                    return ai.Structures.Where(s => (s is City || s is Base) && !taken.Contains(s.Position))
-                        .OrderByDescending(s => s.Population).Select(s => (TilePosition?)s.Position).FirstOrDefault()
+                    var shields = ai.Units.OfType<MissileDefenceSatellite>().Where(s => s != satellite && s.Life > 0 && s.Position.X >= 0)
+                        .Select(s => s.Position).ToList();
+                    return ai.Structures.Where(s => (s is City || s is Base) && !taken.Contains(s.Position)
+                                                    && !shields.Any(at => Squares(at, s.Position) <= MissileDefenceSatellite.FootprintRadius))
+                        .OrderByDescending(s => s is City).ThenByDescending(s => s.Population).ThenBy(s => s.StructureId)
+                        .Select(s => (TilePosition?)s.Position).FirstOrDefault()
                         ?? home?.Position ?? middle;
                 // Placeholder until Part 3: over the middle of its mines, whose supply lines it is to protect
                 case CommsSatellite:
@@ -257,6 +294,44 @@ namespace EmpireGame
                 return known.OrderBy(s => Math.Abs(s.Position.X - from.X) + Math.Abs(s.Position.Y - from.Y)).First().Position;
             }
             return new TilePosition(game.Map.Width / 2, game.Map.Height / 2);
+        }
+
+        /// <summary>Every ICBM in its motor pools is fired at once at the best target in range (ChooseMissileTarget), if
+        /// there is one. Kept, it is lost with its city; fired, it is spent either way.</summary>
+        internal void FireMissiles(Player ai)
+        {
+            foreach (Structure site in ai.Structures.Where(s => s is City || s is Base).ToList())
+            {
+                List<Unit> motorPool = ((site as City)?.MotorPool ?? (site as Base)?.MotorPool)!;
+                foreach (ICBM missile in motorPool.OfType<ICBM>().ToList())
+                    if (ChooseMissileTarget(ai, site) is Structure target)
+                        game.FireICBM(missile, site, target.Position, out _);
+            }
+        }
+
+        /// <summary>The enemy city or base in range of <paramref name="site"/> worth a missile most (MissileValue), or
+        /// null when none is worth one.</summary>
+        internal Structure? ChooseMissileTarget(Player ai, Structure site) =>
+            KnownEnemyHoldings(ai)
+                .Where(s => s.Life > 0 && Squares(s.Position, site.Position) <= ICBM.Range)
+                .Select(s => (Place: s, Value: MissileValue(ai, s)))
+                .Where(t => t.Value > 0)
+                .OrderByDescending(t => t.Value).ThenBy(t => t.Place.StructureId)
+                .Select(t => t.Place).FirstOrDefault();
+
+        /// <summary>What a strike on <paramref name="place"/> is worth to the AI: its size (a city more than a base, and
+        /// its people) and the garrison it can see round it, times the chance the missile gets through the defences it
+        /// knows cover it (Game.KnownMissileDefences). Nothing when that chance is below ICBMLeastChanceThrough, or when
+        /// anything of its own is inside the blast.</summary>
+        internal double MissileValue(Player ai, Structure place)
+        {
+            if (game.BlastZone(place.Position, Game.ICBMBlastRadius).Any(p =>
+                    game.Map.GetTile(p).Units.Any(u => u.OwnerId == ai.PlayerId && !(u is Satellite)) || game.Map.GetTile(p).Structure?.OwnerId == ai.PlayerId))
+                return 0;
+            double through = game.KnownMissileDefences(place.Position, ai).Aggregate(1.0, (left, d) => left * (1 - d.Chance));
+            if (through < ICBMLeastChanceThrough) return 0;
+            double size = (place is City ? 10 : 6) + place.Population / 5.0;
+            return (size + 3 * VisibleDefenders(ai, place).Count) * through;
         }
 
         /// <summary>What a fall on <paramref name="at"/> is worth to the AI, from what it can see: enemy units and

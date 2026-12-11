@@ -97,12 +97,14 @@ namespace EmpireGame
                 // High Technology, and then High Technology 2, come last for those whose style is not about
                 // them: without High Technology no uranium is mined, and every satellite needs uranium. They
                 // follow "conscript" for the Aggressive so that saving for them never stops it conscripting.
-                case AIPlaystyle.Aggressive: priority = new[] { "mil1", "market", "roads", "mil2", "industry", "highways", "conscript", "hightech", "hightech2" }; break;
-                case AIPlaystyle.Defensive:  priority = new[] { "fortify", "market", "roads", "watchtower", "mil1", "highways", "repair", "hightech", "hightech2" }; break;
-                case AIPlaystyle.Buildup:    priority = new[] { "housing", "market", "roads", "treasury", "industry", "highways", "hightech", "hightech2" }; break;
-                case AIPlaystyle.Naval:      priority = new[] { "treasury", "market", "industry", "roads", "hightech", "highways", "hightech2" }; break;
-                case AIPlaystyle.Aerial:     priority = new[] { "industry", "market", "roads", "hightech", "watchtower", "highways", "hightech2" }; break;
-                default:                     priority = new[] { "industry", "market", "roads", "housing", "mil1", "highways", "hightech", "hightech2" }; break;
+                // Missile Defence follows High Technology, which it needs: an AI with High Technology can expect
+                // its enemies to have it too, and with it the ICBM.
+                case AIPlaystyle.Aggressive: priority = new[] { "mil1", "market", "roads", "mil2", "industry", "highways", "conscript", "hightech", "missiledefence", "hightech2" }; break;
+                case AIPlaystyle.Defensive:  priority = new[] { "fortify", "market", "roads", "watchtower", "mil1", "highways", "repair", "hightech", "missiledefence", "hightech2" }; break;
+                case AIPlaystyle.Buildup:    priority = new[] { "housing", "market", "roads", "treasury", "industry", "highways", "hightech", "missiledefence", "hightech2" }; break;
+                case AIPlaystyle.Naval:      priority = new[] { "treasury", "market", "industry", "roads", "hightech", "missiledefence", "highways", "hightech2" }; break;
+                case AIPlaystyle.Aerial:     priority = new[] { "industry", "market", "roads", "hightech", "missiledefence", "watchtower", "highways", "hightech2" }; break;
+                default:                     priority = new[] { "industry", "market", "roads", "housing", "mil1", "highways", "hightech", "missiledefence", "hightech2" }; break;
             }
 
             // One purchase per structure per turn, in priority order. While a one-time upgrade
@@ -110,12 +112,18 @@ namespace EmpireGame
             // Before this, an Aggressive player conscripted every time a structure reached 14
             // populace and so never reached the 21 or 46 its real upgrades needed: it bought
             // nothing else all game.
+            // Missile Defence goes on its two largest cities and bases only: the ones a missile is likeliest to be aimed
+            // at. Elsewhere it is passed over without saving for it.
+            var largest = ai.Structures.Where(st => st is Base || st is City)
+                .OrderByDescending(st => st.Population).ThenBy(st => st.StructureId).Take(2).ToList();
+
             foreach (var s in ai.Structures.ToList())
             {
                 if (!(s is Base || s is City)) continue;
                 bool saving = false;
                 foreach (var key in priority)
                 {
+                    if (key == "missiledefence" && !largest.Contains(s)) continue;
                     if (key == "repair")
                     {
                         if (TryBuyUpgrade(key, s, ai)) break;
@@ -144,6 +152,7 @@ namespace EmpireGame
             "mil2" => ai.HasMilitary2,
             "hightech" => ai.HasHighTechnology,
             "hightech2" => ai.HasHighTechnology2,
+            "missiledefence" => s.HasMissileDefence,
             "market" => ai.HasMarket,
             "roads" => ai.HasRoads,
             "highways" => ai.HasHighways,
@@ -161,6 +170,7 @@ namespace EmpireGame
                            && ai.GetResource(ResourceType.Oil) >= CivicUpgrades.OilCostHighTechnology2
                            && ai.GetResource(ResourceType.Uranium) >= CivicUpgrades.UraniumCostHighTechnology2,
             "fortify" => ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostFortify,
+            "missiledefence" => ai.HasHighTechnology && ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostMissileDefence,
             "watchtower" => ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostWatchtower,
             "roads" => ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostRoads,
             "highways" => ai.HasRoads && ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostHighways
@@ -185,6 +195,7 @@ namespace EmpireGame
                                           CivicUpgrades.BuyHighTechnology(ai, s);
                 case "hightech2":  return ai.SatellitesLaunched > 0 && s.Population >= CivicUpgrades.CostHighTechnology2 + buffer &&
                                           CivicUpgrades.BuyHighTechnology2(ai, s);
+                case "missiledefence": return s.Population >= CivicUpgrades.CostMissileDefence + buffer && CivicUpgrades.BuyMissileDefence(ai, s);
                 case "repair":     return s.Population >= CivicUpgrades.CostRepair + buffer && CivicUpgrades.Repair(ai, s, game.TurnNumber);
                 case "market":
                     if (!(s.Population >= CivicUpgrades.CostMarket + buffer && CivicUpgrades.BuyMarket(ai, s))) return false;
@@ -538,12 +549,13 @@ namespace EmpireGame
                 List<Unit> motorPool = (s as Base)?.MotorPool ?? (s as City)?.MotorPool;
                 if (barracks == null || motorPool == null) continue;
 
-                // A shuttle waits in the motor pool for its launch (LaunchShuttles): it is no garrison and can stand
-                // on no ground, and taken first it found no tile and stopped everything else here deploying
-                while (barracks.Count + motorPool.Count(u => !(u is Shuttle)) > garrisonToKeep)
+                // A shuttle or an ICBM waits in the motor pool for its launch (LaunchShuttles, FireMissiles): it is no
+                // garrison and can stand on no ground, and taken first a shuttle found no tile and stopped everything
+                // else here deploying
+                while (barracks.Count + motorPool.Count(u => !Game.LeavesOnlyByLaunch(u)) > garrisonToKeep)
                 {
                     // Field machines first; infantry stays garrisoned longest.
-                    Unit? vehicle = motorPool.FirstOrDefault(u => !(u is Shuttle));
+                    Unit? vehicle = motorPool.FirstOrDefault(u => !Game.LeavesOnlyByLaunch(u));
                     Unit unit = vehicle ?? barracks[0];
 
                     var pos = game.FindAdjacentEmptyTile(s.Position, unit);

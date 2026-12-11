@@ -951,6 +951,9 @@
                         <!-- Shown only while a shuttle is selected: it leaves the motor pool by launch, never by Deploy -->
                         <Button x:Name="LaunchShuttleButton" Content="🚀 Launch Shuttle" Margin="0,-6,0,10" Visibility="Collapsed"
                                 ToolTip="Take one or two land units from here up to your orbital station" Click="LaunchShuttleButton_Click"/>
+                        <!-- Shown only while an ICBM is selected: it leaves the motor pool by being fired, never by Deploy -->
+                        <Button x:Name="LaunchICBMButton" Content="☢ Launch ICBM" Margin="0,-6,0,10" Visibility="Collapsed"
+                                ToolTip="Choose a square within range to fire this missile at" Click="LaunchICBMButton_Click"/>
 
                         <!-- Barracks -->
                         <TextBlock Text="🪖 Barracks" FontSize="14" FontWeight="Bold" Foreground="LimeGreen" Margin="0,0,0,5"/>
@@ -1028,6 +1031,7 @@
                                         <Button x:Name="UpgHighTechButton" Click="UpgHighTech_Click"/>
                                         <Button x:Name="UpgHighTech2Button" Click="UpgHighTech2_Click"/>
                                         <Button x:Name="UpgHydrogenBombButton" Click="UpgHydrogenBomb_Click"/>
+                                        <Button x:Name="UpgMissileDefenceButton" Click="UpgMissileDefence_Click"/>
                                         <Button x:Name="UpgMarketButton" Click="UpgMarket_Click"/>
                                         <Button x:Name="UpgRoadsButton" Click="UpgRoads_Click"/>
                                         <Button x:Name="UpgHighwaysButton" Click="UpgHighways_Click"/>

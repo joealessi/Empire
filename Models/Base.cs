@@ -51,8 +51,8 @@
         // Capped: uncapped, ~17 stored tanks pushed the minimum defender score above
         // the maximum attacker score of any unit, making the base unkillable.
         int bonus = WallDefense;
-        // A shuttle waiting for its launch is not a defender
-        int garrisonCount = Math.Min(Barracks.Count + MotorPool.Count(u => !(u is Shuttle)), Structure.MAX_GARRISON_BONUS_UNITS);
+        // A shuttle or an ICBM waiting for its launch is not a defender
+        int garrisonCount = Math.Min(Barracks.Count + MotorPool.Count(u => !Game.LeavesOnlyByLaunch(u)), Structure.MAX_GARRISON_BONUS_UNITS);
         bonus += garrisonCount * 3;
         return bonus;
     }

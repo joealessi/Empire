@@ -25,6 +25,7 @@
     public bool HasWatchtower { get; set; }     // +vision
     public bool HasHousing { get; set; }        // +populace growth
     public bool HasTreasury { get; set; }       // +gold/turn
+    public bool HasMissileDefence { get; set; } // rolls to stop enemy ICBMs aimed near it (Game.FireICBM)
     public double ProductionBonus { get; set; } // fraction added to production points/turn
     public double GrowthBonus { get; set; }     // extra populace/turn
     public int GoldBonus { get; set; }          // extra gold/turn

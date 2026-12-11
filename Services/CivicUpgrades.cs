@@ -14,6 +14,8 @@ public static class CivicUpgrades
                      // High Technology 2: starting prices, to be tuned by play
                      CostHighTechnology2 = 30, OilCostHighTechnology2 = 5, UraniumCostHighTechnology2 = 2,
                      CostHydrogenBomb = 15, UraniumCostHydrogenBomb = 4,
+                     // Missile Defence: per city or base, like Fortify. Starting prices from the plan.
+                     CostMissileDefence = 15, SteelCostMissileDefence = 8,
                      CostMarket = 20,
                      // Roads and Highways: empire-wide, like the Market. Starting prices, to be tuned by play.
                      CostRoads = 10, SteelCostRoads = 6,
@@ -31,6 +33,12 @@ public static class CivicUpgrades
     public const double IndustryProduction = 0.125, HousingGrowth = 0.5;
     public const int FortifyLife = 5, WatchtowerVision = 1, TreasuryGold = 1, MilitaryLife = 1;
 
+    /// <summary>Missile Defence at a city or base rolls once against every enemy ICBM aimed within this many
+    /// squares of it, and stops it with this chance (Game.FireICBM). Below the satellite's 70%: it is bought with
+    /// people and steel, not uranium, and covers only its own neighbourhood. The plan's numbers.</summary>
+    public const int MissileDefenceRange = 3;
+    public const double MissileDefenceChance = 0.5;
+
     public static string EffectIndustry => $"+{IndustryProduction * 100:0.#}% production at this structure";
     public static string EffectFortify => $"+{FortifyLife} maximum life for this structure";
     public static string EffectWatchtower => $"This structure sees {WatchtowerVision} tile further";
@@ -41,6 +49,7 @@ public static class CivicUpgrades
     public static string EffectHighTechnology => "Shows uranium on the map and lets you mine it";
     public static string EffectHighTechnology2 => $"Satellite repair missions add {Game.RepairRoundsAdvanced} rounds, not {Game.RepairRounds}; steer a falling satellite onto a target";
     public static string EffectHydrogenBomb => $"One bombing run that cannot miss: {Game.HydrogenBombDamage} damage";
+    public static string EffectMissileDefence => $"Stops {MissileDefenceChance * 100:0}% of enemy ICBMs aimed within {MissileDefenceRange} tiles";
     public static string EffectConscript => "Raises an Army beside this structure at once";
     public static string EffectRepair => $"Restores up to {RepairAmount} life to this structure";
     public static string EffectMarket => "Trade steel, oil and uranium for gold; sell surplus by rule";
@@ -255,6 +264,28 @@ public static class CivicUpgrades
         if (!CanBuyHydrogenBomb(p, s, out _) || !SpendPop(s, CostHydrogenBomb)) return false;
         p.AddResource(ResourceType.Uranium, -UraniumCostHydrogenBomb);
         p.HydrogenBombs = 1;
+        return true;
+    }
+
+    /// <summary>
+    /// Missile Defence at one city or base: needs High Technology, steel and people. Kept by the structure, so it
+    /// changes hands with it, as walls and a watchtower do.
+    /// </summary>
+    public static bool CanBuyMissileDefence(Player p, Structure s, out string? reason)
+    {
+        reason = s.HasMissileDefence ? "This structure already has it."
+               : !p.HasHighTechnology ? "Needs High Technology."
+               : p.GetResource(ResourceType.Steel) < SteelCostMissileDefence ? $"Needs {SteelCostMissileDefence} steel."
+               : s.Population - CostMissileDefence < 1 ? $"Needs {CostMissileDefence + 1} populace here."
+               : null;
+        return reason == null;
+    }
+
+    public static bool BuyMissileDefence(Player p, Structure s)
+    {
+        if (!CanBuyMissileDefence(p, s, out _) || !SpendPop(s, CostMissileDefence)) return false;
+        p.AddResource(ResourceType.Steel, -SteelCostMissileDefence);
+        s.HasMissileDefence = true;
         return true;
     }
 

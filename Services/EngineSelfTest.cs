@@ -81,6 +81,8 @@ namespace EmpireGame
             Section("The AI builds and uses satellites", AiSatellites);
             Section("The orbital station and its shuttles", OrbitalStationAndShuttles);
             Section("The AI builds and uses an orbital station", AiOrbitalStation);
+            Section("Nuclear missiles and missile defence", NuclearMissiles);
+            Section("The AI builds and fires ICBMs, and defends against them", AiNuclearMissiles);
             Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -1616,10 +1618,10 @@ namespace EmpireGame
             {
                 CivicUpgrades.EffectIndustry, CivicUpgrades.EffectFortify, CivicUpgrades.EffectWatchtower, CivicUpgrades.EffectHousing,
                 CivicUpgrades.EffectTreasury, CivicUpgrades.EffectMilitary1, CivicUpgrades.EffectMilitary2, CivicUpgrades.EffectHighTechnology,
-                CivicUpgrades.EffectHydrogenBomb, CivicUpgrades.EffectConscript, CivicUpgrades.EffectRepair
+                CivicUpgrades.EffectHydrogenBomb, CivicUpgrades.EffectConscript, CivicUpgrades.EffectRepair, CivicUpgrades.EffectMissileDefence
             };
-            Check(every.All(e => !string.IsNullOrWhiteSpace(e)) && every.Distinct().Count() == 11 && every.All(e => e.Length <= 60),
-                "all eleven upgrades have a description, each different and short enough for its button");
+            Check(every.All(e => !string.IsNullOrWhiteSpace(e)) && every.Distinct().Count() == 12 && every.All(e => e.Length <= 60),
+                "all twelve upgrades have a description, each different and short enough for its button");
 
             Check(NewsDesk.Welcome("Hannibal") == "Welcome Emperor Hannibal, your future is in your hands. This is ENN."
                   && NewsDesk.Welcome("  ").Contains("Emperor Commander"),
@@ -3370,6 +3372,336 @@ namespace EmpireGame
             Check(brain.ChooseDrop(ai, again) == null, "against a full-strength city with two defenders in sight, it stays up, however aggressive");
         }
 
+        // The plan's Part 2: what an ICBM does where it lands, its range, each defence stopping it on a fixed roll and
+        // letting it through on a miss, the news, the Missile Defence upgrade and where the two new pieces go when
+        // built. The AI's own use of them is in AiNuclearMissiles.
+        private static Game PlainWorld(int width, int height, int players)
+        {
+            var game = new Game(width, height, players, 0, 0, 0);
+            for (int x = 0; x < width; x++)
+                for (int y = 0; y < height; y++)
+                    game.Map.GetTile(new TilePosition(x, y)).Terrain = TerrainType.Plains;
+            return game;
+        }
+
+        // A missile in the city's motor pool, owned and off the map, as production leaves one
+        private static ICBM Stock(Game game, City at)
+        {
+            var missile = new ICBM { UnitId = game.NextUnitId(), OwnerId = at.OwnerId, Position = new TilePosition(-1, -1) };
+            game.Players[at.OwnerId].Units.Add(missile);
+            at.MotorPool.Add(missile);
+            return missile;
+        }
+
+        // Round() is two turns, which is a round only with two players
+        private static void FullRound(Game game)
+        {
+            do game.NextTurn(); while (game.CurrentPlayerIndex != 0);
+            game.ProductionMessages.Clear();
+        }
+
+        private static void NuclearMissiles()
+        {
+            Game game = PlainWorld(60, 40, 3);
+            Player me = game.Players[0];
+            me.Gold = me.Oil = 100;   // upkeep for what is built here: in deficit, nothing is built
+            var home = (City)AddCity(game, 0, 5, 20);
+
+            // Built: the missile waits in the motor pool; the missile defence satellite waits off the map for its station
+            home.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(ICBM), "ICBM"));
+            home.CurrentProductionProgress = 100000;
+            FullRound(game);
+            ICBM? missile = me.Units.OfType<ICBM>().SingleOrDefault();
+            Check(missile != null && home.MotorPool.Contains(missile) && missile.Position.X < 0 && home.GetDefenseBonus() == City.WallDefense,
+                "an ICBM built at a city waits in its motor pool, off the map, and is no garrison");
+            home.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(MissileDefenceSatellite), "Missile Defence Satellite"));
+            home.CurrentProductionProgress = 100000;
+            game.Launches.Clear();
+            FullRound(game);
+            MissileDefenceSatellite? shield = me.Units.OfType<MissileDefenceSatellite>().SingleOrDefault();
+            Check(shield != null && shield.Position.X < 0 && shield.HoldsStation && game.Launches.Any(l => l.Satellite == shield)
+                  && !game.MissileDefencesCovering(home.Position, 1).Any(),
+                "a missile defence satellite goes up and waits off the map for its station, as a geosynchronous one does, covering nothing until placed");
+            me.Units.Remove(shield!);
+            var fort = (Base)game.CreateStructure(typeof(Base), new TilePosition(5, 30), 0);
+            me.Structures.Add(fort);
+            game.Map.GetTile(fort.Position).Structure = fort;
+            fort.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(ICBM), "ICBM"));
+            fort.CurrentProductionProgress = 100000;
+            FullRound(game);
+            ICBM? fortMissile = me.Units.OfType<ICBM>().FirstOrDefault(m => m != missile);
+            Check(fortMissile != null && fort.MotorPool.Contains(fortMissile) && fortMissile.Position.X < 0, "and one built at a base waits in the base's motor pool");
+
+            // Range: 30 squares, the larger of the gaps, from the structure that keeps it
+            var target = (City)AddCity(game, 1, 30, 20);
+            target.MaxLife = target.Life = 250;
+            Check(!game.CanFireICBM(missile!, home, new TilePosition(5 + ICBM.Range + 1, 21), out string? why) && why!.Contains("out of range")
+                  && game.FireICBM(missile!, home, new TilePosition(5 + ICBM.Range + 1, 21), out _) == null
+                  && home.MotorPool.Contains(missile!) && me.Units.Contains(missile!) && me.ICBMsFired == 0,
+                $"a square {ICBM.Range + 1} away is out of range: refused, and the missile stays where it is ({why})");
+            Check(game.CanFireICBM(missile!, home, new TilePosition(5 + ICBM.Range, 20 - ICBM.Range + 11), out _), $"one {ICBM.Range} away is in range");
+            Check(!game.CanFireICBM(missile!, fort, target.Position, out why), "a missile is fired only from the structure that keeps it: " + why);
+
+            // The hit: everyone on the square, 100 to what stands there, 3 across the 5 by 5 round it
+            var onSquare = new Unit[] { Place(game, new Tank(), 1, 30, 20), Place(game, new Army(), 1, 30, 20) };
+            var ring = Place(game, new Tank(), 1, 32, 21); ring.MaxLife = ring.Life = 5;
+            var bystander = Place(game, new Army(), 2, 28, 18); bystander.MaxLife = bystander.Life = 5;
+            var outside = Place(game, new Tank(), 1, 33, 20); outside.MaxLife = outside.Life = 5;
+            var overhead = Place(game, new GeosynchronousSatellite(), 1, 30, 20);
+            var kept = new Army { UnitId = game.NextUnitId(), OwnerId = 1, Position = new TilePosition(-1, -1) };
+            game.Players[1].Units.Add(kept); target.Barracks.Add(kept);
+            var neighbour = (City)AddCity(game, 2, 31, 22);
+            neighbour.MaxLife = neighbour.Life = 40;
+            int rolls = 0;
+            game.Roll = () => { rolls++; return 0.0; };   // any defence would stop it: none covers this square
+            game.News.Clear();
+            Game.MissileStrike? strike = game.FireICBM(missile!, home, target.Position, out why);
+            Check(strike != null && !strike.Intercepted && rolls == 0 && target.Life == 250 - Game.HydrogenBombDamage && strike.StructureDamage == Game.HydrogenBombDamage
+                  && Game.HydrogenBombDamage == 100,
+                $"with no defence covering it, it lands: 100 to the city on the square and no more, the ring adding nothing to it ({target.Life}/250)" + (why == null ? "" : ": " + why));
+            Check(onSquare.All(u => u.Life <= 0 && !game.Players[1].Units.Contains(u)) && game.Map.GetTile(target.Position).Units.All(u => u is Satellite),
+                "every unit on the square is destroyed");
+            Check(ring.Life == 2 && bystander.Life == 2 && neighbour.Life == 37 && outside.Life == 5 && overhead.Life > 0 && kept.Life > 0,
+                $"and {Game.ICBMBlastDamage} to every unit and structure within {Game.ICBMBlastRadius} squares, whoever owns them; three squares off, a satellite overhead and troops inside the city are untouched");
+            Check(missile!.Life <= 0 && !me.Units.Contains(missile) && !home.MotorPool.Contains(missile) && me.ICBMsFired == 1,
+                "the missile is spent, and its owner's count of missiles fired goes up");
+            Check(game.MissileStrikes.Count == 1 && strike!.UnitsLost.Count == 2 && strike.UnitsDamaged == 2 && strike.StructuresHit.Contains(target)
+                  && strike.StructuresHit.Contains(neighbour) && strike.Place == target.GetName() && strike.From.Equals(home.Position),
+                "the strike is recorded for the window: from where, at what, what was lost, damaged and hit");
+            NewsEvent? boom = game.News.FirstOrDefault(n => n.Kind == NewsKind.NuclearStrike);
+            Check(boom != null && boom.ActorId == 0 && boom.SubjectId == 1 && boom.Casualties == 2
+                  && NewsDesk.Reportable(boom, 0) && NewsDesk.Reportable(boom, 1) && NewsDesk.Reportable(boom, 2),
+                "it is news to every power");
+            var headlines = NewsDesk.Compose(game, 2, new Random(3));
+            Check(headlines.Any(h => h.Contains("SPECIAL REPORT") && h.Contains("nuclear missile") && h.Contains(target.GetName()) && h.Contains("2 units")
+                                     && NewsCommentators.All.Any(c => h.Contains(c.Credit))),
+                "a special report, with a commentator always brought on: " + string.Join(" / ", headlines));
+
+            // Interception: each defence covering the target rolls once, in turn; the first success stops it in the air
+            (Game g, City from, City aim, ICBM shot) Duel(int aimX = 25, int aimY = 20)
+            {
+                Game g = PlainWorld(60, 40, 3);
+                var from = (City)AddCity(g, 0, 5, 20);
+                var aim = (City)AddCity(g, 1, aimX, aimY);
+                aim.MaxLife = aim.Life = 250;
+                return (g, from, aim, Stock(g, from));
+            }
+            int asked = 0;
+            Func<double> Scripted(List<double> values) => () => values[asked++];
+
+            var duel = Duel();
+            var guard = Place(duel.g, new MissileDefenceSatellite(), 1, 25 + MissileDefenceSatellite.FootprintRadius, 20 - 5);   // at the edge of its footprint
+            asked = 0; duel.g.Roll = Scripted(new List<double> { 0.69 });
+            duel.g.News.Clear();
+            var caught = duel.g.FireICBM(duel.shot, duel.from, duel.aim.Position, out _);
+            Check(caught != null && caught.InterceptedBy?.Satellite == guard && asked == 1 && duel.aim.Life == 250 && caught.UnitsLost.Count == 0
+                  && duel.shot.Life <= 0 && duel.g.MissileStrikes.Count == 1,
+                $"an enemy missile defence satellite {MissileDefenceSatellite.FootprintRadius} squares off stops it on a roll under {MissileDefenceSatellite.InterceptChance:0.00} (0.69): nothing on the ground is hit, and the missile is spent");
+            NewsEvent? stopped = duel.g.News.FirstOrDefault(n => n.Kind == NewsKind.MissileIntercepted);
+            var report = NewsDesk.Compose(duel.g, 2, new Random(8));
+            Check(stopped != null && stopped.ActorId == 0 && stopped.SubjectId == 1 && NewsDesk.Reportable(stopped, 2)
+                  && report.Any(h => h.Contains("shot down") && h.Contains("missile defence satellite") && NewsCommentators.All.Any(c => h.Contains(c.Credit))),
+                "the interception is world news, with a commentator on it: " + string.Join(" / ", report));
+            Check(NewsCommentators.All.All(c => c.Lines.ContainsKey(NewsCommentators.Topic.Interception)), "and every one of the four regulars has something to say about one");
+            bool alwaysVoiced = true;
+            for (int i = 0; i < 40; i++)   // one seeded turn could bring a commentator on by chance; "always" needs many
+            {
+                Game world = PlainWorld(10, 10, 2);
+                world.Report(new NewsEvent { Kind = NewsKind.MissileIntercepted, ActorId = 0, SubjectId = 1, SubjectUnit = "missile defence satellite", Place = "Carthage" });
+                world.Report(new NewsEvent { Kind = NewsKind.NuclearStrike, ActorId = 1, SubjectId = 0, SubjectUnit = "Rome", Place = "Rome", Casualties = 1 });
+                List<string> said = NewsDesk.Compose(world, 0, new Random(100 + i));
+                alwaysVoiced &= said.Count == 2 && said.All(h => NewsCommentators.All.Any(c => h.Contains(c.Credit)));
+            }
+            Check(alwaysVoiced, "a strike and an interception bring a commentator on every time, not one headline in two (40 turns of both)");
+
+            duel = Duel();
+            Place(duel.g, new MissileDefenceSatellite(), 1, 25, 20);
+            asked = 0; duel.g.Roll = Scripted(new List<double> { 0.70 });
+            caught = duel.g.FireICBM(duel.shot, duel.from, duel.aim.Position, out _);
+            Check(caught != null && !caught.Intercepted && asked == 1 && duel.aim.Life == 150, "on a roll of 0.70 the satellite misses, and the missile lands");
+
+            // Aimed near the corner, so that a satellite still waiting at (-1,-1) for its station would be "in range" if
+            // its being off the map were not checked
+            duel = Duel(4, 4);
+            Place(duel.g, new MissileDefenceSatellite(), 1, 4 + MissileDefenceSatellite.FootprintRadius + 1, 4);   // just outside
+            Place(duel.g, new MissileDefenceSatellite(), 0, 4, 5);   // the firer's own
+            var waiting = new MissileDefenceSatellite { UnitId = duel.g.NextUnitId(), OwnerId = 1, Position = new TilePosition(-1, -1) };
+            duel.g.Players[1].Units.Add(waiting);   // built, not yet stationed
+            asked = 0; duel.g.Roll = Scripted(new List<double> { 0.0, 0.0, 0.0 });
+            caught = duel.g.FireICBM(duel.shot, duel.from, duel.aim.Position, out _);
+            Check(caught != null && !caught.Intercepted && asked == 0 && duel.aim.Life == 150,
+                "a satellite whose footprint stops a square short, the firer's own, and one still waiting for its station do not roll at all");
+
+            duel = Duel();
+            duel.aim.HasMissileDefence = true;
+            asked = 0; duel.g.Roll = Scripted(new List<double> { 0.49 });
+            caught = duel.g.FireICBM(duel.shot, duel.from, duel.aim.Position, out _);
+            Check(caught != null && caught.InterceptedBy?.Structure == duel.aim && asked == 1 && duel.aim.Life == 250,
+                $"a city with Missile Defence stops a missile aimed at it on a roll under {CivicUpgrades.MissileDefenceChance:0.00} (0.49)");
+            duel = Duel();
+            duel.aim.HasMissileDefence = true;
+            asked = 0; duel.g.Roll = Scripted(new List<double> { 0.50 });
+            caught = duel.g.FireICBM(duel.shot, duel.from, duel.aim.Position, out _);
+            Check(caught != null && !caught.Intercepted && asked == 1 && duel.aim.Life == 150, "and misses on 0.50");
+
+            duel = Duel();
+            var tooFar = (City)AddCity(duel.g, 2, 25, 20 + CivicUpgrades.MissileDefenceRange + 1);   // first by id: it would roll first
+            tooFar.HasMissileDefence = true;
+            var cover = (City)AddCity(duel.g, 2, 25 + CivicUpgrades.MissileDefenceRange, 20 + 1);
+            cover.HasMissileDefence = true;
+            asked = 0; duel.g.Roll = Scripted(new List<double> { 0.10 });
+            caught = duel.g.FireICBM(duel.shot, duel.from, duel.aim.Position, out _);
+            Check(caught != null && caught.InterceptedBy?.Structure == cover && asked == 1,
+                $"a third power's city {CivicUpgrades.MissileDefenceRange} squares from the target covers it too; one {CivicUpgrades.MissileDefenceRange + 1} off does not roll");
+
+            duel = Duel();
+            Place(duel.g, new MissileDefenceSatellite(), 1, 20, 22);
+            duel.aim.HasMissileDefence = true;
+            asked = 0; duel.g.Roll = Scripted(new List<double> { 0.95, 0.20 });
+            caught = duel.g.FireICBM(duel.shot, duel.from, duel.aim.Position, out _);
+            Check(caught != null && caught.InterceptedBy?.Structure == duel.aim && asked == 2,
+                "with both, the satellite rolls first; when it misses, the city's own defences roll, and any success stops it");
+            duel = Duel();
+            var first = Place(duel.g, new MissileDefenceSatellite(), 1, 20, 22);
+            duel.aim.HasMissileDefence = true;
+            asked = 0; duel.g.Roll = Scripted(new List<double> { 0.10 });
+            caught = duel.g.FireICBM(duel.shot, duel.from, duel.aim.Position, out _);
+            Check(caught != null && caught.InterceptedBy?.Satellite == first && asked == 1, "and once one has stopped it, nobody else rolls");
+
+            // The Missile Defence upgrade: High Technology, steel and people, at one city or base
+            Game shop = PlainWorld(10, 10, 2);
+            Player buyer = shop.Players[0];
+            Structure town = AddCity(shop, 0, 3, 3);
+            town.Population = 40;
+            buyer.Steel = 20;
+            bool Refused(string because) =>
+                !CivicUpgrades.CanBuyMissileDefence(buyer, town, out string? reason) && reason!.Contains(because) && !CivicUpgrades.BuyMissileDefence(buyer, town);
+            Check(Refused("High Technology"), "Missile Defence cannot be bought without High Technology");
+            buyer.HasHighTechnology = true;
+            buyer.Steel = CivicUpgrades.SteelCostMissileDefence - 1;
+            Check(Refused("steel"), "nor without the steel");
+            buyer.Steel = 20;
+            town.Population = CivicUpgrades.CostMissileDefence;
+            Check(Refused("populace"), "nor by a structure it would empty");
+            town.Population = 40;
+            Check(CivicUpgrades.BuyMissileDefence(buyer, town) && town.HasMissileDefence && town.Population == 40 - CivicUpgrades.CostMissileDefence
+                  && buyer.Steel == 20 - CivicUpgrades.SteelCostMissileDefence && CivicUpgrades.CostMissileDefence == 15 && CivicUpgrades.SteelCostMissileDefence == 8,
+                "with all three it is bought for 15 populace and 8 steel, at that structure");
+            Check(Refused("already"), "and only once there");
+            Check(CivicUpgrades.EffectMissileDefence.Contains("50%") && CivicUpgrades.EffectMissileDefence.Contains($"{CivicUpgrades.MissileDefenceRange} tiles"),
+                $"it says what it does, in the engine's own figures: \"{CivicUpgrades.EffectMissileDefence}\"");
+
+            // Mission Control names orbits as the player reads them, and says what a missile defence satellite does
+            string diagonal = MissionControlWindow.Describe(new OrbitingSatellite { Orbit = OrbitType.RightDiagonal });
+            string station = MissionControlWindow.Describe(new OrbitalStation { Orbit = OrbitType.LeftDiagonal });
+            string guardian = MissionControlWindow.Describe(new MissileDefenceSatellite());
+            Check(diagonal.StartsWith("Right Diagonal orbit") && station.StartsWith("Left Diagonal orbit") && guardian.Contains("70%") && guardian.Contains("12 squares"),
+                $"Mission Control reads \"{diagonal}\", \"{station.Split(';')[0]}\" and \"{guardian}\"");
+        }
+
+        private static void AiNuclearMissiles()
+        {
+            Game g = PlainWorld(60, 40, 3);
+            g.TurnNumber = AIController.SpaceStartRound + 10;
+            Player ai = g.Players[1];
+            ai.IsAI = true;
+            var front = (City)AddCity(g, 1, 30, 20);
+            var farCity = (City)AddCity(g, 1, 50, 35);
+            farCity.Population = 10;
+            for (int i = 0; i < 6; i++) Place(g, new Army(), 1, 40 + i, 5);
+            var brain = new AIController(g);
+            Func<Type, bool> nuclearOnly = t => t == typeof(ICBM) || t == typeof(MissileDefenceSatellite);
+
+            // Missile defence: once an enemy has High Technology, or has fired
+            Check(brain.DecideSpaceOrder(ai, nuclearOnly, front) == null, "with no enemy able to fire one, an AI builds no missile defence");
+            g.Players[2].HasHighTechnology = true;
+            Check(brain.DecideSpaceOrder(ai, nuclearOnly, front)?.UnitType == typeof(MissileDefenceSatellite), "once an enemy has High Technology, it orders a missile defence satellite");
+            g.Players[2].HasHighTechnology = false;
+            g.Players[0].ICBMsFired = 1;
+            Check(brain.DecideSpaceOrder(ai, nuclearOnly, front)?.UnitType == typeof(MissileDefenceSatellite), "and once an enemy has fired an ICBM");
+            front.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(MissileDefenceSatellite), "Missile Defence Satellite"));
+            Check(brain.DecideSpaceOrder(ai, nuclearOnly, front)?.UnitType != typeof(MissileDefenceSatellite), "but only one: the one on order counts");
+            front.ProductionQueue.Clear();
+            g.Players[0].ICBMsFired = 0;
+
+            // Its station: over its most valuable city, not a base, not one another of its own covers
+            var bigBase = (Base)g.CreateStructure(typeof(Base), new TilePosition(10, 35), 1);
+            ai.Structures.Add(bigBase); g.Map.GetTile(bigBase.Position).Structure = bigBase;
+            bigBase.Population = 90;
+            front.Population = 30;
+            var shield = new MissileDefenceSatellite { UnitId = g.NextUnitId(), OwnerId = 1, Position = new TilePosition(-1, -1) };
+            ai.Units.Add(shield);
+            brain.HandleSatellites(ai);
+            Check(shield.Position.Equals(front.Position), $"a missile defence satellite is stationed over its largest city ({shield.Position.X},{shield.Position.Y})");
+
+            // An ICBM: High Technology, uranium to spare, an enemy city it knows of in range of where it is built
+            var near = (City)AddCity(g, 0, 45, 20);
+            var big = (City)AddCity(g, 0, 15, 20);
+            g.Players[0].Structures.Remove(near); g.Map.GetTile(near.Position).Structure = null!;   // Tile.Structure predates nullable
+            ai.HasHighTechnology = true;
+            int price = UnitProductionOrder.GetCost(typeof(ICBM))[ResourceType.Uranium];
+            ai.SetResource(ResourceType.Uranium, price + AIController.ICBMUraniumSpare);
+            Check(brain.DecideSpaceOrder(ai, t => t == typeof(ICBM), front) == null, "it builds no ICBM with no enemy city it knows of");
+            ai.FogOfWar[big.Position] = VisibilityLevel.Explored;
+            Check(brain.DecideSpaceOrder(ai, t => t == typeof(ICBM), front)?.UnitType == typeof(ICBM),
+                "with High Technology, uranium to spare and a known enemy city in range of the city building it, it orders an ICBM");
+            Check(brain.DecideSpaceOrder(ai, t => t == typeof(ICBM), farCity) == null, $"but not at a city with nothing in range ({ICBM.Range} squares)");
+            ai.SetResource(ResourceType.Uranium, price + AIController.ICBMUraniumSpare - 1);
+            Check(brain.DecideSpaceOrder(ai, t => t == typeof(ICBM), front) == null, "nor without uranium to spare");
+            ai.SetResource(ResourceType.Uranium, price + AIController.ICBMUraniumSpare);
+            ai.HasHighTechnology = false;
+            Check(brain.DecideSpaceOrder(ai, t => t == typeof(ICBM), front) == null, "nor without High Technology");
+            ai.HasHighTechnology = true;
+            ICBM held = Stock(g, front);
+            Check(brain.DecideSpaceOrder(ai, t => t == typeof(ICBM), front) == null, "and never a second while it holds one");
+            ai.Units.Remove(held); front.MotorPool.Remove(held);
+
+            // Firing: the target worth the most, unless a defence it can see covers it
+            g.Players[0].Structures.Add(near); g.Map.GetTile(near.Position).Structure = near;
+            near.Population = 5;
+            big.Population = 60;
+            ai.FogOfWar[near.Position] = VisibilityLevel.Explored;
+            for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                    ai.FogOfWar[new TilePosition(big.Position.X + dx, big.Position.Y + dy)] = VisibilityLevel.Visible;
+            Place(g, new Tank(), 0, big.Position.X, big.Position.Y);
+            Check(brain.ChooseMissileTarget(ai, front) == big && brain.MissileValue(ai, big) > brain.MissileValue(ai, near),
+                "of two enemy cities in range, the larger and better defended is worth the missile");
+            var umbrella = Place(g, new MissileDefenceSatellite(), 0, big.Position.X + 4, big.Position.Y + 2);
+            ai.FogOfWar[umbrella.Position] = VisibilityLevel.Visible;
+            Check(brain.ChooseMissileTarget(ai, front) == near && brain.MissileValue(ai, big) == 0,
+                "with an enemy missile defence satellite it can see covering it, that one is passed over for the other");
+            ai.FogOfWar[umbrella.Position] = VisibilityLevel.Explored;
+            Check(brain.ChooseMissileTarget(ai, front) == big, "a satellite it cannot see does not put it off");
+            ai.FogOfWar[umbrella.Position] = VisibilityLevel.Visible;
+            var own = Place(g, new Army(), 1, near.Position.X + 2, near.Position.Y);
+            Check(brain.MissileValue(ai, near) == 0 && brain.ChooseMissileTarget(ai, front) == null, "nor does it fire where its own units would be caught in the blast");
+            ai.Units.Remove(own); g.Map.GetTile(own.Position).Units.Remove(own);
+
+            ICBM ready = Stock(g, front);
+            g.Roll = () => 0.99;
+            brain.FireMissiles(ai);
+            Check(ready.Life <= 0 && !front.MotorPool.Contains(ready) && ai.ICBMsFired == 1 && g.MissileStrikes.Any(s => s.Target.Equals(near.Position)),
+                "a missile in its motor pool is fired at once, at the best target it may");
+
+            // Missile Defence: after High Technology, on its two largest cities and bases only
+            Game civ = PlainWorld(30, 10, 2);
+            Player builder = civ.Players[1];
+            builder.IsAI = true;
+            builder.Personality = new AIPersonality("Test", AIPlaystyle.Aerial);
+            builder.HasHighTechnology = true;
+            builder.HasMarket = builder.HasRoads = builder.HasHighways = true;
+            builder.Steel = 100;
+            var cities = new[] { (City)AddCity(civ, 1, 5, 5), (City)AddCity(civ, 1, 12, 5), (City)AddCity(civ, 1, 20, 5) };
+            cities[0].Population = 60; cities[1].Population = 50; cities[2].Population = 40;
+            foreach (City c in cities) c.HasIndustry = true;
+            AddCity(civ, 0, 28, 8);
+            civ.CurrentPlayerIndex = 1;
+            new AIController(civ).ExecuteAITurn(builder);
+            Check(cities[0].HasMissileDefence && cities[1].HasMissileDefence && !cities[2].HasMissileDefence,
+                "with High Technology an AI buys Missile Defence for its two largest cities, and not its third");
+        }
+
         private static void SatelliteLifetimes()
         {
             Check(new OrbitingSatellite().TurnsToLive == Satellite.LifetimeOrbiting && Satellite.LifetimeOrbiting == 25
@@ -3816,6 +4148,13 @@ namespace EmpireGame
             fort.MotorPool.Add(Stored(new Tank { Position = fort.Position }));
             fort.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(Destroyer), "Destroyer"));
 
+            // The nuclear pieces: a missile in the motor pool, a city's Missile Defence, a missile defence satellite
+            // still waiting for its station, and the count of missiles fired that the AI reads
+            fort.MotorPool.Add(Stored(new ICBM { Position = new TilePosition(-1, -1) }));
+            home.HasMissileDefence = true;
+            Stored(new MissileDefenceSatellite { Position = new TilePosition(-1, -1) });
+            human.ICBMsFired = 2;
+
             var mine = new Mine(ResourceType.Steel) { StructureId = game.IdCounters.NextStructure, OwnerId = 0, Position = land[11], IsConnected = true };
             game.IdCounters = (game.IdCounters.NextUnit, game.IdCounters.NextStructure + 1);
             mine.SupplyPath = new List<TilePosition> { land[11], land[12], home.Position };
@@ -3881,6 +4220,10 @@ namespace EmpireGame
             Check(ReferenceEquals(loadedShuttle.CarriedBy, loadedStation) && loadedShuttle.Cargo.Count == 2
                   && loadedShuttle.Cargo.All(r => ReferenceEquals(r.CarriedBy, loadedShuttle) && g.Players[0].Units.Any(u => ReferenceEquals(u, r))),
                 "a station's docked shuttle and the troops aboard it come back as the same objects, linked both ways");
+            Check(g.Players[0].Structures.OfType<Base>().Any(b => b.MotorPool.OfType<ICBM>().Any(m => g.Players[0].Units.Any(u => ReferenceEquals(u, m))))
+                  && g.Players[0].Structures.OfType<City>().First().HasMissileDefence && g.Players[0].ICBMsFired == 2
+                  && g.Players[0].Units.OfType<MissileDefenceSatellite>().Any(s => s.Position.X < 0),
+                "an ICBM in a motor pool, a city's Missile Defence, a missile defence satellite awaiting its station and the missiles fired come back");
 
             int newId = g.NextUnitId();
             Check(!g.Players.SelectMany(p => p.Units).Any(u => u.UnitId == newId), "a unit built after loading gets an id nothing else has");

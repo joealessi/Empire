@@ -27,7 +27,7 @@ public static class NewsCommentators
     public enum Topic
     {
         BattleLost, BattleWon, CityFallen, CityDestroyed, PowerEliminated, HydrogenBomb,
-        SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, QuietTurn, Space, Reentry
+        SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, QuietTurn, Space, Reentry, Interception
     }
 
     public sealed class Commentator
@@ -80,6 +80,11 @@ public static class NewsCommentators
             {
                 "\"It came down in a field, man. A field that was minding its own business.\"",
                 "\"Somebody is going to say it was only a little crater. Tell that to the worms.\""
+            },
+            [Topic.Interception] = new[]
+            {
+                "\"Shot down over the hills, they say. I am going up there tomorrow with a geiger counter and a sandwich.\"",
+                "\"Good. Great, even. Now, about where the pieces came down. There is a heron colony up there, man.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
@@ -149,6 +154,11 @@ public static class NewsCommentators
             {
                 "\"I keep thinking about whoever was standing underneath it. I am so sorry. I am so sorry to everyone.\"",
                 "\"It was up there being useful for so long. And then it just. Oh, I need to sit down.\""
+            },
+            [Topic.Interception] = new[]
+            {
+                "\"Nobody hurt. I keep saying it to myself. Nobody hurt this time.\"",
+                "\"I am so relieved I could cry, and I am a little bit crying. Thank you to whoever built it. Sincerely.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
@@ -223,6 +233,11 @@ public static class NewsCommentators
                 "Sagen: \"A shooting star, made by our own hands.\" Curie: \"A shooting star does not leave a crater with a serial number.\"",
                 "Sagen: \"What goes up must come down, as the old poets knew.\" Curie: \"That was Newton, Albert. He was not a poet.\""
             },
+            [Topic.Interception] = new[]
+            {
+                "Sagen: \"One machine reaching out across the sky to catch another.\" Curie: \"A chance, Albert, not a certainty. Tonight it came off.\"",
+                "Curie: \"Interception is arithmetic: closing speed, angle, timing.\" Sagen: \"And tonight the arithmetic was on our side.\" Curie: \"On someone's.\""
+            },
             [Topic.HydrogenBomb] = new[]
             {
                 "Sagen: \"For one instant, a star was born on the surface of our world.\" Curie: \"It was fusion, Albert. It is always fusion.\"",
@@ -291,6 +306,11 @@ public static class NewsCommentators
             {
                 "\"Orbital bombardment. Somebody finally said it out loud. About time.\"",
                 "\"Three damage to everything in a five-by-five. I have commanded divisions that could not do that on a good day.\""
+            },
+            [Topic.Interception] = new[]
+            {
+                "\"Shot it clean out of the sky. Expensive way to make a point, but a point was made.\"",
+                "\"A missile shield. In my day we had a shield too. It was called a trench, and it worked about as often.\""
             },
             [Topic.HydrogenBomb] = new[]
             {

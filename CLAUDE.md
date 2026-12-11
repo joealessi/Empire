@@ -119,6 +119,44 @@ passes `ShouldCaptureStructure`'s measure. It drops before it steers a falling s
 lands its troops first. The playthrough counts stations launched, shuttles launched and shuttle drops, and its audit
 accepts troops aboard a shuttle and a shuttle docked at a station.
 
+**Nuclear missiles and missile defence** (the space plan's Part 2). An `ICBM` (High Technology; cities and bases) waits
+in the motor pool like a shuttle: `Game.LeavesOnlyByLaunch` (shuttle or ICBM) is the one test the garrison bonus,
+Deploy, rehoming and the AI's `DeployStoredUnits` use to step over both. `Game.FireICBM(icbm, site, target)` fires it at
+any square within `ICBM.Range` (30, the larger of the gaps) of the structure that keeps it (`CanFireICBM`; a refusal
+changes nothing), and it is spent either way (`Player.ICBMsFired`, saved, is what the AI reads later; the strike queue
+is drained every round). Every enemy defence covering the target rolls once, in `MissileDefencesCovering`'s order:
+missile defence satellites first (`MissileDefenceSatellite.FootprintRadius` 12, `InterceptChance` 0.70; a power's own
+never roll, nor one still waiting off the map for its station), then cities and bases with **Missile Defence**
+(`Structure.HasMissileDefence`, a per-structure civic upgrade: High Technology, 15 populace, 8 steel;
+`CivicUpgrades.MissileDefenceRange` 3, `MissileDefenceChance` 0.5), each by owner and id; the first roll under its
+chance stops it. The rolls go through `Game.Roll` (a field, so the save never sees it), which the self-test scripts.
+A hit destroys every unit on the square (satellites overhead and troops kept inside aside), does `HydrogenBombDamage`
+(100) to a structure there, and `Blast`s the ring round it for `ICBMBlastDamage` (3) across the 5×5 with
+`spareCentre`, so the struck structure takes exactly 100. Both outcomes are world news, always with a commentator
+(`NewsKind.NuclearStrike`: `Topic.HydrogenBomb`; `NewsKind.MissileIntercepted`: the new `Topic.Interception`, a line
+for each regular). A missile defence satellite holds station: production leaves it off the map like a geosynchronous
+one (both `ProcessProduction` copies ask `HoldsStation`), the window's placement prompt and the playthrough's audit
+too. `KnownMissileDefences(target, viewer)` is the part of the cover a player knows of (a satellite seen now, a
+structure on explored ground): the window's target line and the AI's scoring use it, the roll uses everything. In the
+window, a stored ICBM shows **Launch ICBM**: a target mode like the bomber's (`BeginIcbmTargeting`; `RenderIcbmSight`
+draws the reach as one stretched bitmap, as the drop sight does, with the chosen square's blast brighter), a click
+chooses, Enter or a double-click fires, Esc cancels (Enter is swallowed with no target, or it would end the turn), End
+Turn, a new game and a load drop it. Firing asks first when the player's own pieces are in the blast. The flight is an
+arc drawn on the effects layer from progress alone (`DrawMissileFrame`, `DrawInterception`, so `--render-preview` draws
+any moment: `window_icbm_*.png`), then the burst in the air or `AnimateCrashAsync(nuclear: true)` (a white centre and
+flash). The player's own strike plays when fired; others' play after the AI turns, after the shuttle drops
+(`ShowMissileStrikesAsync`), when the player could see either end or the blast, or their own defence or structure was
+involved. The AI (`AIController.Space.cs`): a missile defence satellite once any enemy has High Technology or has
+fired one, stationed over its most valuable city (a city before a base, then population, skipping one its own
+satellite covers); one ICBM at a time, with High Technology, `ICBMUraniumSpare` (2) uranium left after paying, and a
+known enemy city or base in range of the building site; fired at once (`FireMissiles`) at the target in range with
+the best `MissileValue`: size and visible garrison, times the chance through the defences it knows of, nothing below
+`ICBMLeastChanceThrough` (0.5, so a satellite overhead puts it off and a city's own defences do not), nothing with its
+own pieces in the blast. `"missiledefence"` follows `"hightech"` in every civic list, bought on its two largest cities
+and bases only. Mission Control and `LaunchWindow` name orbits through `Game.OrbitName` ("Right Diagonal"). The
+playthrough counts missiles fired, intercepted and landing on a structure, missile defence satellites launched, and
+structures with Missile Defence at the end.
+
 **Combat window Focus** (top right, or F): `CombatWindow.BattleTile` (the defender's tile, taken when the window
 opens) is passed to `FocusRequested`, which both callers in `MainWindow` set to `FocusOnBattle`. The window is modal
 and covers the middle of the screen, so the map brings the battle in a quarter of the way across rather than to the

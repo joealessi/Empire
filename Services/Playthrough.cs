@@ -149,6 +149,9 @@ namespace EmpireGame
             }
 
             log.Text.AppendLine(Standing(game, Math.Min(log.Round, mostRounds)));
+            // Missile Defence is bought by the shared civic code, which nothing here sees: count it where it stands
+            int shielded = game.Players.Sum(p => p.Structures.Count(s => s.HasMissileDefence));
+            if (shielded > 0) log.Count("structures with Missile Defence at the end", shielded);
             log.Text.AppendLine(result ?? $"RESULT: not over after {mostRounds} rounds. " + Standing(game, mostRounds));
             return log;
         }
@@ -228,6 +231,7 @@ namespace EmpireGame
                 Unit up = game.Launches.Dequeue().Satellite;
                 log.Count("satellites launched");
                 if (up is OrbitalStation) log.Count("stations launched");
+                if (up is MissileDefenceSatellite) log.Count("missile defence satellites launched");
             }
             while (game.ShuttleLaunches.Count > 0) { game.ShuttleLaunches.Dequeue(); log.Count("shuttles launched"); }
             while (game.ShuttleDrops.Count > 0) { game.ShuttleDrops.Dequeue(); log.Count("shuttle drops"); }
@@ -239,6 +243,13 @@ namespace EmpireGame
             }
             while (game.Crashes.Count > 0)
                 log.Count(game.Crashes.Dequeue().Steered ? "satellites steered down" : "satellites fallen");
+            while (game.MissileStrikes.Count > 0)
+            {
+                Game.MissileStrike strike = game.MissileStrikes.Dequeue();
+                log.Count("ICBMs fired");
+                if (strike.Intercepted) log.Count("ICBMs intercepted");
+                else if (strike.StructureStruck != null) log.Count("ICBMs on a city, base or mine");
+            }
             game.CompletedBases.Clear();
             game.CompletedBridges.Clear();
 
@@ -376,7 +387,7 @@ namespace EmpireGame
                     else
                     {
                         bool carried = unit.CarriedBy != null;
-                        bool waiting = unit is GeosynchronousSatellite;
+                        bool waiting = unit is Satellite { HoldsStation: true };   // built, waiting off the map for its station
                         if (!storedSomewhere.Contains(unit) && !carried && !transit.Contains(unit) && !missionUnits.Contains(unit) && !waiting)
                             Flag("A unit is off the map and in no hangar, barracks, vessel, convoy or mission", name);
                         if (carried)
