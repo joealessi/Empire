@@ -4,7 +4,7 @@ using System.Linq;
 
 namespace EmpireGame
 {
-    public class AIController
+    public partial class AIController
     {
         private Game game;
         private Random rand;
@@ -69,6 +69,7 @@ namespace EmpireGame
             SurveyLandmasses(aiPlayer);
             Upkeep.AiBalanceBooks(game, aiPlayer);   // rehome, then disband, before deciding what to build
             Market.AiBuyShortfalls(game, aiPlayer);  // steel or oil it lacks, if it has a market and gold to spare
+            HandleSatellites(aiPlayer);              // stations and steered falls (AIController.Space.cs)
             HandleProduction(aiPlayer);
             HandleMining(aiPlayer);
             DeployStoredUnits(aiPlayer);      // so a new transport is in the water before ferrying
@@ -93,12 +94,15 @@ namespace EmpireGame
                 // turns steel and oil they cannot use into gold, and buys what they lack.
                 // Roads come next for everyone (they move every land unit faster at home and
                 // let tanks over mountains), highways late.
-                case AIPlaystyle.Aggressive: priority = new[] { "mil1", "market", "roads", "mil2", "industry", "highways", "conscript" }; break;
-                case AIPlaystyle.Defensive:  priority = new[] { "fortify", "market", "roads", "watchtower", "mil1", "highways", "repair" }; break;
-                case AIPlaystyle.Buildup:    priority = new[] { "housing", "market", "roads", "treasury", "industry", "highways" }; break;
-                case AIPlaystyle.Naval:      priority = new[] { "treasury", "market", "industry", "roads", "hightech", "highways" }; break;
-                case AIPlaystyle.Aerial:     priority = new[] { "industry", "market", "roads", "hightech", "watchtower", "highways" }; break;
-                default:                     priority = new[] { "industry", "market", "roads", "housing", "mil1", "highways" }; break;
+                // High Technology, and then High Technology 2, come last for those whose style is not about
+                // them: without High Technology no uranium is mined, and every satellite needs uranium. They
+                // follow "conscript" for the Aggressive so that saving for them never stops it conscripting.
+                case AIPlaystyle.Aggressive: priority = new[] { "mil1", "market", "roads", "mil2", "industry", "highways", "conscript", "hightech", "hightech2" }; break;
+                case AIPlaystyle.Defensive:  priority = new[] { "fortify", "market", "roads", "watchtower", "mil1", "highways", "repair", "hightech", "hightech2" }; break;
+                case AIPlaystyle.Buildup:    priority = new[] { "housing", "market", "roads", "treasury", "industry", "highways", "hightech", "hightech2" }; break;
+                case AIPlaystyle.Naval:      priority = new[] { "treasury", "market", "industry", "roads", "hightech", "highways", "hightech2" }; break;
+                case AIPlaystyle.Aerial:     priority = new[] { "industry", "market", "roads", "hightech", "watchtower", "highways", "hightech2" }; break;
+                default:                     priority = new[] { "industry", "market", "roads", "housing", "mil1", "highways", "hightech", "hightech2" }; break;
             }
 
             // One purchase per structure per turn, in priority order. While a one-time upgrade
@@ -139,6 +143,7 @@ namespace EmpireGame
             "mil1" => ai.HasMilitary1,
             "mil2" => ai.HasMilitary2,
             "hightech" => ai.HasHighTechnology,
+            "hightech2" => ai.HasHighTechnology2,
             "market" => ai.HasMarket,
             "roads" => ai.HasRoads,
             "highways" => ai.HasHighways,
@@ -151,6 +156,10 @@ namespace EmpireGame
         {
             "mil2" => ai.HasMilitary1 && ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostMilitary2,
             "hightech" => ai.GetResource(ResourceType.Oil) >= CivicUpgrades.OilCostHighTechnology,
+            // Not worth saving people for until it has a satellite to use it on
+            "hightech2" => ai.HasHighTechnology && ai.SatellitesLaunched > 0
+                           && ai.GetResource(ResourceType.Oil) >= CivicUpgrades.OilCostHighTechnology2
+                           && ai.GetResource(ResourceType.Uranium) >= CivicUpgrades.UraniumCostHighTechnology2,
             "fortify" => ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostFortify,
             "watchtower" => ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostWatchtower,
             "roads" => ai.GetResource(ResourceType.Steel) >= CivicUpgrades.SteelCostRoads,
@@ -174,6 +183,8 @@ namespace EmpireGame
                 case "hightech":   return s.Population >= CivicUpgrades.CostHighTechnology + buffer &&
                                           ai.GetResource(ResourceType.Oil) >= CivicUpgrades.OilCostHighTechnology &&
                                           CivicUpgrades.BuyHighTechnology(ai, s);
+                case "hightech2":  return ai.SatellitesLaunched > 0 && s.Population >= CivicUpgrades.CostHighTechnology2 + buffer &&
+                                          CivicUpgrades.BuyHighTechnology2(ai, s);
                 case "repair":     return s.Population >= CivicUpgrades.CostRepair + buffer && CivicUpgrades.Repair(ai, s, game.TurnNumber);
                 case "market":
                     if (!(s.Population >= CivicUpgrades.CostMarket + buffer && CivicUpgrades.BuyMarket(ai, s))) return false;
@@ -365,6 +376,11 @@ namespace EmpireGame
             // Ensure a spy is present for all personalities
             if (spies == 0 && CanAfford(typeof(Spy)))
                 return new UnitProductionOrder(typeof(Spy), "Spy");
+
+            // Satellites, as the player has them: repairs first, then the space programme once there is an
+            // army (AIController.Space.cs)
+            if (DecideSpaceOrder(aiPlayer, CanAfford) is UnitProductionOrder space)
+                return space;
 
             // Every enemy is across water: without a transport nothing this AI builds can
             // ever reach one, whatever its personality.

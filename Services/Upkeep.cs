@@ -279,7 +279,7 @@ public static class Upkeep
     /// </summary>
     public static bool AiCanSustain(Game game, Player player, Structure builder, Type type)
     {
-        if (Suspended) return true;
+        if (Suspended || type == typeof(SatelliteRepairMission)) return true;   // a rocket: nothing to keep
         Report report = Assess(player);
         bool army = ClassOf(type) == UnitClass.Army;
         var (armySlots, mechanizedSlots) = FreeSlots(builder);

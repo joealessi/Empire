@@ -78,7 +78,8 @@ namespace EmpireGame
             Section("The combat window's Focus button", CombatFocus);
             Section("Satellites: ten squares a round, launches and the first-launch report", SatelliteLaunches);
             Section("Satellites: time to live, falls, repair missions and steered crashes", SatelliteLifetimes);
-Section("Aircraft fly in a straight line", AirPaths);
+            Section("The AI builds and uses satellites", AiSatellites);
+            Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
             Section("A destroyed mine is gone at once", DestroyedMineIsGoneAtOnce);
@@ -2937,6 +2938,60 @@ Section("Aircraft fly in a straight line", AirPaths);
             me.Gold = 41; me.Steel = 12; me.Oil = 7;
             game.UpdateSupplyLines();
             return game;
+        }
+
+        private static void AiSatellites()
+        {
+            Game g = Plain(40, 30);
+            g.TurnNumber = 20;
+            Player ai = g.Players[1];
+            ai.IsAI = true;
+            AddCity(g, 1, 30, 20);
+            for (int i = 0; i < 3; i++) Place(g, new Army(), 1, 29 + i, 22);
+            var brain = new AIController(g);
+
+            Check(brain.DecideSpaceOrder(ai, _ => true) is MainWindow.SatelliteProductionOrder first && first.UnitType == typeof(OrbitingSatellite),
+                "with an army to defend it, from round 15 an AI builds an orbiting satellite");
+            g.TurnNumber = 5;
+            Check(brain.DecideSpaceOrder(ai, _ => true) == null, "but not before round 15");
+            g.TurnNumber = 20;
+            Check(brain.DecideSpaceOrder(ai, t => t != typeof(OrbitingSatellite)) == null, "and not when it cannot afford one");
+
+            var own = Place(g, new OrbitingSatellite { Orbit = OrbitType.Horizontal }, 1, 5, 5);
+            ai.RegisterOrbitingSatellite(OrbitType.Horizontal);
+            own.TurnsToLive = Satellite.LowWarning;
+            Check(brain.DecideSpaceOrder(ai, _ => true)?.UnitType == typeof(SatelliteRepairMission),
+                "a satellite of its own near its end gets a repair mission");
+            own.TurnsToLive = 20;
+
+            var theirs = Place(g, new OrbitingSatellite { Orbit = OrbitType.Vertical }, 0, 31, 21);
+            ai.UpdateVision(g.Map);
+            Check(brain.DecideSpaceOrder(ai, _ => true)?.UnitType == typeof(ASATSatellite), "an enemy satellite overhead gets an ASAT");
+            g.Players[0].Units.Remove(theirs);
+            g.Map.GetTile(theirs.Position).Units.Remove(theirs);
+
+            // A finished geosynchronous satellite is stationed over the nearest enemy city it knows of
+            Structure target = AddCity(g, 0, 10, 10);
+            ai.FogOfWar[target.Position] = VisibilityLevel.Explored;
+            var geo = new GeosynchronousSatellite { UnitId = g.NextUnitId(), OwnerId = 1, Position = new TilePosition(-1, -1) };
+            ai.Units.Add(geo);
+            brain.HandleSatellites(ai);
+            Check(geo.Position.Equals(target.Position) && g.Map.GetTile(target.Position).Units.Contains(geo),
+                "an AI stations its geosynchronous satellite over the nearest enemy city it knows of");
+
+            // With High Technology 2, a satellite about to fall is steered onto the enemy, away from its own
+            ai.HasHighTechnology2 = true;
+            var falling = Place(g, new OrbitingSatellite { Orbit = OrbitType.RightDiagonal }, 1, 2, 15);
+            falling.TurnsToLive = 2;
+            // its path next round: (3,16) .. (12,25)
+            var enemies = new Unit[] { Place(g, new Army(), 0, 9, 22), Place(g, new Army(), 0, 10, 23), Place(g, new Tank(), 0, 8, 21) };
+            Place(g, new Army(), 1, 4, 17);
+            foreach (Unit e in enemies) ai.FogOfWar[e.Position] = VisibilityLevel.Visible;   // what its scouts see
+            Check(brain.CrashScore(new TilePosition(9, 22), ai) > 0 && brain.CrashScore(new TilePosition(4, 17), ai) < 0,
+                "a fall is scored by what it would do: enemy units seen count for it, its own against");
+            brain.HandleSatellites(ai);
+            Check(falling.CrashTarget is TilePosition aim && Math.Abs(aim.X - 9) <= 2 && Math.Abs(aim.Y - 22) <= 2,
+                $"so a satellite about to fall is brought down on the enemy it can see ({(falling.CrashTarget is TilePosition a ? $"{a.X},{a.Y}" : "none")})");
         }
 
         private static void SatelliteLifetimes()
