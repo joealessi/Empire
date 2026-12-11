@@ -357,18 +357,39 @@ alone raised armies but changed neither. Change one of the three and replay befo
 
 **Enterprise News Network** (`Services/NewsDesk.cs`). The engine records facts with `Game.Report(NewsEvent)`:
 a fight that cost a unit (end of `CalculateCombat`; the combat window sets `Retracted` when the player breaks
-the fight off), a hydrogen bomb, an aircraft out of fuel. Changes of state are found by `Game.GatherNews`,
-which compares cities and bases, sieges, eliminations and the human's deficit with last time; structures are
-captured in half a dozen places and none of them needs a line. `NewsDesk.Compose` drains the queue, drops what
-the human may not know (other powers' battles; captures, eliminations and hydrogen bombs are world news),
-merges a turn's fights between the same two into one headline, and brings a commentator on after about half
-the headlines (always after a hydrogen bomb, never more than `MostComments`, 2, in one turn's news). The four
-commentators are in `Services/NewsCommentators.cs`, each with a voice described at the top of that file and
-lines keyed by `Topic`: Biff Upton (environment), Carly Feeble (humanity), Albert Sagen and Mindy Curie
-(science, a double act) and Gen. George Pattoff, Ret. (fighting). Add a line under the topic it answers; a
-commentator has lines only for topics they would speak on. When `QuietGap` (3) turns pass with nothing on the
-ticker (`Game.LastNewsTurn`), one item of fluff runs and the count starts again: `NewsDesk.QuietItems` (36) or
-a commentator's quiet-turn line, with no item repeated inside 24. A new game opens with `NewsDesk.Welcome` ("Welcome Emperor <name>, ..."), put on the ticker by
+the fight off; a fight both units lost records the defender's owner as `OtherId`), a hydrogen bomb, an aircraft
+out of fuel, a base or bridge finished (`CompleteBuildBase` / `CompleteBuildBridge`, told by the nearest other
+city or base, because the new one is named only after the round's news has run), and a supply line cut by a
+sapper or open again (the round-start pass of `UpdateSupplyLines`; cut means a sapper on it, not merely
+unconnected). Changes of state are found by `Game.GatherNews`, which compares cities and bases, sieges,
+eliminations and the human's deficit with last time; structures are captured in half a dozen places and none of
+them needs a line. It also finds: a technology first held (High Technology, High Technology 2, Roads, Highways;
+the player's own Roads and Highways are told at purchase as `RoadsOpened`/`HighwaysOpened`), two powers' forces a
+square apart for the first time (`FirstContact`; spies, submerged submarines and satellites meet nobody; who has
+met whom is `Player.ContactedPowers`, saved), the war report every `WarReportGap` (10) turns (`LastWarReportTurn`
+and `WarReportStandings`, saved), and, from the battles reported since last time and not retracted, a carrier or
+battleship sunk (`CapitalShipLost`) and every `MilestoneStep` (50) units lost or destroyed (`Player.BattleLosses`
+/ `BattleKills`, saved; not `Statistics`, which only the window's fights count). `GatherNews` runs several times
+a round: each of these is told once. `NewsDesk.Compose` drains the queue and drops what the human may not know
+(`Reportable`): other powers' battles, sunk ships, supply lines and casualties; another power's first contact,
+base or bridge unless the human saw the square (`SeenBy`). Captures, eliminations, bombs, missiles, the sky, the
+war report and technology (told about others as "Intelligence reports reaching ENN say...") are world news. The
+war report counts every city (captures are world news anyway) but a base only if it is the human's or on a
+square the human has explored: a base built out of sight must not leak. Compose merges a turn's fights between
+the same sides into one headline, and brings a commentator on after about half the headlines (always after a
+hydrogen bomb, a launch, a fall or an interception, never more than `MostComments`, 2, in one turn's news).
+Every power is "Emperor <name>" (`NewsDesk.Name`), the player and the computer alike. The tone is a plain news
+bulletin: the user asked for realistic reports, not jokes. The four commentators are in
+`Services/NewsCommentators.cs`, each with a voice described at the top of that file and lines keyed by `Topic`:
+Biff Upton (environment, earnest), Carly Feeble (humanitarian affairs, measured), Albert Sagen and Mindy Curie
+(science, factual, a double act written `Sagen: "..." Curie: "..."`) and Gen. George Pattoff, Ret. (military
+analyst, the only one allowed dry sarcasm, and never about a nuclear weapon). Add a line under the topic it
+answers; a commentator has lines only for topics they would speak on. When `QuietGap` (3) turns pass with nothing
+on the ticker (`Game.LastNewsTurn`), one quiet-turn item runs and the count starts again: one time in
+`QuietVoiceOdds` (4) a commentator's quiet-turn line, otherwise `NewsDesk.Filler`, a report from the human's own
+numbers at one of five desks (home front: what the cities and bases delivered this round, `Game.DeliveredThisRound`;
+economy; front line: sieges and supply lines; markets; defence desk), never the same desk twice running. The old
+joke items (`QuietItems`) are gone, and the self-test checks they stay gone. A new game opens with `NewsDesk.Welcome` ("Welcome Emperor <name>, ..."), put on the ticker by
 `MainWindow.Announce` once the window is laid out; a loaded game does not get it.
 `MainWindow.ShowNews` logs each headline and plays it on `NewsBar`, which is shown
 only while there is one to read. Each headline crawls in from the right, across and out at the left at

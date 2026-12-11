@@ -73,6 +73,27 @@ public class Player
     public List<Structure> LostStructures { get; set; } = new List<Structure>();
     public Dictionary<int, int> AggressionLevelTowardsPlayer { get; set; } = new Dictionary<int, int>();
 
+    // ENN's casualty reports (Game.GatherNews): units lost and enemy units destroyed in battle, counted from the
+    // battles the engine reports, a report at every Game.MilestoneStep. Not Statistics.UnitsLost: that is counted
+    // only where the window resolves a fight, so the computer's fights and the playthrough would never reach one.
+    // Plain ints, so saved: a load must not bring a milestone round again.
+    public int BattleLosses { get; set; }
+    public int BattleKills { get; set; }
+
+    /// <summary>
+    /// The powers whose forces this one's have met, for ENN's first contact (Game.GatherNews): their ids, comma
+    /// separated. A string, not a set, because a plain property is saved by reflection (SaveGame) and a set would need
+    /// its own code there; without saving, a load would turn an old meeting into a new "first contact".
+    /// </summary>
+    public string ContactedPowers { get; set; } = "";
+
+    public bool HasContacted(int playerId) => ContactedPowers.Split(',').Contains(playerId.ToString());
+
+    public void RecordContact(int playerId)
+    {
+        if (!HasContacted(playerId)) ContactedPowers = ContactedPowers.Length == 0 ? playerId.ToString() : ContactedPowers + "," + playerId;
+    }
+
 
     public HashSet<OrbitType> DeployedOrbitTypes { get; set; }
 

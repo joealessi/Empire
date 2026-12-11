@@ -5,18 +5,21 @@ using System.Linq;
 /// <summary>
 /// The Enterprise News Network's regular commentators. Each has a beat and a voice, and
 /// is brought on after a headline to say something about it in character (NewsDesk).
+/// The user asked for ENN to read like real news, so they speak as serious correspondents
+/// do; only the General is allowed a dry, sarcastic edge.
 ///
-///   Biff Upton, environment. Easy-going and entirely sincere. Whatever has happened, his
-///   mind is on the wildlife, the river and the trees, and he is rarely thanked for it.
+///   Biff Upton, environment correspondent. Earnest. Whatever has happened, he reports what
+///   it does to the land, the water and the air, and what it will take to put right.
 ///
-///   Carly Feeble, humanity. Kind, anxious and apologetic. She feels for everyone
-///   involved, knows it changes nothing, and says so before anyone else can.
+///   Carly Feeble, humanitarian affairs correspondent. Measured. She speaks for the people
+///   caught up in it: the wounded, the families, the civilians, and what they need now.
 ///
-///   Albert Sagen and Mindy Curie, science. A double act: he reaches for the cosmos and
-///   the long view, she brings him back to the facts in as few words as she can.
+///   Albert Sagen and Mindy Curie, science correspondents. Factual. A double act: he gives
+///   the wider picture, she the precise detail, each in a sentence or two.
 ///
-///   Gen. George Pattoff (Ret.), weapons and fighting. Loud, certain, and of the view
-///   that every problem was caused by too few tanks. Not fond of aircraft, or of losing.
+///   Gen. George Pattoff (Ret.), military analyst. Experienced and dry. He says what went
+///   right or wrong in plain terms, usually with a sarcastic edge. Never about a nuclear
+///   weapon: there he is as grave as the others.
 ///
 /// To add a line, add it to the topic it answers. To add a commentator, add an entry:
 /// only the topics they would plausibly speak on, so that a comment always fits its story.
@@ -27,7 +30,8 @@ public static class NewsCommentators
     public enum Topic
     {
         BattleLost, BattleWon, CityFallen, CityDestroyed, PowerEliminated, HydrogenBomb,
-        SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, QuietTurn, Space, Reentry, Interception
+        SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, QuietTurn, Space, Reentry, Interception,
+        WarReport, FirstContact, ShipSunk, SupplyCut, Technology, Casualties
     }
 
     public sealed class Commentator
@@ -43,73 +47,73 @@ public static class NewsCommentators
     public static readonly Commentator Biff = new Commentator
     {
         Name = "Biff Upton",
-        Title = "environmental expert",
+        Title = "environment correspondent",
         Lines =
         {
             [Topic.BattleLost] = new[]
             {
-                "\"Nobody's asking how the local badgers feel about all this. I'm asking.\"",
-                "\"That was prime wetland, man. Was.\"",
-                "\"You know what doesn't lose battles? A meadow. Just putting that out there.\""
+                "\"The fighting crossed farmland and wetland. Both will take years to recover from the fuel and munitions left behind.\"",
+                "\"Wrecked vehicles leak oil into the ground where they stand. Those sites will need clearing once it is safe.\""
             },
             [Topic.BattleWon] = new[]
             {
-                "\"Great, sure, but somebody has to pick all that up. It's going to be the otters.\"",
-                "\"A win, sure. A rough afternoon for about four hundred nesting birds.\""
+                "\"Whoever holds the field now also holds the clean-up. I hope it is planned for.\"",
+                "\"Shell craters fill with water and spoil good farmland. That ground will need work before it can be planted again.\""
             },
             [Topic.CityFallen] = new[]
             {
-                "\"New management, same river. Could somebody, anybody, think about the river.\"",
-                "\"Flags change. The drains still run into the same estuary, dude.\""
+                "\"A new flag does not change the city's water supply. Whoever holds it now is responsible for keeping it clean.\"",
+                "\"Cities that change hands often lose their sanitation first. That is the risk to watch in the coming weeks.\""
             },
             [Topic.CityDestroyed] = new[]
             {
-                "\"Rubble is not a habitat. I've checked. I had a clipboard and everything.\"",
-                "\"Nature will take it back. Give it sixty years and a lot of moss.\""
+                "\"A destroyed city leaves fuel, chemicals and rubble in the rivers downstream. The damage spreads well beyond the ruins.\""
             },
             [Topic.PowerEliminated] = new[]
             {
-                "\"Nature's going to reclaim all of it. Nature's patient like that.\""
+                "\"The land they held will outlast the war. What matters now is how it is managed by those who take it.\""
             },
             [Topic.Space] = new[]
             {
-                "\"Up there? Fine. As long as nobody tries to pave the Moon. I am watching the Moon, man.\"",
-                "\"No birds up there to bother, I checked. That is the first good news I have had all year.\""
+                "\"Every satellite eventually comes down. I would like to know where this one is expected to land.\"",
+                "\"From orbit, the damage to forests and farmland will be plain to see. Perhaps that will help someone repair it.\""
             },
             [Topic.Reentry] = new[]
             {
-                "\"It came down in a field, man. A field that was minding its own business.\"",
-                "\"Somebody is going to say it was only a little crater. Tell that to the worms.\""
+                "\"Debris from a fallen satellite can contaminate a wide area. The site should be surveyed before anyone returns to it.\"",
+                "\"Fuel and batteries survive reentry more often than people think. The ground around the impact needs testing.\""
             },
             [Topic.Interception] = new[]
             {
-                "\"Shot down over the hills, they say. I am going up there tomorrow with a geiger counter and a sandwich.\"",
-                "\"Good. Great, even. Now, about where the pieces came down. There is a heron colony up there, man.\""
+                "\"The missile was stopped, but its wreckage came down somewhere. That ground needs to be checked for contamination.\"",
+                "\"An intercepted warhead can still scatter material over the hills below it. Survey teams should go in before farmers do.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
-                "\"So that's the ecosystem, then. All of it. I had a slideshow prepared.\"",
-                "\"On the upside, no more litter. On the downside, everything else.\"",
-                "\"I'm not angry. I'm just going to go and sit with a tree for a while. If I can find one.\""
+                "\"Fallout does not stay where the bomb fell. The wind will carry it over farmland for weeks.\"",
+                "\"Nothing living near that site will have survived, and the ground will stay contaminated for decades.\""
             },
             [Topic.SiegeDeclared] = new[]
             {
-                "\"With the roads cut, the deer are already coming back. Silver linings, people.\""
+                "\"A city under siege soon loses clean water. That is usually the first crisis, before food.\""
             },
             [Topic.Deficit] = new[]
             {
-                "\"Idle factories. Honestly? Best thing to happen to the air round here in years.\""
+                "\"With the factories stopped, air quality near the industrial districts should improve. It is the only good news in this.\""
             },
             [Topic.AircraftLost] = new[]
             {
-                "\"That's a whole lot of aviation fuel in somebody's watershed.\"",
-                "\"The plane's a write-off, sure. I'm more worried about the pond it found.\""
+                "\"A crashed aircraft spills whatever fuel it had left where it falls. The site should be found and cleaned up.\""
+            },
+            [Topic.SupplyCut] = new[]
+            {
+                "\"A mine with nowhere to send its output keeps digging all the same. The spoil heaps there will be growing.\""
             },
             [Topic.QuietTurn] = new[]
             {
-                "with the pollen count: high. Tank count: also high.",
-                "reminds viewers that a forest takes eighty years to grow and one afternoon to drive a tank through.",
-                "reports the geese are heading south early this year. He says the geese know something."
+                "reports that timber and farm output in the border regions are down this season because of the fighting.",
+                "reports that river levels are normal for the time of year, despite the military traffic along their banks.",
+                "reminds viewers that a cleared forest takes decades to grow back."
             }
         }
     };
@@ -117,80 +121,81 @@ public static class NewsCommentators
     public static readonly Commentator Carly = new Commentator
     {
         Name = "Carly Feeble",
-        Title = "humanity expert",
+        Title = "humanitarian affairs correspondent",
         Lines =
         {
             [Topic.BattleLost] = new[]
             {
-                "\"I just think... those were somebody's sons. Mostly. I didn't count, I'm sorry.\"",
-                "\"Has anyone tried talking? I tried. Nobody picked up.\"",
-                "\"I feel dreadful about it, which I'm told does not help.\""
+                "\"Behind every unit lost are soldiers who will not come home. Their families deserve to hear it plainly.\"",
+                "\"Each defeat sends wounded back from the front. The field hospitals will be busy tonight.\""
             },
             [Topic.BattleWon] = new[]
             {
-                "\"I suppose congratulations are in order. I'm not going to offer them. But I suppose.\"",
-                "\"Somebody won, and I'm glad for them, and I feel just terrible about being glad.\""
+                "\"A victory still has a cost. The wounded on both sides need care now.\""
             },
             [Topic.CityFallen] = new[]
             {
-                "\"Change is hard on ordinary people. So, it turns out, is artillery.\"",
-                "\"I do hope the new people are nice. I've no reason to think so. I just hope.\""
+                "\"For the people living there, what matters now is food, water and safety under the new administration.\"",
+                "\"Civilians often leave a captured city. Neighbouring towns should prepare to receive them.\""
             },
             [Topic.CityDestroyed] = new[]
             {
-                "\"I had a pen friend there. I say had.\"",
-                "\"There was a little bakery. I'm sorry, I'll be all right in a moment.\""
+                "\"Those who survived will need shelter and food. Many of them have lost everything they owned.\""
             },
             [Topic.PowerEliminated] = new[]
             {
-                "\"A whole people, gone. I've written a strongly worded poem.\""
+                "\"Their armies are gone, but their people remain. How they are treated now will matter for years.\""
             },
             [Topic.Space] = new[]
             {
-                "\"I just hope whoever is up there remembers to look down sometimes. And wave.\"",
-                "\"It is very beautiful. I am sure it will only be used for beautiful things. I am almost sure.\""
+                "\"A satellite can find people in need as easily as it finds targets. I hope it is used for both.\""
             },
             [Topic.Reentry] = new[]
             {
-                "\"I keep thinking about whoever was standing underneath it. I am so sorry. I am so sorry to everyone.\"",
-                "\"It was up there being useful for so long. And then it just. Oh, I need to sit down.\""
+                "\"Anyone near the impact site should be checked for injuries. Debris can fall over a wide area.\""
             },
             [Topic.Interception] = new[]
             {
-                "\"Nobody hurt. I keep saying it to myself. Nobody hurt this time.\"",
-                "\"I am so relieved I could cry, and I am a little bit crying. Thank you to whoever built it. Sincerely.\""
+                "\"Tonight a city was spared. That deserves to be said clearly.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
-                "\"I... no. I'm sorry. I need a minute. Possibly a decade.\"",
-                "\"I had some remarks prepared about dialogue. I've put them away.\""
+                "\"No relief effort can match what has happened there. Any survivors will need care for the rest of their lives.\"",
+                "\"This is the worst outcome there is for the people of that area. There is nothing else to say about it.\""
             },
             [Topic.SiegeDeclared] = new[]
             {
-                "\"There are people in there. I'd like that noted. Noted by whom, I'm not sure.\"",
-                "\"I've started a petition. I can't get it in to them, obviously, but I've started it.\""
+                "\"Civilians inside a besieged city are the first to go hungry. A corridor for food and medicine should be considered.\""
             },
             [Topic.SiegeLifted] = new[]
             {
-                "\"They're out. Oh, thank goodness. I'd been holding my breath, which achieved nothing.\""
+                "\"Relief can now reach the city. The first needs are food, clean water and medical care.\""
             },
             [Topic.Deficit] = new[]
             {
-                "\"The soldiers haven't been paid. They have families. I checked, and then wished I hadn't.\""
+                "\"Unpaid soldiers have families who depend on that pay. Hardship at home follows quickly.\""
             },
             [Topic.Recovered] = new[]
             {
-                "\"They're being paid again, which is lovely. I do worry what they'll be asked to do for it.\""
+                "\"Pay restored means food on the table for a great many families. It is welcome news.\""
             },
             [Topic.AircraftLost] = new[]
             {
-                "\"I do hope the pilot had a nice life, up to that point.\""
+                "\"No enemy caused this loss. The crew's families will want to know how it was allowed to happen.\""
+            },
+            [Topic.FirstContact] = new[]
+            {
+                "\"First contact is a moment for diplomacy as well as defence. I hope both sides remember that.\""
+            },
+            [Topic.Casualties] = new[]
+            {
+                "\"Every one of those numbers was a person. The total should weigh on everyone who reads it.\""
             },
             [Topic.QuietTurn] = new[]
             {
-                "with today's thought: could everyone just be a bit kinder? No? All right.",
-                "asks viewers to write to a soldier. She is aware they may write back.",
-                "would like it known that she is available to mediate. She has been available for some time."
+                "reports that aid deliveries reached the border towns this week without incident.",
+                "notes that a quiet week gives the field hospitals a chance to catch up.",
+                "says the number of refugees along the front has held steady for now."
             }
         }
     };
@@ -198,69 +203,77 @@ public static class NewsCommentators
     public static readonly Commentator Science = new Commentator
     {
         Name = "Albert Sagen and Mindy Curie",
-        Title = "science experts",
+        Title = "science correspondents",
         Lines =
         {
             [Topic.BattleLost] = new[]
             {
-                "Sagen: \"On the cosmic scale, this defeat is a mote of dust.\" Curie: \"On the local scale it is a tank on fire.\"",
-                "Curie: \"Every action has an equal and opposite reaction.\" Sagen: \"This one seems to have been rather more than equal.\""
+                "Sagen: \"Losses like these shift the balance along that front.\" Curie: \"The result suggests the attacker had the advantage in strength.\""
             },
             [Topic.BattleWon] = new[]
             {
-                "Sagen: \"A triumph of the human spirit.\" Curie: \"A triumph of mass and velocity. The spirit was not measured.\"",
-                "Curie: \"The result was predictable.\" Sagen: \"She says that afterwards. Every time.\""
+                "Curie: \"Strength and experience usually decide engagements like this one.\" Sagen: \"And this result fits that pattern.\""
             },
             [Topic.CityFallen] = new[]
             {
-                "Curie: \"Statistically, cities change hands.\" Sagen: \"Across the vastness of time, all of them do.\""
+                "Sagen: \"Control of a city brings its production and its population.\" Curie: \"Both will take time to recover from the fighting.\""
             },
             [Topic.CityDestroyed] = new[]
             {
-                "Sagen: \"Matter is never destroyed, only rearranged.\" Curie: \"It has been rearranged a great deal.\""
+                "Curie: \"A city whose defences are worn away can be destroyed outright.\" Sagen: \"Nothing will be produced on that site for a long time.\""
             },
             [Topic.PowerEliminated] = new[]
             {
-                "Sagen: \"Extinction is the rule. Survival is the exception.\" Curie: \"He says that at parties.\""
+                "Sagen: \"An entire power has left the map.\" Curie: \"Its former territory will now be contested by those who remain.\""
             },
             [Topic.Space] = new[]
             {
-                "Sagen: \"For the first time, our world has a new moon of its own making.\" Curie: \"A small one. With a battery.\"",
-                "Sagen: \"We have reached for the heavens, and the heavens have let us in.\" Curie: \"Orbital mechanics let us in, Albert.\""
+                "Sagen: \"An object in orbit can see far beyond any horizon on the ground.\" Curie: \"For a limited time. Orbits decay, and satellites need repair.\"",
+                "Curie: \"Reaching orbit takes advanced technology and considerable resources.\" Sagen: \"It also changes what can be known about the world below.\""
             },
             [Topic.Reentry] = new[]
             {
-                "Sagen: \"A shooting star, made by our own hands.\" Curie: \"A shooting star does not leave a crater with a serial number.\"",
-                "Sagen: \"What goes up must come down, as the old poets knew.\" Curie: \"That was Newton, Albert. He was not a poet.\""
+                "Sagen: \"Most of a satellite burns up on reentry.\" Curie: \"Not all of it. What survives strikes the ground at high speed.\"",
+                "Curie: \"A satellite's orbit decays unless it is maintained.\" Sagen: \"This one was not, and gravity did the rest.\""
             },
             [Topic.Interception] = new[]
             {
-                "Sagen: \"One machine reaching out across the sky to catch another.\" Curie: \"A chance, Albert, not a certainty. Tonight it came off.\"",
-                "Curie: \"Interception is arithmetic: closing speed, angle, timing.\" Sagen: \"And tonight the arithmetic was on our side.\" Curie: \"On someone's.\""
+                "Sagen: \"Stopping a missile in flight takes precise timing.\" Curie: \"And it does not always work. Tonight it did.\"",
+                "Curie: \"An interceptor has seconds to find and reach its target.\" Sagen: \"Which makes tonight's result all the more notable.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
-                "Sagen: \"For one instant, a star was born on the surface of our world.\" Curie: \"It was fusion, Albert. It is always fusion.\"",
-                "Sagen: \"We are all made of star stuff.\" Curie: \"Some of us more recently than others.\"",
-                "Curie: \"I would remind viewers that we advised against this.\" Sagen: \"In a paper. With graphs. Nobody reads the graphs.\""
+                "Sagen: \"A fusion weapon releases more energy than any conventional explosive.\" Curie: \"The blast is only the start. Fallout follows.\"",
+                "Curie: \"Nothing within the blast area survives.\" Sagen: \"And radiation will make the area dangerous for years.\""
             },
             [Topic.SiegeDeclared] = new[]
             {
-                "Sagen: \"What we have here is a closed system.\" Curie: \"With predictable results.\""
+                "Curie: \"A city cut off from supply draws down its reserves.\" Sagen: \"How long it lasts depends on what it had stored.\""
             },
             [Topic.Deficit] = new[]
             {
-                "Curie: \"Gold is conserved. It is neither created nor destroyed, merely spent.\" Sagen: \"Billions and billions of it.\""
+                "Curie: \"Upkeep grows with every unit fielded.\" Sagen: \"And income has not kept pace with it.\""
             },
             [Topic.AircraftLost] = new[]
             {
-                "Curie: \"Fuel is finite. This is not new science.\" Sagen: \"And yet it goes on surprising people.\""
+                "Curie: \"Every aircraft has a fixed range on a full tank.\" Sagen: \"Beyond it, there is no way to stay in the air.\""
+            },
+            [Topic.WarReport] = new[]
+            {
+                "Curie: \"Territory held is one measure of strength.\" Sagen: \"Production is another, and it is harder to see from outside.\""
+            },
+            [Topic.ShipSunk] = new[]
+            {
+                "Sagen: \"A capital ship represents years of industrial effort.\" Curie: \"And it can be lost in a single engagement.\""
+            },
+            [Topic.Technology] = new[]
+            {
+                "Sagen: \"Each advance opens possibilities that were closed before.\" Curie: \"It also tends to push rivals to catch up.\""
             },
             [Topic.QuietTurn] = new[]
             {
-                "Sagen: \"Consider this small bright dot we call home.\" Curie: \"He means the map. It's quiet.\"",
-                "Curie: \"Nothing happened today.\" Sagen: \"Nothing, Mindy, is one of the great mysteries.\" Curie: \"It is also what happened.\"",
-                "Sagen: \"Uranium has a half-life of four and a half billion years.\" Curie: \"Do not keep it in the shed.\""
+                "Sagen: \"Observation shows little movement along the front this turn.\" Curie: \"Quiet periods are usually used to reinforce.\"",
+                "Curie: \"Uranium remains the scarcest of the traded resources.\" Sagen: \"Its price reflects that.\""
             }
         }
     };
@@ -273,85 +286,108 @@ public static class NewsCommentators
         {
             [Topic.BattleLost] = new[]
             {
-                "\"You don't lose a battle like that by accident. You lose it by not bringing enough tanks.\"",
-                "\"In my day we called that a tactical embarrassment. We still do.\"",
-                "\"Somebody forgot the first rule of fighting, which is don't lose.\"",
-                "\"I've seen better planning at a picnic. And I've been to some terrible picnics.\""
+                "\"Lost the battle, kept the paperwork. Somebody will be very proud of that report.\"",
+                "\"The enemy certainly turned up. I cannot say the same for our reinforcements.\"",
+                "\"Defeats like that usually begin with someone saying it will all be over by teatime.\""
             },
             [Topic.BattleWon] = new[]
             {
-                "\"Now that is how it's done. Hit them hard, then hit them again while they're writing the report.\"",
-                "\"Textbook. I wrote the textbook. It was not well reviewed.\"",
-                "\"A fine action. I'd have used more artillery, but then I always say that.\""
+                "\"A clean result. The other side will be writing a very long after-action report.\"",
+                "\"Concentrate your force, hit hard, go home. It is not complicated, which is why so few people manage it.\""
             },
             [Topic.CityFallen] = new[]
             {
-                "\"A city doesn't fall. It's pushed.\"",
-                "\"Taking a city is the easy part. Holding it is where the paperwork starts.\""
+                "\"Taking a city is the easy part. Holding it is where careers go to end.\"",
+                "\"Somebody's garrison commander is about to have a very awkward conversation.\""
             },
             [Topic.CityDestroyed] = new[]
             {
-                "\"You can't garrison a hole in the ground. I've tried.\""
+                "\"Nothing left to capture. Thorough, if not exactly profitable.\""
             },
             [Topic.PowerEliminated] = new[]
             {
-                "\"They fought, they lost. That's the whole history of warfare, minus the footnotes.\""
+                "\"That is what happens when you leave the defending to optimism.\""
             },
             [Topic.Space] = new[]
             {
-                "\"High ground. The highest there is. Every general since Caesar has wanted it, and some fool built it before me.\"",
-                "\"A tank cannot climb up there, I have been told. Repeatedly. I have asked for that to be looked into.\""
+                "\"The high ground, at last. I look forward to finding out who loses it first.\"",
+                "\"Very impressive. Now let us see it hold a river crossing.\""
             },
             [Topic.Reentry] = new[]
             {
-                "\"Orbital bombardment. Somebody finally said it out loud. About time.\"",
-                "\"Three damage to everything in a five-by-five. I have commanded divisions that could not do that on a good day.\""
+                "\"Gravity remains undefeated. It has a perfect record.\"",
+                "\"An expensive way to make a crater. Effective, I will give it that.\""
             },
             [Topic.Interception] = new[]
             {
-                "\"Shot it clean out of the sky. Expensive way to make a point, but a point was made.\"",
-                "\"A missile shield. In my day we had a shield too. It was called a trench, and it worked about as often.\""
+                "\"One missile, one interceptor, no damage. I wish every budget meeting went that well.\""
             },
             [Topic.HydrogenBomb] = new[]
             {
-                "\"I commanded men for forty years, and I have nothing clever to say about that.\"",
-                "\"That's not soldiering. I don't know what that is. Somebody get me my hat.\""
+                "\"There is nothing clever to say about that, and I am not going to try.\"",
+                "\"That is not a military victory. That is the end of the argument for everyone in range.\""
             },
             [Topic.SiegeDeclared] = new[]
             {
-                "\"Surrounded? Good. Now they can attack in any direction.\"",
-                "\"A siege is just a battle with better catering for one side.\""
+                "\"Surrounded. On the bright side, the enemy is now very easy to find.\""
             },
             [Topic.SiegeLifted] = new[]
             {
-                "\"Never doubted it. I said so at the time. Quietly. To my wife.\""
+                "\"Siege lifted. Somebody remembered where they had left the relief column.\""
             },
             [Topic.Deficit] = new[]
             {
-                "\"An army marches on its stomach, and its stomach wants paying.\"",
-                "\"You can run out of fuel, or shells, or luck. Running out of money is just careless.\""
+                "\"An army that is not paid soon becomes an army that is not there. Accountants win wars too, apparently.\""
             },
             [Topic.Recovered] = new[]
             {
-                "\"Paid troops fight. Unpaid troops write letters. I know which I'd rather read.\""
+                "\"Paid again. Expect a sudden improvement in morale, and in punctuality.\""
             },
             [Topic.AircraftLost] = new[]
             {
-                "\"A pilot who runs out of fuel has run out of excuses.\"",
-                "\"Aeroplanes. I never trusted anything that can't dig in.\""
+                "\"Ran out of fuel. The enemy did not even have to get involved.\"",
+                "\"Every pilot is told the fuel gauge matters. Some of them take it as a suggestion.\""
+            },
+            [Topic.WarReport] = new[]
+            {
+                "\"The map says who is ahead. The map has been wrong before.\"",
+                "\"Leading a war at this stage is like leading a marathon at the first mile. Pleasant, briefly.\""
+            },
+            [Topic.FirstContact] = new[]
+            {
+                "\"First contact. Everybody is very polite at this stage. It never lasts.\""
+            },
+            [Topic.ShipSunk] = new[]
+            {
+                "\"Years in the shipyard, an afternoon at the bottom of the sea.\"",
+                "\"Someone will now ask who sent a ship that size out without an escort. Someone always asks, afterwards.\""
+            },
+            [Topic.SupplyCut] = new[]
+            {
+                "\"One sapper on a road and a whole mine stops paying. The cheapest victory there is.\"",
+                "\"A line nobody guards is a line somebody cuts. Every war, without fail.\""
+            },
+            [Topic.Technology] = new[]
+            {
+                "\"New technology. Splendid. Their rivals will have it by next year.\""
+            },
+            [Topic.Casualties] = new[]
+            {
+                "\"Round numbers make good headlines. The men counted in them would have preferred smaller ones.\"",
+                "\"A tally like that is not a strategy. It only tells you how long this has gone on.\""
             },
             [Topic.QuietTurn] = new[]
             {
-                "says it's quiet. He doesn't like it. He didn't like it in '44 either, and he wasn't there.",
-                "has been asked what he would do. He would bring more tanks. He was not asked how many.",
-                "reminds viewers that a quiet front is a front where somebody is counting."
+                "says a quiet front usually means somebody is preparing something. He adds that he is rarely wrong about that.",
+                "notes that both sides used the lull to resupply, which he calls the first sensible decision in weeks.",
+                "observes that no shots were fired on the main front today. He suspects a clerical error."
             }
         }
     };
 
     public static readonly IReadOnlyList<Commentator> All = new[] { Biff, Carly, Science, Pattoff };
 
-    /// <summary>How many quiet-turn lines they have between them (NewsDesk.Fluff weighs its pick by it).</summary>
+    /// <summary>How many quiet-turn lines they have between them.</summary>
     public static int QuietLineCount => All.Sum(c => c.Lines.TryGetValue(Topic.QuietTurn, out string[] lines) ? lines.Length : 0);
 
     // The last few lines used, so the same remark is not heard twice running
@@ -383,7 +419,7 @@ public static class NewsCommentators
         recent.Enqueue(chosen.Line);
         while (recent.Count > Remembered) recent.Dequeue();
 
-        // A quiet-turn line is written to follow the name ("... with the pollen count");
+        // A quiet-turn line is written to follow the name ("... reports that river levels are normal");
         // a double act already names its speakers; anything else is a quotation.
         if (topic == Topic.QuietTurn && !chosen.Line.StartsWith("Sagen:") && !chosen.Line.StartsWith("Curie:"))
             return $"{chosen.Who.Credit} {chosen.Line}";

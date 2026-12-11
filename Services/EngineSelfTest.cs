@@ -62,6 +62,7 @@ namespace EmpireGame
             Section("The AI lives within its means", AiLivesWithinItsMeans);
             Section("Enterprise News Network", NewsNetwork);
             Section("ENN commentators", NewsCommentatorsSpeak);
+            Section("ENN reports what happens in the game", NewsReportsTheGame);
             Section("Steel, oil and the market", SteelOilAndTheMarket);
             Section("The Start form remembers its choices", StartFormRemembers);
             Section("The title board", TitleBoardLooksLikeTheGame);
@@ -1282,8 +1283,8 @@ namespace EmpireGame
             Game game = World();
             game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 1, SubjectId = 0, ActorUnit = "Army", SubjectUnit = "Tank", Promotion = "Elite" });
             List<string> news = Read(game);
-            Check(news.Count == 1 && news[0].Contains("the Commander has lost a battle to Napoleon") && news[0].Contains("1 tank lost")
-                  && news[0].Contains("Napoleon's army was promoted to Elite"),
+            Check(news.Count == 1 && news[0].Contains("Emperor Commander has lost a battle to Emperor Napoleon") && news[0].Contains("1 tank lost")
+                  && news[0].Contains("Emperor Napoleon's army has been promoted to Elite"),
                 $"a lost battle makes one headline naming loser, winner, the unit lost and the promotion: \"{(news.Count > 0 ? news[0] : "")}\"");
             Check(game.News.Count == 0 && Read(game).Count == 0, "and it is read once");
 
@@ -1299,7 +1300,7 @@ namespace EmpireGame
                 fight = game.CalculateCombat(ship, prey, ship.Position);
             }
             news = Read(game);
-            Check(fight.AttackerWon && fight.News != null && news.Count == 1 && news[0].Contains("the Commander has won a battle against Napoleon")
+            Check(fight != null && fight.AttackerWon && fight.News != null && news.Count == 1 && news[0].Contains("Emperor Commander has won a battle against Emperor Napoleon")
                   && news[0].Contains("1 sapper lost"),
                 $"a fight the engine resolves reports itself: \"{(news.Count > 0 ? news[0] : "")}\"");
 
@@ -1350,7 +1351,7 @@ namespace EmpireGame
             game.Players[2].HasBeenEliminated = true;
             game.GatherNews(0);
             news = Read(game);
-            Check(news.Count == 2 && news.Any(n => n.Contains("Paris is no more")) && news.Any(n => n.Contains("the end of Caesar")),
+            Check(news.Count == 2 && news.Any(n => n.Contains("Paris, held by Emperor Napoleon, has been destroyed")) && news.Any(n => n.Contains("Emperor Caesar has been defeated")),
                 "so are a city destroyed and a power eliminated: " + string.Join(" | ", news));
             game.GatherNews(0);
             Check(Read(game).Count == 0, "none of it is reported twice");
@@ -1379,7 +1380,7 @@ namespace EmpireGame
             game.AddAutomaticOrder(new AutomaticOrder(bomber, target.Position, AutomaticOrderType.BombingRun) { HydrogenBomb = true });
             RunOrders(game);
             news = Read(game);
-            Check(news.Any(n => n.Contains("hydrogen bomb") && n.Contains("Paris") && n.Contains("the Commander")),
+            Check(news.Any(n => n.Contains("hydrogen bomb") && n.Contains("Paris") && n.Contains("Emperor Commander")),
                 "a hydrogen bomb is a special bulletin: " + string.Join(" | ", news));
 
             // An aircraft out of fuel
@@ -1423,18 +1424,33 @@ namespace EmpireGame
             for (int turn = 1; turn <= 4; turn++) { fresh.TurnNumber = turn; if (Read(fresh).Count > 0) early.Add(turn); }
             Check(early.SequenceEqual(new[] { 3 }), "a new game's first three turns are quiet before the first item");
 
-            // The pool
-            int own = NewsDesk.QuietItems.Length, guests = NewsCommentators.QuietLineCount;
-            Check(own >= 30 && own <= 40 && NewsDesk.QuietItems.Distinct().Count() == own && NewsDesk.QuietItems.All(i => i.StartsWith("ENN")),
-                $"the network has {own} items of fluff of its own, all different, and the commentators {guests} more");
-            var run = new List<string>();
-            for (int i = 0; i < 400; i++) run.Add(NewsDesk.Fluff(random));
-            bool spaced = true;
-            for (int i = 0; i < run.Count; i++)
-                for (int back = 1; back <= 20 && i - back >= 0; back++)
-                    spaced &= run[i] != run[i - back];
-            int seen = run.Distinct().Count();
-            Check(spaced && seen >= own + guests - 2, $"an item does not come round again within twenty, and over time they all run ({seen} of {own + guests} in 400)");
+            // Quiet turns are reported from the player's own numbers. The user asked for ENN to stop joking: the
+            // network's old joke items (QuietItems) are gone, and none of their lines is heard from anyone.
+            Check(typeof(NewsDesk).GetMember("QuietItems").Length == 0, "the network's old joke items (QuietItems) are gone");
+            Game home = World();
+            var carthage = AddCity(home, 0, 3, 3);
+            carthage.CustomName = "Carthage";
+            Place(home, new Army(), 0, 4, 4);
+            Place(home, new Army(), 0, 2, 2);
+            Place(home, new Tank(), 0, 4, 2);
+            home.Players[0].Gold = 137;
+            var fillers = new List<string?>();
+            for (int i = 0; i < 300; i++) fillers.Add(NewsDesk.Filler(home, 0, random));
+            string Desk(string? f) => NewsDesk.FillerDesks.FirstOrDefault(d => f != null && f.StartsWith(d)) ?? "";
+            bool desked = fillers.All(f => f != null && Desk(f).Length > 0);
+            bool rotated = fillers.Zip(fillers.Skip(1)).All(p => Desk(p.First) != Desk(p.Second));
+            Check(desked && rotated && NewsDesk.FillerDesks.All(d => fillers.Any(f => Desk(f) == d)),
+                "a quiet turn's report comes from all five desks (home front, economy, front line, markets, defence), never the same desk twice running");
+            Check(fillers.Any(f => f!.StartsWith("ENN economy:") && f.Contains("137 gold")) && fillers.Any(f => f!.Contains("3 units under arms: 2 armies, 1 tank"))
+                  && fillers.Any(f => f!.Contains("Carthage, Emperor Commander's only city, is not under siege"))
+                  && fillers.Any(f => f!.StartsWith("ENN markets:") && f.Any(char.IsDigit)),
+                "and the numbers are the game's own: " + string.Join(" / ", fillers.Distinct().Take(5)));
+            string[] jokes = { "chance of artillery", "probably fine", "Left boots", "suspicious", "soup", "pollen count", "badgers", "star stuff", "more tanks", "otters" };
+            var heard = new List<string>();
+            for (int i = 0; i < 400; i++) heard.Add(NewsDesk.Fluff(home, 0, random));
+            var everyLine = NewsCommentators.All.SelectMany(c => c.Lines.Values.SelectMany(l => l)).ToList();
+            Check(heard.All(h => !string.IsNullOrEmpty(h)) && !heard.Concat(everyLine).Any(h => jokes.Any(j => h.Contains(j))),
+                "no quiet-turn item, and no commentator's line, is one of the old jokes");
         }
 
 
@@ -1556,7 +1572,7 @@ namespace EmpireGame
                 most = Math.Max(most, spoken);
                 withComment += spoken;
                 oneEach &= news.All(n => Voices(n) <= 1);
-                factsKept &= news.Count == 5 && news[0].Contains("the Commander has lost a battle to Napoleon") && news[0].Contains("1 tank lost")
+                factsKept &= news.Count == 5 && news[0].Contains("Emperor Commander has lost a battle to Emperor Napoleon") && news[0].Contains("1 tank lost")
                              && news.Any(n => n.Contains("Carthage is surrounded"));
                 foreach (string n in news)
                     foreach (var c in all)
@@ -1583,6 +1599,216 @@ namespace EmpireGame
             }
             Check(quietVoices > 50 && quietFiller > 200 && quietVoices + quietFiller == 400,
                 $"a quiet stretch's item is sometimes a commentator's ({quietVoices}) and more often the network's own ({quietFiller})");
+        }
+
+
+        private static void NewsReportsTheGame()
+        {
+            Game World()
+            {
+                var game = new Game(24, 8, 3, 0, 0, 0);
+                for (int x = 0; x < 24; x++)
+                    for (int y = 0; y < 8; y++)
+                        game.Map.GetTile(new TilePosition(x, y)).Terrain = TerrainType.Plains;
+                game.Players[0].Name = "Commander";
+                game.Players[1].Name = "Napoleon";
+                game.Players[2].Name = "Caesar";
+                return game;
+            }
+            var random = new Random(21);
+            // Round() is for two players; these worlds have three
+            void FullRound(Game g) { for (int i = 0; i < g.Players.Count; i++) g.NextTurn(); }
+
+            // "Emperor", for every power
+            Game game = World();
+            game.Players[0].Name = "Alessi";
+            Check(NewsDesk.Name(game, 0) == "Emperor Alessi" && NewsDesk.Name(game, 1) == "Emperor Napoleon",
+                $"ENN calls every power's leader Emperor: \"{NewsDesk.Name(game, 0)}\", \"{NewsDesk.Name(game, 1)}\"");
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 1, SubjectId = 0, ActorUnit = "Tank", SubjectUnit = "Army" });
+            List<string> news = NewsDesk.Compose(game, 0, random);
+            Check(news.Count == 1 && news[0].Contains("Emperor Alessi has lost a battle to Emperor Napoleon") && !news[0].Contains("the Commander"),
+                "and says it in the headlines: " + string.Join(" / ", news));
+
+            // Every new kind of report makes a headline for the one it is meant for, and is kept from the one who could
+            // not know of it. Who hears: human 0; who must not: player 2, apart from the world news.
+            var cases = new (NewsEvent Item, bool World, string Says)[]
+            {
+                (new NewsEvent { Kind = NewsKind.WarReport, Standings = new List<(int, int, int, int, int)> { (0, 3, 1, 2, 1), (1, 2, 0, 3, 0) }, Since = 0 },
+                    true, "Emperor Commander holds 3 cities and 1 base; Emperor Napoleon, 2 cities. Emperor Commander leads."),
+                (new NewsEvent { Kind = NewsKind.FirstContact, ActorId = 0, SubjectId = 1, Place = "Rome", SeenBy = new List<int>() }, false, "first contact with those of Emperor Napoleon, near Rome"),
+                (new NewsEvent { Kind = NewsKind.BaseFounded, SubjectId = 0, Place = "Rome", SeenBy = new List<int>() }, false, "completed a new base near Rome"),
+                (new NewsEvent { Kind = NewsKind.BridgeCompleted, SubjectId = 0, SeenBy = new List<int>() }, false, "completed a bridge in open country"),
+                (new NewsEvent { Kind = NewsKind.SupplyCut, SubjectId = 0, Place = "Oil Mine", Destination = "Carthage" }, false, "cut the supply line from Emperor Commander's Oil Mine to Carthage"),
+                (new NewsEvent { Kind = NewsKind.SupplyRestored, SubjectId = 0, Place = "Oil Mine", Destination = "Carthage" }, false, "Oil Mine to Carthage is open again"),
+                (new NewsEvent { Kind = NewsKind.CapitalShipLost, ActorId = 1, SubjectId = 0, ActorUnit = "Submarine", SubjectUnit = "Battleship" }, false, "Emperor Commander has lost a battleship, sunk by Emperor Napoleon's submarine"),
+                (new NewsEvent { Kind = NewsKind.TechnologyGained, SubjectId = 1, Technology = "High Technology" }, true, "Intelligence reports reaching ENN say Emperor Napoleon has acquired High Technology"),
+                (new NewsEvent { Kind = NewsKind.LossesMilestone, SubjectId = 0, Casualties = 50 }, false, "Emperor Commander has now lost 50 units in battle"),
+                (new NewsEvent { Kind = NewsKind.KillsMilestone, SubjectId = 0, Casualties = 100 }, false, "have now destroyed 100 enemy units in battle"),
+            };
+            foreach (var (item, world, says) in cases)
+            {
+                Game g = World();
+                g.Report(item);
+                List<string> told = NewsDesk.Compose(g, 0, random);
+                Check(NewsDesk.Reportable(item, 0) && told.Count == 1 && told[0].Contains(says) && NewsDesk.Reportable(item, 2) == world,
+                      $"{item.Kind}: {(world ? "news to every power" : "news only to those who could know")}: \"{(told.Count > 0 ? told[0] : "")}\"");
+            }
+            var newKinds = new[] { NewsKind.WarReport, NewsKind.FirstContact, NewsKind.BaseFounded, NewsKind.BridgeCompleted, NewsKind.SupplyCut, NewsKind.SupplyRestored,
+                                   NewsKind.CapitalShipLost, NewsKind.TechnologyGained, NewsKind.LossesMilestone, NewsKind.KillsMilestone };
+            Check(newKinds.All(k => cases.Any(c => c.Item.Kind == k)) && Enum.GetValues<NewsKind>().Except(new[] { NewsKind.Battle }).All(k =>
+                  {
+                      Game g = World();
+                      g.Report(new NewsEvent { Kind = k, ActorId = 1, SubjectId = 0, Place = "Rome", SubjectUnit = "Fighter", Technology = "Roads", SeenBy = new List<int> { 0 },
+                                               Prices = new List<(ResourceType, double, double)> { (ResourceType.Steel, 1, 1) } });
+                      return NewsDesk.Compose(g, 0, random).Count == 1;
+                  }), "every kind of news, old and new, makes a headline");
+            Check(NewsDesk.Reportable(new NewsEvent { Kind = NewsKind.FirstContact, ActorId = 1, SubjectId = 2, SeenBy = new List<int> { 0 } }, 0)
+                  && NewsDesk.Reportable(new NewsEvent { Kind = NewsKind.BaseFounded, SubjectId = 1, SeenBy = new List<int> { 0 } }, 0)
+                  && !NewsDesk.Reportable(new NewsEvent { Kind = NewsKind.SupplyCut, SubjectId = 1 }, 0)
+                  && !NewsDesk.Reportable(new NewsEvent { Kind = NewsKind.LossesMilestone, SubjectId = 1 }, 0),
+                "a meeting, or another power's new base, is news to whoever saw it; another power's supply lines and casualties are not");
+            Game own = World();
+            own.Report(new NewsEvent { Kind = NewsKind.TechnologyGained, SubjectId = 0, Technology = "High Technology" });
+            news = NewsDesk.Compose(own, 0, random);
+            Check(news.Count == 1 && news[0].Contains("Emperor Commander has completed High Technology") && !news[0].Contains("Intelligence"),
+                "the player's own technology is told as theirs, not as intelligence: " + string.Join(" / ", news));
+
+            // Casualties and capital ships, counted from the battles reported, every 50; a fight broken off is not counted
+            game = World();
+            for (int i = 0; i < Game.MilestoneStep - 1; i++)
+                game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 1, SubjectId = 0, ActorUnit = "Tank", SubjectUnit = "Army" });
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 1, SubjectId = 0, ActorUnit = "Tank", SubjectUnit = "Army", Retracted = true });
+            game.GatherNews(0);
+            bool notYet = !game.News.Any(n => n.Kind == NewsKind.LossesMilestone) && game.Players[0].BattleLosses == Game.MilestoneStep - 1;
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 1, SubjectId = 0, ActorUnit = "Submarine", SubjectUnit = "Battleship" });
+            game.GatherNews(0);
+            game.GatherNews(0);
+            Check(notYet && game.Players[0].BattleLosses == Game.MilestoneStep && game.Players[1].BattleKills == Game.MilestoneStep
+                  && game.News.Count(n => n.Kind == NewsKind.LossesMilestone && n.SubjectId == 0 && n.Casualties == 50) == 1
+                  && game.News.Count(n => n.Kind == NewsKind.KillsMilestone && n.SubjectId == 1) == 1,
+                $"the {Game.MilestoneStep}th unit lost in battle is a casualty report, and the {Game.MilestoneStep}th destroyed a kills report, each once; a fight broken off does not count");
+            Check(game.News.Count(n => n.Kind == NewsKind.CapitalShipLost && n.SubjectId == 0 && n.ActorId == 1 && n.SubjectUnit == "Battleship") == 1,
+                "a battleship sunk is its own report");
+            game = World();
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, SubjectId = 1, OtherId = 0, ActorUnit = "Carrier", SubjectUnit = "Destroyer" });
+            game.GatherNews(0);
+            news = NewsDesk.Compose(game, 0, random);
+            Check(game.Players[0].BattleLosses == 1 && game.Players[1].BattleLosses == 1 && game.Players[0].BattleKills == 1
+                  && news.Any(n => n.Contains("Emperor Napoleon and Emperor Commander have fought an engagement")) && news.Any(n => n.Contains("lost a carrier")),
+                "a fight both units lost counts for both sides, and the defender hears of it and of its carrier: " + string.Join(" / ", news));
+
+            // First contact, found on the map
+            game = World();
+            Place(game, new Army(), 0, 5, 3);
+            var stranger = Place(game, new Tank(), 1, 9, 3);
+            var hidden = Place(game, new Spy(), 2, 4, 3);
+            var rome = AddCity(game, 1, 14, 3);
+            rome.CustomName = "Rome";
+            game.GatherNews(0);
+            bool apart = !game.News.Any(n => n.Kind == NewsKind.FirstContact);
+            MoveTo(game, stranger, 6, 4);
+            game.GatherNews(0);
+            NewsEvent? met = game.News.FirstOrDefault(n => n.Kind == NewsKind.FirstContact);
+            MoveTo(game, stranger, 9, 3);
+            game.GatherNews(0);
+            MoveTo(game, stranger, 6, 3);
+            game.GatherNews(0);
+            Check(apart && met != null && new[] { met.ActorId, met.SubjectId }.OrderBy(i => i).SequenceEqual(new[] { 0, 1 }) && met.Place == null
+                  && game.Players[0].HasContacted(1) && game.Players[1].HasContacted(0) && !game.Players[0].HasContacted(2)
+                  && game.News.Count(n => n.Kind == NewsKind.FirstContact) == 1,
+                "two powers' forces a square apart for the first time is first contact, once; a spy beside them makes none");
+            Check(NewsDesk.Reportable(met!, 0) && !NewsDesk.Reportable(met!, 2), "and it is news to those two, not to a third that did not see it");
+
+            // The war report: every ten turns, the cities and bases each power is known to hold, and what has changed
+            game = World();
+            AddCity(game, 0, 2, 2);
+            var paris = AddCity(game, 1, 12, 2);
+            paris.CustomName = "Paris";
+            AddCity(game, 1, 12, 6);
+            AddCity(game, 2, 20, 2);
+            var unseen = game.CreateStructure(typeof(Base), new TilePosition(22, 6), 2);
+            game.Players[2].Structures.Add(unseen);
+            game.Map.GetTile(unseen.Position).Structure = unseen;
+            game.TurnNumber = 9;
+            game.GatherNews(0);
+            bool early = !game.News.Any(n => n.Kind == NewsKind.WarReport);
+            game.TurnNumber = 10;
+            game.GatherNews(0);
+            game.GatherNews(0);
+            news = NewsDesk.Compose(game, 0, random);
+            string first = news.FirstOrDefault(n => n.StartsWith("ENN war report")) ?? "";
+            Check(early && news.Count(n => n.StartsWith("ENN war report")) == 1 && first.Contains("turn 10") && first.Contains("Emperor Napoleon holds 2 cities")
+                  && first.Contains("Emperor Caesar, 1 city") && !first.Contains("base") && !first.Contains("Since"),
+                $"the war report comes every {Game.WarReportGap} turns, once, and counts no base the player has never seen: \"{first}\"");
+            game.Players[1].Structures.Remove(paris); game.Players[0].Structures.Add(paris); paris.OwnerId = 0;
+            game.TurnNumber = 20;
+            game.GatherNews(0);
+            string second = NewsDesk.Compose(game, 0, random).FirstOrDefault(n => n.StartsWith("ENN war report")) ?? "";
+            Check(second.Contains("Since turn 10") && second.Contains("Emperor Commander has gained 1 city") && second.Contains("Emperor Napoleon has lost 1 city")
+                  && game.LastWarReportTurn == 20 && game.WarReportStandings.Length > 0,
+                $"the next says what has changed since: \"{second}\"");
+
+            // Technology: another power's, told as intelligence; the player's own Roads, told at purchase, not twice; and
+            // what a power already had at the first look is not news
+            game = World();
+            game.Players[2].HasRoads = true;
+            game.GatherNews(0);
+            game.Players[1].HasHighTechnology = true;
+            game.Players[0].HasRoads = true;
+            game.Report(new NewsEvent { Kind = NewsKind.RoadsOpened, SubjectId = 0 });
+            game.GatherNews(0);
+            game.GatherNews(0);
+            Check(game.News.Count(n => n.Kind == NewsKind.TechnologyGained) == 1 && game.News.Any(n => n.Kind == NewsKind.TechnologyGained && n.SubjectId == 1 && n.Technology == "High Technology"),
+                "a power first holding High Technology is reported once; the player's own Roads are not told twice, nor what was held at the first look");
+
+            // A base and a bridge, built by sappers
+            game = World();
+            var home = AddCity(game, 0, 2, 2);
+            home.CustomName = "Carthage";
+            var builder = Place(game, new Sapper(), 0, 5, 2);
+            builder.StartBuildingBase(builder.Position);
+            var engineer = Place(game, new Sapper(), 2, 18, 5);
+            engineer.IsBuildingBridge = true; engineer.BuildTarget = new TilePosition(19, 5);
+            for (int i = 0; i < 20 && (game.Players[0].Units.Contains(builder) || game.Players[2].Units.Contains(engineer)); i++)
+            {
+                game.ProcessSapperBuilding(game.Players[0]);
+                game.ProcessSapperBuilding(game.Players[2]);
+            }
+            NewsEvent? founded = game.News.FirstOrDefault(n => n.Kind == NewsKind.BaseFounded);
+            NewsEvent? bridged = game.News.FirstOrDefault(n => n.Kind == NewsKind.BridgeCompleted);
+            news = NewsDesk.Compose(game, 0, random);
+            Check(founded != null && founded.SubjectId == 0 && founded.Place == "Carthage" && bridged != null && bridged.SubjectId == 2
+                  && news.Count == 1 && news[0].Contains("Emperor Commander's engineers have completed a new base near Carthage"),
+                "a base built is the builder's news, told by the nearest city; another power's bridge out of sight is not: " + string.Join(" / ", news));
+
+            // A supply line cut by a sapper, and open again
+            game = World();
+            var city = AddCity(game, 0, 2, 2);
+            city.CustomName = "Carthage";
+            game.Map.GetTile(new TilePosition(9, 2)).Resource = ResourceType.Steel;
+            Mine mine = game.BuildMine(Place(game, new Miner(), 0, 9, 2), game.Players[0]);
+            AddCity(game, 1, 20, 6);
+            FullRound(game);
+            TilePosition onLine = mine.SupplyPath[mine.SupplyPath.Count / 2];
+            var cutter = Place(game, new Sapper(), 1, onLine.X, onLine.Y);
+            cutter.IsDisruptingSupply = true;
+            FullRound(game);
+            NewsEvent? cutNews = game.News.FirstOrDefault(n => n.Kind == NewsKind.SupplyCut);
+            FullRound(game);
+            bool once = game.News.Count(n => n.Kind == NewsKind.SupplyCut) == 1;
+            cutter.IsDisruptingSupply = false;
+            FullRound(game);
+            NewsEvent? restored = game.News.FirstOrDefault(n => n.Kind == NewsKind.SupplyRestored);
+            Check(cutNews != null && cutNews.SubjectId == 0 && cutNews.Destination == "Carthage" && once && restored != null,
+                "a line cut by a sapper is reported at the next round, once, and so is its reopening");
+
+            // Production delivered, for the quiet-turn report
+            game = World();
+            var works = (City)AddCity(game, 0, 2, 2);
+            works.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(Army), "Army"));
+            works.CurrentProductionProgress = 100000;
+            FullRound(game);
+            Check(game.DeliveredThisRound(0).Count == 1 && game.DeliveredThisRound(1).Count == 0, "the round's deliveries are recorded for the home front report");
         }
 
 
@@ -4139,7 +4365,7 @@ namespace EmpireGame
             Round(aim);
             Check(steered.Life == 0 && aim.Crashes.Last().At.Equals(new TilePosition(15, 5)) && aim.Crashes.Last().Steered && underneath.Life == 0,
                 "and comes down on it in that round, with the same blast");
-            Check(NewsDesk.Compose(aim, humanId: 1, new Random(2)).Any(h => h.Contains("on purpose")), "the news says it was brought down on purpose");
+            Check(NewsDesk.Compose(aim, humanId: 1, new Random(2)).Any(h => h.Contains("deliberately brought down")), "the news says it was brought down on purpose");
             Check(aim.FlightPath(Place(aim, new GeosynchronousSatellite(), 0, 40, 2)).Count == 1, "a geosynchronous satellite's path is the square it holds");
         }
 
@@ -4499,6 +4725,10 @@ namespace EmpireGame
             human.MarketCeiling[ResourceType.Steel] = 40;
             human.MarketCeiling[ResourceType.Uranium] = 3;
             game.MarketPool[ResourceType.Oil] = 77;
+            // ENN's saved memory (B2): a load must not bring a milestone, a first contact or a war report round again
+            human.BattleLosses = 49; human.BattleKills = 12;
+            human.RecordContact(1); game.Players[1].RecordContact(0);
+            game.LastWarReportTurn = 10; game.WarReportStandings = "0:2:1;1:1:0";
             foreach (Player player in game.Players) player.UpdateVision(game.Map);
 
             var log = new MessageLog();
