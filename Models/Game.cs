@@ -186,6 +186,7 @@ public class Game
         // Clean up destroyed mines and recompute supply lines before income is applied.
         RemoveDestroyedMines();
         UpdateSupplyLines();
+        Roads.Update(this);   // new bases, captures and losses since last round change the road network
         UpdateSiegeStatus();
         Market.Settle(this);   // the market sells part of its stock on, once a round
 
@@ -734,7 +735,7 @@ public class Game
         TilePosition nextWaypoint = waypoints[nextIndex];
 
         // Check for enemies in vision range before moving
-        if (HasEnemyInVision(unit, Players[unit.OwnerId]))
+        if (EnemiesInVision(unit, Players[unit.OwnerId]).Count > 0)   // legacy patrol: nothing in the window sets it
         {
             unit.WakeUp();
             unit.CurrentOrders.Type = OrderType.None;
@@ -780,7 +781,7 @@ public class Game
                     }
 
                     // Check for enemies after moving
-                    if (HasEnemyInVision(unit, Players[unit.OwnerId]))
+                    if (EnemiesInVision(unit, Players[unit.OwnerId]).Count > 0)   // legacy patrol: nothing in the window sets it
                     {
                         unit.WakeUp();
                         unit.CurrentOrders.Type = OrderType.None;
@@ -1450,6 +1451,10 @@ public class Game
             }
         }
 
+        // What the unit could already see when this order was given or this turn began: only a unit not in
+        // here stops the route (see EnemiesInVision)
+        HashSet<Unit> seen = EnemiesInVision(order.Unit, owner);
+
         while (order.PathIndex < order.CurrentPath.Count && order.Unit.MovementPoints >= 0.5)
         {
             var nextTile = Map.GetTile(order.CurrentPath[order.PathIndex]);
@@ -1510,7 +1515,7 @@ public class Game
                     await renderCallback();
                 }
 
-                if (HasEnemyInVision(order.Unit, owner))
+                if (SpottedNewEnemy(order.Unit, owner, seen))
                 {
                     enemySpotted = true;
                     order.Unit.WakeUp();
@@ -1562,6 +1567,8 @@ public class Game
                 }
             }
         }
+
+        HashSet<Unit> seen = EnemiesInVision(order.Unit, owner);   // already known: only new contacts stop a patrol
 
         // Main movement loop - continue until out of movement points
         while (order.Unit.MovementPoints >= 0.5)
@@ -1619,7 +1626,7 @@ public class Game
                     }
 
                     // An aircraft making for fuel does not stop to report a sighting
-                    if (!order.RefuelDetour && HasEnemyInVision(order.Unit, owner))
+                    if (!order.RefuelDetour && SpottedNewEnemy(order.Unit, owner, seen))
                     {
                         enemySpotted = true;
                         order.Unit.WakeUp();
@@ -1759,37 +1766,40 @@ public class Game
     // Automatic order processing methods continue below...
     // (Include all the patrol and automatic order methods from your original file)
 
-    private bool HasEnemyInVision(Unit unit, Player owner)
+    /// <summary>
+    /// The enemy units a moving unit can see: in its vision range, in line of sight, and on a tile its owner sees.
+    /// Not counted: a submerged submarine nobody has detected (IsHiddenFrom), a spy still in disguise (it looks
+    /// like one of the viewer's own), satellites, and structures. A city does not move; it is no reason to stop.
+    /// </summary>
+    internal HashSet<Unit> EnemiesInVision(Unit unit, Player owner)
     {
+        var enemies = new HashSet<Unit>();
+        if (unit.Position.X < 0) return enemies;   // aboard or in storage: it sees nothing of its own
         int visionRange = GetUnitVisionRange(unit);
-        var tilesInVision = Map.GetTilesInRadius(unit.Position, visionRange);
-
-        foreach (var tile in tilesInVision)
+        foreach (var tile in Map.GetTilesInRadius(unit.Position, visionRange))
         {
-            // Check if tile is visible and has line of sight
-            if (owner.FogOfWar.ContainsKey(tile.Position) &&
-                owner.FogOfWar[tile.Position] == VisibilityLevel.Visible &&
-                Map.HasLineOfSight(unit.Position, tile.Position))
+            if (!owner.FogOfWar.TryGetValue(tile.Position, out VisibilityLevel seen) || seen != VisibilityLevel.Visible
+                || !Map.HasLineOfSight(unit.Position, tile.Position))
+                continue;
+            foreach (var other in tile.Units)
             {
-                // Check for enemy units
-                foreach (var otherUnit in tile.Units)
-                {
-                    if (otherUnit.OwnerId != owner.PlayerId)
-                    {
-                        return true;
-                    }
-                }
-
-                // Check for enemy structures
-                if (tile.Structure != null && tile.Structure.OwnerId != owner.PlayerId)
-                {
-                    return true;
-                }
+                if (other.OwnerId == owner.PlayerId || other is Satellite) continue;
+                if (other is Spy spy && !spy.IsRevealed) continue;
+                if (IsHiddenFrom(other, owner.PlayerId)) continue;
+                enemies.Add(other);
             }
         }
-
-        return false;
+        return enemies;
     }
+
+    /// <summary>
+    /// True when the unit now sees an enemy unit that was not in <paramref name="alreadySeen"/>. A route or patrol
+    /// takes that set when it starts moving each turn, so it stops once for each new contact. It used to stop for
+    /// anything in view: with an enemy already in sight, every right-click beyond this turn's reach moved one tile
+    /// and showed "Enemy spotted" again.
+    /// </summary>
+    internal bool SpottedNewEnemy(Unit unit, Player owner, HashSet<Unit> alreadySeen) =>
+        EnemiesInVision(unit, owner).Any(enemy => !alreadySeen.Contains(enemy));
 
     private async Task<(bool shouldContinue, bool enemySpotted)> ProcessBombingRunOrder(
         AutomaticOrder order, Player owner, Action<Unit> updateVisionCallback, Func<Task> renderCallback)

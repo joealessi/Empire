@@ -2358,6 +2358,11 @@ namespace EmpireGame
             }
 
             AddHint($"{GetTerrainDisplayName(tile.Terrain)} ({position.X},{position.Y})", null, MapRenderer.TerrainColor(tile.Terrain), bold: true);
+            if (tile.RoadOwnerId >= 0)
+            {
+                string whose = tile.RoadOwnerId == human.PlayerId ? "yours" : $"{game.Players.FirstOrDefault(p => p.PlayerId == tile.RoadOwnerId)?.Name ?? "enemy"}'s";
+                AddHint($"{(tile.IsHighway ? "Highway" : "Road")} ({whose})");
+            }
 
             // Cost to enter, for the selected unit if there is one, otherwise for a land unit
             bool forSelected = selectedUnit != null && selectedUnit.OwnerId == human.PlayerId && selectedUnit.Position.X >= 0;
@@ -2367,7 +2372,7 @@ namespace EmpireGame
             if (!tile.CanUnitEnter(mover) || cost == double.MaxValue)
                 AddHint($"{who}: cannot enter", new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 130, 120)));
             else
-                AddHint($"{who}: {cost:0.#} to enter");
+                AddHint($"{who}: {cost:0.##} to enter");   // two places: a highway costs 0.75
 
             int defence = Game.GetTerrainDefenseBonus(tile.Terrain);
             if (defence > 0)
@@ -5145,7 +5150,7 @@ namespace EmpireGame
             }
 
             unit.MovementPoints -= totalCost;
-            if (unit.MovementPoints < 1.0)
+            if (unit.MovementPoints < Roads.CheapestStep)   // below 1 used to be zeroed, which threw away a highway's 0.25
                 unit.MovementPoints = 0;
 
             // Claim tile ownership
@@ -7927,7 +7932,7 @@ namespace EmpireGame
             double pop = s.Population;
 
             // One row: what it does is always shown; when it cannot be bought, why not
-            void Row(System.Windows.Controls.Button b, string label, string effect, bool owned, string blocked,
+            void Row(System.Windows.Controls.Button b, string label, string effect, bool owned, string? blocked,
                      params (string icon, int amount)[] costs)
             {
                 string reason = owned || !own ? null : blocked;
@@ -7965,6 +7970,13 @@ namespace EmpireGame
                 ("People", CivicUpgrades.CostHydrogenBomb), ("Atom", CivicUpgrades.UraniumCostHydrogenBomb));
 
             Row(UpgMarketButton, "Market", CivicUpgrades.EffectMarket, p.HasMarket, People(CivicUpgrades.CostMarket), ("People", CivicUpgrades.CostMarket));
+
+            CivicUpgrades.CanBuyRoads(p, s, out string? noRoads);
+            Row(UpgRoadsButton, "Roads", CivicUpgrades.EffectRoads, p.HasRoads, noRoads?.TrimEnd('.'),
+                ("People", CivicUpgrades.CostRoads), ("Gear", CivicUpgrades.SteelCostRoads));
+            CivicUpgrades.CanBuyHighways(p, s, out string? noHighways);
+            Row(UpgHighwaysButton, "Highways", CivicUpgrades.EffectHighways, p.HasHighways, noHighways?.TrimEnd('.'),
+                ("People", CivicUpgrades.CostHighways), ("Gear", CivicUpgrades.SteelCostHighways), ("Drop", CivicUpgrades.OilCostHighways));
 
             Row(UpgConscriptButton, "Conscript", CivicUpgrades.EffectConscript, false, People(CostConscript), ("People", CostConscript));
 
@@ -8016,7 +8028,7 @@ namespace EmpireGame
                 // A mix for the civic upgrades still: one owned, some affordable, some not
                 home.HasIndustry = true;
                 game.Map.GetTile(home.Position).Resource = ResourceType.Oil;   // so the panel shows a resource chip too
-                CivicUpgradesContainer.MaxHeight = 900;
+                CivicUpgradesContainer.MaxHeight = 1100;
                 SelectStructure(home);
             }
             else
@@ -8080,7 +8092,7 @@ namespace EmpireGame
             get
             {
                 CivicUpgradesContainer.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
-                CivicUpgradesContainer.MaxHeight = 900;
+                CivicUpgradesContainer.MaxHeight = 1100;
                 CivicUpgradesContainer.UpdateLayout();
                 return CivicUpgradesContainer;
             }
@@ -8142,8 +8154,8 @@ namespace EmpireGame
             CivicUpgradesToggleIcon.Text = _civicUpgradesExpanded ? "−" : "+";
 
             var anim = new System.Windows.Media.Animation.DoubleAnimation(
-                _civicUpgradesExpanded ? 0 : 900,     // room for every row with its three lines
-                _civicUpgradesExpanded ? 900 : 0,
+                _civicUpgradesExpanded ? 0 : 1100,     // room for every row with its three lines
+                _civicUpgradesExpanded ? 1100 : 0,
                 TimeSpan.FromMilliseconds(220))
             {
                 EasingFunction = new System.Windows.Media.Animation.CubicEase
@@ -8222,6 +8234,30 @@ namespace EmpireGame
             {
                 AddMessage("🏦 Market opened. Use the Market button above the map to trade, or to set what is sold automatically.", MessageType.Success);
                 AfterUpgrade();
+            }
+        }
+
+        private void UpgRoads_Click(object sender, RoutedEventArgs e)
+        {
+            if (selectedStructure != null && CivicUpgrades.BuyRoads(game.CurrentPlayer, selectedStructure))
+            {
+                Roads.Update(game);   // laid at once, not at the end of the round
+                game.Report(new NewsEvent { Kind = NewsKind.RoadsOpened, SubjectId = game.CurrentPlayer.PlayerId });
+                AddMessage($"🚛 Roads laid between your cities and bases. Your land units pay {Roads.RoadCost:0.##} a square on them, and vehicles can cross mountains by road.", MessageType.Success);
+                AfterUpgrade();
+                ShowNews();   // on the ticker now, not at the start of the next turn
+            }
+        }
+
+        private void UpgHighways_Click(object sender, RoutedEventArgs e)
+        {
+            if (selectedStructure != null && CivicUpgrades.BuyHighways(game.CurrentPlayer, selectedStructure))
+            {
+                Roads.Update(game);
+                game.Report(new NewsEvent { Kind = NewsKind.HighwaysOpened, SubjectId = game.CurrentPlayer.PlayerId });
+                AddMessage($"🚛 Highways built: road links over {Roads.HighwayDistance} squares long now cost {Roads.HighwayCost:0.##} a square.", MessageType.Success);
+                AfterUpgrade();
+                ShowNews();   // on the ticker now, not at the start of the next turn
             }
         }
 

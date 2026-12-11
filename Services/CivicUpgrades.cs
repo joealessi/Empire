@@ -13,6 +13,9 @@ public static class CivicUpgrades
                      CostHighTechnology = 50, OilCostHighTechnology = 3,
                      CostHydrogenBomb = 15, UraniumCostHydrogenBomb = 4,
                      CostMarket = 20,
+                     // Roads and Highways: empire-wide, like the Market. Starting prices, to be tuned by play.
+                     CostRoads = 10, SteelCostRoads = 6,
+                     CostHighways = 15, SteelCostHighways = 12, OilCostHighways = 4,
                      // Walls, towers and repairs are built of something: steel, as well as hands
                      SteelCostFortify = 5, SteelCostWatchtower = 3, SteelCostRepair = 4;
 
@@ -38,6 +41,8 @@ public static class CivicUpgrades
     public static string EffectConscript => "Raises an Army beside this structure at once";
     public static string EffectRepair => $"Restores up to {RepairAmount} life to this structure";
     public static string EffectMarket => "Trade steel, oil and uranium for gold; sell surplus by rule";
+    public static string EffectRoads => $"Roads join your cities and bases: your land units pay {Roads.RoadCost:0.##} a square on them, vehicles cross mountains";
+    public static string EffectHighways => $"Road links over {Roads.HighwayDistance} squares long become highways: {Roads.HighwayCost:0.##} a square";
 
     /// <summary>
     /// Life one Repair restores. It used to restore everything at once: sixty life on a
@@ -152,6 +157,44 @@ public static class CivicUpgrades
     {
         if (p.HasMarket || !SpendPop(s, CostMarket)) return false;
         p.HasMarket = true;
+        return true;
+    }
+
+    /// <summary>Roads for the whole empire. The caller lays them (Roads.Update) so they appear at once.</summary>
+    public static bool CanBuyRoads(Player p, Structure s, out string? reason)
+    {
+        reason = p.HasRoads ? "You already have roads."
+               : p.GetResource(ResourceType.Steel) < SteelCostRoads ? $"Needs {SteelCostRoads} steel."
+               : s.Population - CostRoads < 1 ? $"Needs {CostRoads + 1} populace here."
+               : null;
+        return reason == null;
+    }
+
+    public static bool BuyRoads(Player p, Structure s)
+    {
+        if (!CanBuyRoads(p, s, out _) || !SpendPop(s, CostRoads)) return false;
+        p.AddResource(ResourceType.Steel, -SteelCostRoads);
+        p.HasRoads = true;
+        return true;
+    }
+
+    public static bool CanBuyHighways(Player p, Structure s, out string? reason)
+    {
+        reason = p.HasHighways ? "You already have highways."
+               : !p.HasRoads ? "Needs Roads."
+               : p.GetResource(ResourceType.Steel) < SteelCostHighways ? $"Needs {SteelCostHighways} steel."
+               : p.GetResource(ResourceType.Oil) < OilCostHighways ? $"Needs {OilCostHighways} oil."
+               : s.Population - CostHighways < 1 ? $"Needs {CostHighways + 1} populace here."
+               : null;
+        return reason == null;
+    }
+
+    public static bool BuyHighways(Player p, Structure s)
+    {
+        if (!CanBuyHighways(p, s, out _) || !SpendPop(s, CostHighways)) return false;
+        p.AddResource(ResourceType.Steel, -SteelCostHighways);
+        p.AddResource(ResourceType.Oil, -OilCostHighways);
+        p.HasHighways = true;
         return true;
     }
 

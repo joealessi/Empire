@@ -69,7 +69,9 @@ namespace EmpireGame
             Section("City and base scenes", StructureScenes);
             Section("Pieces face the way they move", PieceFacing);
             Section("A resource under a city or base is the owner's", ResourceUnderStructure);
-            Section("Aircraft fly in a straight line", AirPaths);
+            Section("A route stops once for each new contact", SpottedOncePerContact);
+            Section("Roads and highways", RoadsAndHighways);
+Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
             Section("A destroyed mine is gone at once", DestroyedMineIsGoneAtOnce);
@@ -2368,9 +2370,12 @@ namespace EmpireGame
                 return (game, ai, city);
             }
 
-            var saving = Setup(AIPlaystyle.Aggressive, 16);
+            // 15: one short of Roads (10 and a buffer), the cheapest upgrade on its list
+            var saving = Setup(AIPlaystyle.Aggressive, 15);
             Check(saving.ai.Units.Count == 0 && saving.city.Population >= 12,
                 "an Aggressive player short of its first upgrade saves its populace (it used to conscript it all away)");
+            var roads = Setup(AIPlaystyle.Aggressive, 16);
+            Check(roads.ai.HasRoads && roads.ai.Units.Count == 0, "with a little more it buys Roads, and still does not conscript");
 
             var rich = Setup(AIPlaystyle.Aggressive, 60);
             Check(rich.ai.HasMilitary1, "with enough populace it buys Military I");
@@ -2382,7 +2387,7 @@ namespace EmpireGame
             Check(defender.city.HasFortifications, "a Defensive player fortifies");
 
             var done = Setup(AIPlaystyle.Aggressive, 30);
-            done.ai.HasMilitary1 = done.ai.HasMilitary2 = true;
+            done.ai.HasMilitary1 = done.ai.HasMilitary2 = done.ai.HasRoads = done.ai.HasHighways = true;
             done.city.HasIndustry = true;
             done.city.Population = 30;
             int before = done.ai.Units.Count;
@@ -2410,6 +2415,184 @@ namespace EmpireGame
                 var (again, spotted) = game.ProcessAutomaticOrder(order, null, null).GetAwaiter().GetResult();
                 if (again && !spotted) game.AutomaticOrdersQueue.Enqueue(order);
             }
+        }
+
+        // Three cities near each other west of a strait, one more far to the east over a bridge, a mine
+        private static Game RoadCountry(out City west, out City middle, out City south, out City east, out Mine mine)
+        {
+            Game game = Plain(40, 12);
+            for (int y = 0; y < 12; y++)
+                game.Map.GetTile(new TilePosition(20, y)).Terrain = TerrainType.Ocean;   // a strait...
+            game.Map.GetTile(new TilePosition(20, 3)).HasBridge = true;                  // ...with one bridge
+            game.Map.GetTile(new TilePosition(14, 3)).Terrain = TerrainType.Hills;
+            west = (City)AddCity(game, 0, 2, 3);
+            middle = (City)AddCity(game, 0, 9, 3);
+            south = (City)AddCity(game, 0, 5, 9);
+            east = (City)AddCity(game, 0, 30, 3);
+            mine = new Mine(ResourceType.Oil) { OwnerId = 0, Position = new TilePosition(36, 10), StructureId = 99 };   // off every route
+            game.Players[0].Structures.Add(mine);
+            game.Map.GetTile(mine.Position).Structure = mine;
+            return game;
+        }
+
+        private static void RoadsAndHighways()
+        {
+            Game game = RoadCountry(out City west, out City middle, out City south, out City east, out Mine mine);
+            Player me = game.Players[0];
+            var tiles = Enumerable.Range(0, game.Map.Width * game.Map.Height)
+                .Select(i => game.Map.GetTile(new TilePosition(i % game.Map.Width, i / game.Map.Width))).ToList();
+
+            Roads.Update(game);
+            Check(tiles.All(t => t.RoadOwnerId < 0), "without the upgrade there are no roads");
+
+            west.Population = 30;
+            me.Steel = 20;
+            Check(CivicUpgrades.BuyRoads(me, west), "Roads can be bought at a city with the people and steel");
+            Roads.Update(game);
+            var road = tiles.Where(t => t.RoadOwnerId == 0).Select(t => t.Position).ToHashSet();
+
+            // Every city reachable from every other along road tiles
+            var reached = new HashSet<TilePosition> { west.Position };
+            var frontier = new Queue<TilePosition>(reached);
+            while (frontier.Count > 0)
+            {
+                TilePosition at = frontier.Dequeue();
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                    {
+                        var next = new TilePosition(at.X + dx, at.Y + dy);
+                        if (road.Contains(next) && reached.Add(next)) frontier.Enqueue(next);
+                    }
+            }
+            Check(new[] { middle, south, east }.All(c => reached.Contains(c.Position)), "roads join every city into one network");
+            Check(!road.Contains(mine.Position), "a mine gets no road of its own");
+            Check(road.Contains(new TilePosition(20, 3)) && !tiles.Any(t => t.RoadOwnerId >= 0 && t.Terrain == TerrainType.Ocean && !t.HasBridge),
+                "the road crosses the strait by its bridge and nowhere else");
+            Check(road.Count < 60, $"it is a network, not a road between every pair ({road.Count} tiles)");
+            Check(tiles.All(t => !t.IsHighway), "no highways before the Highways upgrade");
+
+            // Moving on it: the owner's land units only
+            var mine0 = new Tank { OwnerId = 0 };
+            var theirs = new Tank { OwnerId = 1 };
+            Tile hills = game.Map.GetTile(new TilePosition(14, 3));
+            Check(!road.Contains(hills.Position) || (hills.GetMovementCost(mine0) == Roads.RoadCost && hills.GetMovementCost(theirs) == 2),
+                "on a road over hills your tank pays 1, an enemy tank the ground's 2");
+            TilePosition onRoad = road.First(p => game.Map.GetTile(p).Structure == null && game.Map.GetTile(p).Terrain == TerrainType.Plains);
+            Tile peak = game.Map.GetTile(onRoad);
+            peak.Terrain = TerrainType.Mountain;
+            Check(peak.CanUnitEnter(mine0) && peak.GetMovementCost(mine0) == Roads.RoadCost && !peak.CanUnitEnter(theirs),
+                "a road over a mountain lets your tanks cross it; an enemy's tanks still cannot");
+            peak.Terrain = TerrainType.Plains;
+
+            // Highways: only the long link
+            me.Steel = 20; me.Oil = 10; west.Population = 30;
+            Check(CivicUpgrades.BuyHighways(me, west), "Highways can be bought once you have Roads");
+            Roads.Update(game);
+            var eastward = tiles.Where(t => t.RoadOwnerId == 0 && t.Position.X > 20 && t.Position.X < 30).ToList();
+            Check(eastward.Count > 0 && eastward.All(t => t.IsHighway) && game.Map.GetTile(new TilePosition(20, 3)).IsHighway,
+                "the link to the city 21 squares away is a highway, bridge included");
+            Check(tiles.Where(t => t.RoadOwnerId == 0 && t.Position.X < 9 && t.Position.Y <= 4).All(t => !t.IsHighway),
+                "the short link between the two western cities stays a road");
+            Tile fast = eastward.First(t => t.Terrain == TerrainType.Plains && t.Structure == null);
+            Check(fast.GetMovementCost(mine0) == Roads.HighwayCost && fast.GetMovementCost(theirs) == 1,
+                "a highway costs your units 0.75 a square and an enemy the ground's price");
+
+            // Path finding uses them, and its cost is what the moves will cost
+            var path = game.Map.FindPath(new TilePosition(22, 3), new TilePosition(29, 3), mine0);
+            double cost = path.Skip(1).Sum(p => game.Map.GetTile(p).GetMovementCost(mine0));
+            Check(path.Count > 0 && path.Skip(1).All(p => game.Map.GetTile(p).IsHighway) && Math.Abs(cost - 0.75 * (path.Count - 1)) < 1e-9,
+                $"a tank's path along the highway keeps to it ({cost} for {path.Count - 1} steps)");
+
+            // Saved and loaded
+            var settings = new GameSettings { MapSize = 40 };
+            SaveGame.Loaded loaded = SaveGame.FromJson(SaveGame.ToJson(game, settings, new List<GameMessage>(), 24));
+            var after = Enumerable.Range(0, game.Map.Width * game.Map.Height)
+                .Select(i => loaded.Game.Map.GetTile(new TilePosition(i % game.Map.Width, i / game.Map.Width))).ToList();
+            Check(tiles.Zip(after).All(p => p.First.RoadOwnerId == p.Second.RoadOwnerId && p.First.IsHighway == p.Second.IsHighway)
+                  && loaded.Game.Players[0].HasRoads && loaded.Game.Players[0].HasHighways, "roads, highways and the upgrades survive a save and load");
+
+            // A captured city: its roads go with it, and the new owner has none. Before the roads are laid again
+            // the old road over the city must not count for its old owner.
+            me.Structures.Remove(east);
+            east.OwnerId = 1;
+            game.Players[1].Structures.Add(east);
+            Check(!game.Map.GetTile(east.Position).HasRoadFor(mine0), "the moment a city is lost, its road no longer serves its old owner there");
+            Roads.Update(game);
+            Check(game.Map.GetTile(east.Position).RoadOwnerId < 0 && !game.Map.GetTile(new TilePosition(25, 3)).IsHighway,
+                "when a city is captured by an empire without roads, its road and highway go");
+
+            // Drawn on the map without breaking the tile-at-a-time redraw
+            foreach (Player p in game.Players) p.UpdateVision(game.Map);
+            foreach (var t in tiles) me.FogOfWar[t.Position] = VisibilityLevel.Visible;
+            var drawn = new MapRenderer(game, 32, ArtStyle.Pixel);
+            drawn.RenderMap(me);
+            drawn.AnimationFrame = 1;
+            drawn.RedrawTiles(drawn.AnimatedTiles(0, 0, 39, 11));
+            var whole = new MapRenderer(game, 32, ArtStyle.Pixel) { AnimationFrame = 1 };
+            whole.RenderMap(me);
+            byte[] Bytes(System.Windows.Media.Imaging.WriteableBitmap b) { var a = new byte[b.BackBufferStride * b.PixelHeight]; b.CopyPixels(a, b.BackBufferStride, 0); return a; }
+            Check(Bytes(GetBitmap(drawn)).SequenceEqual(Bytes(GetBitmap(whole))), "with roads on the map a partial redraw still equals a full render");
+        }
+
+        // Runs one routed unit's order as the window does, with sight updated after every step, and says
+        // whether it stopped for an enemy
+        private static bool RunRoute(Game game, AutomaticOrder order)
+        {
+            var (_, spotted) = game.ProcessAutomaticOrder(order, _ => game.Players[0].UpdateVision(game.Map), () => Task.CompletedTask).GetAwaiter().GetResult();
+            return spotted;
+        }
+
+        private static void SpottedOncePerContact()
+        {
+            // An enemy already in view when the route is given does not stop it, turn after turn
+            Game known = Plain(30, 6);
+            var army = Place(known, new Army(), 0, 1, 2);
+            Place(known, new Army(), 1, 2, 3);
+            foreach (Player p in known.Players) p.UpdateVision(known.Map);
+            var order = new AutomaticOrder(army, new TilePosition(9, 2), AutomaticOrderType.MoveTo);
+            bool stopped = false;
+            for (int round = 0; round < 4 && !army.Position.Equals(new TilePosition(9, 2)); round++)
+            {
+                stopped |= RunRoute(known, order);
+                Round(known);
+            }
+            Check(!stopped && army.Position.Equals(new TilePosition(9, 2)),
+                $"an enemy already in sight does not stop a route over and over (it stopped every step; now at x={army.Position.X})");
+
+            // One that comes into sight during the move does, once
+            // Water above the road and forest below, so the path runs straight along y=2: on open ground A* may
+            // wander diagonally, and the enemy has to be beside the route, not on it
+            Game fresh = Plain(30, 6);
+            for (int x = 0; x < 30; x++)
+            {
+                fresh.Map.GetTile(new TilePosition(x, 1)).Terrain = TerrainType.Ocean;
+                fresh.Map.GetTile(new TilePosition(x, 3)).Terrain = TerrainType.Forest;
+            }
+            var scout = Place(fresh, new Army(), 0, 1, 2);
+            foreach (Player p in fresh.Players) p.UpdateVision(fresh.Map);
+            Place(fresh, new Army(), 1, 3, 3);   // beside the route: out of the Army's one-tile sight until it reaches x=2
+            var route = new AutomaticOrder(scout, new TilePosition(20, 2), AutomaticOrderType.MoveTo);
+            bool first = RunRoute(fresh, route);
+            Check(first && scout.Position.X == 2, $"an enemy coming into sight stops the route at once (at x={scout.Position.X})");
+            Round(fresh);
+            bool again = RunRoute(fresh, new AutomaticOrder(scout, new TilePosition(20, 2), AutomaticOrderType.MoveTo));
+            Check(!again && scout.Position.X == 4, $"ordered on, the unit does not stop again for the same enemy (at x={scout.Position.X})");
+
+            // What does not count: an enemy city, an undetected submarine, a disguised spy, a satellite
+            Game quiet = Plain(30, 8);
+            var tank = Place(quiet, new Tank(), 0, 5, 2);
+            AddCity(quiet, 1, 7, 2);
+            quiet.Map.GetTile(new TilePosition(5, 4)).Terrain = TerrainType.Ocean;
+            var sub = Place(quiet, new Submarine(), 1, 5, 4);
+            quiet.Submerge(sub, out _);
+            var spy = Place(quiet, new Spy(), 1, 4, 3);
+            Place(quiet, new OrbitingSatellite(), 1, 6, 3);
+            foreach (Player p in quiet.Players) p.UpdateVision(quiet.Map);
+            var visible = quiet.EnemiesInVision(tank, quiet.Players[0]);
+            Check(visible.Count == 0, "an enemy city, a submarine nobody has detected, a spy in disguise and a satellite are not contacts: "
+                + string.Join(", ", visible.Select(u => u.GetType().Name)));
+            spy.IsRevealed = true;
+            Check(quiet.EnemiesInVision(tank, quiet.Players[0]).Contains(spy), "an unmasked spy is");
         }
 
         private static void RouteProgress()

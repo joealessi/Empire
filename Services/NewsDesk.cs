@@ -5,7 +5,8 @@ using System.Linq;
 public enum NewsKind
 {
     Battle, StructureCaptured, StructureDestroyed, PlayerEliminated, HydrogenBomb,
-    SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, MarketWatch
+    SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, MarketWatch,
+    RoadsOpened, HighwaysOpened
 }
 
 /// <summary>
@@ -291,6 +292,10 @@ public static class NewsDesk
                 return MarketWatch(item);
             case NewsKind.AircraftLost:
                 return $"{opener} {Possessive(subject)} {item.SubjectUnit?.ToLowerInvariant() ?? "aircraft"} has gone down out of fuel. No survivors are expected.";
+            case NewsKind.RoadsOpened:
+                return $"{opener} {subject} has opened roads between every city and base. Tank crews report the mountain passes are now a scenic drive.";
+            case NewsKind.HighwaysOpened:
+                return $"{opener} {Possessive(subject)} long roads have been widened into highways. Traffic is moving a quarter faster, and so, presumably, are the armies.";
             default:
                 return null;
         }

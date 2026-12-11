@@ -198,7 +198,30 @@ tried and lost the look of a news ticker. The text is moved by a render transfor
 `Canvas.Left`: moving the element re-laid the text out every frame and snapped the glyphs to whole pixels, which
 made the crawl judder. `Game.News` is a field, not saved.
 
-**Terrain rules**: a unit's own `CanMoveOn` is enforced in exactly two places, `Tile.CanUnitEnter` and
+**Roads and highways** (`Services/Roads.cs`, the one place for the network and its prices). The Roads civic upgrade
+(`Player.HasRoads`) joins the owner's cities and bases (not mines) by a minimum spanning tree over the cheapest land
+paths between them, priced by `Tile.TerrainCost` so roads follow easy ground, crossing bridges, never open water or an
+enemy structure. Joining every pair was refused: dozens of overlapping roads on a large empire. Highways
+(`Player.HasHighways`, needs Roads) makes each link whose ends are more than `Roads.HighwayDistance` (15) squares apart
+a highway. Stored on the tile (`RoadOwnerId`, `IsHighway`; written explicitly by `SaveGame`, tiles are not saved by
+reflection); one empire's road a tile, the first in turn order keeping a crossing. `Roads.Update` lays everything again
+when any player's cities, bases or upgrades change (a signature per game, not saved): once a round after
+`UpdateSupplyLines` and straight after either purchase, so captures need no code of their own. **Only the owner's land
+units use a road**: `Tile.HasRoadFor`, read first by `GetMovementCost` (1, or 0.75 on a highway, whatever the terrain)
+and by `LandUnitMayStand`, so a road opens a mountain to its owner's vehicles; `CanUnitEnter` and `GetMovementCost`
+still agree. `Map.FindPath`'s estimate is scaled by `Roads.CheapestStep` for owners with highways
+(`Map.RefreshRoadSummary`, after laying and after loading): an estimate above the true cost returns paths that are not
+the shortest. A manual move now zeroes movement only below that cheapest step, not below 1. Drawn by
+`MapRenderer.RenderRoad` after the grid: a band from the centre toward each neighbour with the same owner's road, a
+narrow brown track or a wide grey highway with a dashed yellow line, worked out on the 16-pixel grid in Pixel style and
+cached per shape; it stays inside its tile.
+
+**Routes stop once per contact.** `Game.EnemiesInVision` is the set of enemy units a moving unit can see (not structures,
+satellites, disguised spies or undetected submarines). A route or patrol takes it when it starts moving each turn and
+stops only for a unit not in it (`SpottedNewEnemy`). It used to stop for anything in view, so with an enemy already in
+sight every right-click beyond a turn's reach moved one tile and showed "Enemy spotted" again.
+
+**Terrain rules**:a unit's own `CanMoveOn` is enforced in exactly two places, `Tile.CanUnitEnter` and
 `Tile.GetMovementCost` (which returns `double.MaxValue`), through `Tile.LandUnitMayStand`. That is what keeps
 Tanks, Artillery and Anti-Aircraft off mountains; foot units cross them for 3. A tile with a structure waives the
 rule (there is a road in). Until a whole-game playthrough showed tanks on mountains, `CanMoveOn` was declared on
