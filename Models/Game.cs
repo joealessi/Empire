@@ -675,7 +675,7 @@ public class Game
     // units are destroyed and removed from the old owner's roster. Without this the
     // captor's panel lists enemy-owned units it can deploy, and the old owner keeps
     // ghost units that block elimination forever.
-    public void ClearGarrisonOnCapture(Structure captured, Player oldOwner)
+    public void ClearGarrisonOnCapture(Structure captured, Player? oldOwner)
     {
         IEnumerable<Unit> stored = captured switch
         {
@@ -3492,9 +3492,29 @@ public class Game
             // Only check AI players for automatic elimination
             if (player.IsAI && IsPlayerEliminated(player) && !player.HasBeenEliminated)
             {
-                player.HasBeenEliminated = true;
+                MarkEliminated(player);
                 ProductionMessages.Enqueue($"💀 {player.Name} has been eliminated from the game!");
             }
+        }
+    }
+
+    /// <summary>
+    /// Takes a player out of the game. Every place that eliminates a player comes through
+    /// here. IsPlayerEliminated does not count mines, so a power whose last unit died while
+    /// it still held a remote mine was marked out with the mine left in its list, on the
+    /// map and on its supply lines (the playthrough's "marked eliminated still has units or
+    /// structures"). Nobody is left to work them, and there is no neutral owner to hand
+    /// them to, so the mines are abandoned: off the map, as a destroyed mine is, which
+    /// leaves the resource free for another power's miner.
+    /// </summary>
+    public void MarkEliminated(Player player)
+    {
+        player.HasBeenEliminated = true;
+        foreach (var mine in player.Structures.OfType<Mine>().ToList())
+        {
+            player.Structures.Remove(mine);
+            var tile = Map.GetTile(mine.Position);
+            if (tile != null && tile.Structure == mine) tile.Structure = null!;
         }
     }
 
@@ -3629,7 +3649,7 @@ public class Game
     /// from <paramref name="oldOwner"/> to <paramref name="newOwner"/>.
     /// Returns the number of mines transferred.
     /// </summary>
-    public int TransferConnectedMines(Structure capturedStructure, Player oldOwner, Player newOwner)
+    public int TransferConnectedMines(Structure capturedStructure, Player? oldOwner, Player? newOwner)
     {
         if (oldOwner == null || newOwner == null) return 0;
 

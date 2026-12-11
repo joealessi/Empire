@@ -1621,23 +1621,8 @@ namespace EmpireGame
                 var oldTile      = game.Map.GetTile(attacker.Position);
                 var defenderTile = game.Map.GetTile(defender.Position);
 
-                bool structureCaptured = false;
-                Structure capturedStructure = null;
-                if (defenderTile.Structure != null && defenderTile.Structure.OwnerId == defender.OwnerId
-                    && defenderTile.Structure.Life <= 0)
-                {
-                    capturedStructure  = defenderTile.Structure;
-                    structureCaptured  = true;
-                    defenderOwner?.RecordStructureLoss(capturedStructure);
-                    defenderOwner?.Structures.Remove(capturedStructure);
-                    game.ClearGarrisonOnCapture(capturedStructure, defenderOwner);
-                    capturedStructure.OwnerId = attacker.OwnerId;
-                    capturedStructure.Life = capturedStructure.MaxLife;
-                    capturedStructure.CustomName = EmpireGame.Services.CommanderCityNames.NextCityName(attackerOwner);
-                    attackerOwner?.Structures.Add(capturedStructure);
-                    if (attackerOwner != null)
-                        game.TransferConnectedMines(capturedStructure, defenderOwner, attackerOwner);
-                }
+                Structure? capturedStructure = null;
+                Player? structureOwner = null;
 
                 defenderTile.Units.Remove(defender);
                 defenderOwner?.Units.Remove(defender);
@@ -1659,11 +1644,36 @@ namespace EmpireGame
                     attacker.Position = defender.Position;
                     defenderTile.Units.Add(attacker);
                     defenderTile.OwnerId = attacker.OwnerId;
+
+                    // The same rule as walking in (MoveToward and the player's moves): any
+                    // enemy city or base at 0 life falls to the unit that enters it. This
+                    // used to capture only when the structure belonged to the beaten unit's
+                    // owner, so a tank that killed a third power's spy standing in a ruined
+                    // city moved in and stood there with the city still the enemy's (the
+                    // playthrough's "land unit stands on an enemy city"). It also captured
+                    // before checking the winner could enter, so a warship that sank a ship
+                    // in a ruined port took the port from the sea.
+                    var structure = defenderTile.Structure;
+                    if ((structure is Base || structure is City) && attackerOwner != null
+                        && structure.OwnerId != attacker.OwnerId && structure.Life <= 0)
+                    {
+                        capturedStructure = structure;
+                        // The loss is the structure owner's, who need not be the defender's owner
+                        structureOwner = game.Players.FirstOrDefault(p => p.PlayerId == structure.OwnerId);
+                        structureOwner?.RecordStructureLoss(capturedStructure);
+                        structureOwner?.Structures.Remove(capturedStructure);
+                        game.ClearGarrisonOnCapture(capturedStructure, structureOwner);
+                        capturedStructure.OwnerId = attacker.OwnerId;
+                        capturedStructure.Life = capturedStructure.MaxLife;
+                        capturedStructure.CustomName = EmpireGame.Services.CommanderCityNames.NextCityName(attackerOwner);
+                        attackerOwner.Structures.Add(capturedStructure);
+                        game.TransferConnectedMines(capturedStructure, structureOwner, attackerOwner);
+                    }
                 }
                 // else: the attacker holds its current tile — it must stay in that
                 // tile's unit list or it becomes invisible and untargetable.
 
-                string msg = structureCaptured
+                string msg = capturedStructure != null
                     ? $"⚔️ {defenderOwnerName}'s {defenderUnitName} defeated by {attackerOwnerName}'s {attackerUnitName}, capturing {capturedStructure.GetName()}!"
                     : structureStillStanding
                     ? $"⚔️ {defenderOwnerName}'s {defenderUnitName} defeated by {attackerOwnerName}'s {attackerUnitName}! Structure still standing ({defenderTile.Structure.Life}/{defenderTile.Structure.MaxLife} HP)."
@@ -1673,8 +1683,15 @@ namespace EmpireGame
                 if (defenderOwner != null && game.TurnNumber > 3 &&
                     game.IsPlayerEliminated(defenderOwner) && !defenderOwner.HasBeenEliminated)
                 {
-                    defenderOwner.HasBeenEliminated = true;
+                    game.MarkEliminated(defenderOwner);
                     messageCallback?.Invoke($"💀 {defenderOwner.Name} has been eliminated!", MessageType.Critical);
+                }
+                // A city taken from under another power's unit may have been its owner's last
+                if (structureOwner != null && structureOwner != defenderOwner && game.TurnNumber > 3 &&
+                    game.IsPlayerEliminated(structureOwner) && !structureOwner.HasBeenEliminated)
+                {
+                    game.MarkEliminated(structureOwner);
+                    messageCallback?.Invoke($"💀 {structureOwner.Name} has been eliminated!", MessageType.Critical);
                 }
             }
             else if (combatResult.DefenderWon)
@@ -1688,7 +1705,7 @@ namespace EmpireGame
                 if (attackerOwner != null && game.TurnNumber > 3 &&
                     game.IsPlayerEliminated(attackerOwner) && !attackerOwner.HasBeenEliminated)
                 {
-                    attackerOwner.HasBeenEliminated = true;
+                    game.MarkEliminated(attackerOwner);
                     messageCallback?.Invoke($"💀 {attackerOwner.Name} has been eliminated!", MessageType.Critical);
                 }
             }
