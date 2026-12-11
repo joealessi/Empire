@@ -57,6 +57,7 @@ namespace EmpireGame
         private static readonly Dictionary<string, Entry> structures = new Dictionary<string, Entry>();
         private static readonly Dictionary<string, Entry> effects = new Dictionary<string, Entry>();
         private static readonly Dictionary<string, Entry> scenery = new Dictionary<string, Entry>();
+        private static readonly Dictionary<string, Entry> resourceIcons = new Dictionary<string, Entry>();
         internal static readonly Dictionary<string, JsonObject> TerrainEntries = new Dictionary<string, JsonObject>();
         private static readonly Dictionary<(string kind, string name, int owner, int frame, int turn), BitmapSource> made =
             new Dictionary<(string, string, int, int, int), BitmapSource>();
@@ -89,6 +90,7 @@ namespace EmpireGame
                 ReadEntries(root["structures"] as JsonObject, structures);
                 ReadEntries(root["effects"] as JsonObject, effects);
                 ReadEntries(root["scenery"] as JsonObject, scenery);
+                ReadEntries(root["resources"] as JsonObject, resourceIcons);
                 if (root["terrain"] is JsonObject terrain)
                     foreach (var (name, node) in terrain)
                         if (node is JsonObject entry) TerrainEntries[name] = entry;
@@ -336,6 +338,10 @@ namespace EmpireGame
 
         public static BitmapSource? Effect(string name, int ownerId, int frame = 0) => Make("effect", effects, name, ownerId, frame);
 
+        /// <summary>A resource's icon in the pixel style (a coin, a steel ingot, a fuel can, a uranium canister).
+        /// Null when there is none; callers fall back to the classic icon.</summary>
+        public static BitmapSource? ResourceIcon(ResourceType resource) => Make("resource", resourceIcons, resource.ToString(), -1, 0);
+
         /// <summary>A building or prop for the scenes (SceneComposer), in its owner's colours where it has paint.</summary>
         public static BitmapSource? Scenery(string name, int ownerId, int frame = 0) => Make("scenery", scenery, name, ownerId, frame);
 
@@ -392,6 +398,9 @@ namespace EmpireGame
             Test("structure", structures);
             Test("effect", effects);
             Test("scenery", scenery);
+            Test("resource", resourceIcons);
+            foreach (ResourceType resource in ResourceRegistry.Currencies)
+                if (!resourceIcons.ContainsKey(resource.ToString())) problems.Add($"resource {resource}: no pixel icon");
             return problems;
         }
     }

@@ -54,6 +54,12 @@
     "Flag":      { "frames": ["battle:16", "battle:17"], "fps": 3, "team": "battle:34" },
     "Explosion": { "frames": ["shmup:4", "shmup:5", "shmup:6", "shmup:7", "shmup:8"], "fps": 12 }
   },
+  "resources": {
+    "Gold":    { "frames": ["town:93"] },
+    "Steel":   { "frames": ["painted:Steel"] },
+    "Oil":     { "frames": ["battle:192"] },
+    "Uranium": { "frames": ["painted:Uranium"] }
+  },
   "scenery": {
     "Block":        { "frames": ["battle:8"],  "team": "battle:26" },
     "Headquarters": { "frames": ["battle:9"],  "team": "battle:27" },

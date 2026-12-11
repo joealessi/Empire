@@ -70,7 +70,8 @@ namespace EmpireGame
             // Section headers and buttons written with an emoji in the XAML get the
             // matching vector icon instead (see Glyphs).
             Glyphs.ApplyToTree(this);
-            ApplyShortcutTooltips();
+            LabelTopBarButtons();
+ApplyShortcutTooltips();
             IncludeTankerCheckbox.Checked += (_, _) => TankerChoiceChanged();
             IncludeTankerCheckbox.Unchecked += (_, _) => TankerChoiceChanged();
             HydrogenBombCheckbox.Checked += (_, _) => RefreshBombSight();
@@ -1812,8 +1813,10 @@ namespace EmpireGame
                 var def = ResourceRegistry.Get(yield.Resource);
                 bool paid = yield.Stopped == null;
                 var chip = new StackPanel { Orientation = Orientation.Horizontal };
-                var icon = new System.Windows.Controls.Image { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
-                try { icon.Source = new BitmapImage(new Uri(def.IconPath, UriKind.Relative)); } catch (Exception) { /* no icon: the text still says it */ }
+                double side = Art.IsPixel ? Art.PixelSource : 14;
+                var icon = new System.Windows.Controls.Image { Width = side, Height = side, VerticalAlignment = VerticalAlignment.Center };
+                icon.Source = ResourceArt.Icon(yield.Resource);
+                Art.ApplyScaling(icon);
                 chip.Children.Add(icon);
                 var amount = new TextBlock
                 {
@@ -7081,8 +7084,10 @@ namespace EmpireGame
                 var def = ResourceRegistry.Get(rt);
                 var chip = new StackPanel { Orientation = Orientation.Horizontal };
 
-                var icon = new Image { Width = 20, Height = 20, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
-                try { icon.Source = new BitmapImage(new Uri(def.IconPath, UriKind.Relative)); } catch { }
+                double side = Art.IsPixel ? Art.PixelSource : 20;   // a pixel icon at its own 16, not stretched by 1.25
+                var icon = new Image { Width = side, Height = side, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+                icon.Source = ResourceArt.Icon(rt);   // the pixel icon in Pixel style
+                Art.ApplyScaling(icon);
                 chip.Children.Add(icon);
 
                 chip.Children.Add(new TextBlock
@@ -7320,7 +7325,8 @@ namespace EmpireGame
         private void UpdateZoomDisplay()
         {
             ZoomLevelText.Text = $"{TILE_SIZE}x{TILE_SIZE}";
-            ToggleArtButton.Content = Art.IsPixel ? "Classic" : "Pixel";   // names the style it switches to
+            ToggleArtButton.Content = IconLabel("Flag", Art.IsPixel ? "Classic" : "Pixel");   // names the style it switches to
+            UpdateResourceDisplay();   // the resource icons follow the style
         }
 
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -8307,6 +8313,41 @@ namespace EmpireGame
         }
 
         // Opens the market for the human player; without the upgrade, says how to get it
+        /// <summary>An icon from the game's own set (Themes/Icons.xaml) before a button's words.</summary>
+        private FrameworkElement IconLabel(string icon, string text)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new System.Windows.Shapes.Path
+            {
+                Data = (Geometry)FindResource("Icon." + icon),
+                Fill = (Brush)FindResource("TextBrush"),
+                Width = 14, Height = 14, Stretch = Stretch.Uniform,
+                Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center
+            });
+            row.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+            return row;
+        }
+
+        // The top bar's buttons, each with an icon from the set the panels already use (no download needed)
+        private void LabelTopBarButtons()
+        {
+            EconomyButton.Content = IconLabel("Bank", "Economy");
+            MarketButton.Content = IconLabel("Recycle", "Market");
+            SaveGameButton.Content = IconLabel("Book", "Save");
+            LoadGameButton.Content = IconLabel("Play", "Load");
+            ToggleGridButton.Content = IconLabel("Gear", "Grid");
+            ToggleResourcesButton.Content = IconLabel("Pick", "Resources");
+            ToggleMinimapButton.Content = IconLabel("Satellite", "Map");
+            ToggleArtButton.Content = IconLabel("Flag", Art.IsPixel ? "Classic" : "Pixel");
+        }
+
+        // The breakdown behind the resource chips: what earns and what costs, line by line. Changes nothing.
+        private void EconomyButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (game == null) return;
+            new EconomyWindow(game, game.Players[0]) { Owner = this }.ShowDialog();
+        }
+
         private void MarketButton_Click(object sender, RoutedEventArgs e)
         {
             if (game == null || !IsHumanInputAllowed()) return;

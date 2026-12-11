@@ -73,6 +73,8 @@ namespace EmpireGame
             Section("Roads and highways", RoadsAndHighways);
             Section("The AI clears sappers off its supply lines", AiClearsBlockedSupplyLines);
             Section("The Resources toggle", ResourcesToggle);
+            Section("The Economy window adds up", EconomyAddsUp);
+            Section("Resource icons follow the art style", ResourceIconsFollowStyle);
 Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -2912,6 +2914,73 @@ Section("Aircraft fly in a straight line", AirPaths);
             calm.Map.GetTile(new TilePosition(9, 2)).Resource = ResourceType.Steel;
             Mine quiet = calm.BuildMine(Place(calm, new Miner(), 1, 9, 2), calm.Players[1]);
             Check(calm.SupplyBlocker(quiet) == null, "an unblocked line has no blocker to hunt");
+        }
+
+        /// <summary>A small empire with something on every line of the Economy window (shared with the preview).</summary>
+        internal static Game EconomySample()
+        {
+            Game game = TwoIslands(8);
+            Player me = game.Players[0];
+            var city = AddCity(game, 0, 1, 2);
+            game.Map.GetTile(city.Position).Resource = ResourceType.Oil;          // a city on oil
+            game.Map.GetTile(new TilePosition(3, 2)).Resource = ResourceType.Steel;
+            game.BuildMine(Place(game, new Miner(), 0, 3, 2), me);               // a connected steel mine
+            AddCity(game, 1, 10, 2);
+            foreach (var (unit, x) in new (Unit, int)[] { (new Army(), 0), (new Army(), 0), (new Army(), 1), (new Army(), 1), (new Tank(), 2), (new Tank(), 2), (new Bomber(), 3), (new Bomber(), 3) })
+            {
+                Place(game, unit, 0, x, 4);
+                unit.HomeStructureId = city.StructureId;
+            }
+            me.Gold = 41; me.Steel = 12; me.Oil = 7;
+            game.UpdateSupplyLines();
+            return game;
+        }
+
+        private static void ResourceIconsFollowStyle()
+        {
+            ArtStyle before = Art.Current;
+            try
+            {
+                Art.Current = ArtStyle.Pixel;
+                Check(ResourceRegistry.Currencies.All(r => PixelArt.ResourceIcon(r) is System.Windows.Media.Imaging.BitmapSource icon
+                                                           && icon.PixelWidth == Art.PixelSource && ReferenceEquals(ResourceArt.Icon(r), icon)),
+                    "in Pixel style every resource has a 16-pixel icon, and that is the one shown");
+                Check(ResourceRegistry.Currencies.Select(r => ResourceArt.Icon(r)).Distinct().Count() == ResourceRegistry.Currencies.Count(),
+                    "no two resources share a picture");
+                Art.Current = ArtStyle.Classic;
+                Check(ResourceRegistry.Currencies.All(r => ReferenceEquals(ResourceArt.Icon(r), ResourceArt.Classic(r)) && ResourceArt.Classic(r) != null),
+                    "in Classic style the classic icons are shown");
+            }
+            finally { Art.Current = before; }
+        }
+
+        private static void EconomyAddsUp()
+        {
+            Game game = EconomySample();
+            Player me = game.Players[0];
+            var income = me.GetResourceIncome(game.Map);
+            Upkeep.Report upkeep = Upkeep.Assess(me);
+            var accounts = Economy.Accounts(game, me);
+            Check(accounts.Select(a => a.Resource).SequenceEqual(ResourceRegistry.Currencies), "one card for each resource, in the top bar's order");
+            Check(accounts.All(a => Math.Abs(a.IncomeTotal - income[a.Resource]) < 1e-9 && Math.Abs(a.UpkeepTotal - upkeep.Of(a.Resource)) < 1e-9),
+                "every card's income and upkeep are exactly the top bar's: " + string.Join("; ", accounts.Select(a => $"{a.Resource} {a.IncomeTotal}/{income[a.Resource]} {a.UpkeepTotal}/{upkeep.Of(a.Resource)}")));
+
+            var gold = accounts.First(a => a.Resource == ResourceType.Gold);
+            Check(gold.Income.Any(l => l.What == "City" && l.Count == 1 && l.PerTurn == 3), "gold lists the city's 3");
+            Check(gold.Upkeep.Any(l => l.Free && l.What == "Armies" && l.Count == 3) && gold.Upkeep.Any(l => l.Free && l.What == "Bomber" && l.Count == 1),
+                "the three armies and one machine the city keeps are listed as Free (the machine place goes to the dearest, a bomber)");
+            Check(gold.Upkeep.Any(l => !l.Free && l.What == "Army" && l.Count == 1) && gold.Upkeep.Any(l => !l.Free && l.What == "Tanks" && l.Count == 2)
+                  && gold.Upkeep.Any(l => !l.Free && l.What == "Bomber" && l.Count == 1),
+                "the army, the two tanks and the second bomber it cannot keep are charged");
+            var oil = accounts.First(a => a.Resource == ResourceType.Oil);
+            Check(oil.Income.Any(l => l.What == "City on oil") && oil.Upkeep.Any(l => l.What == "Bomber" && l.PerTurn == Upkeep.HeavyOil),
+                "oil lists the city standing on it, and the bomber's fuel");
+            Check(accounts.First(a => a.Resource == ResourceType.Steel).Income.Any(l => l.What == "Mine" && l.Stopped == null), "steel lists the mine");
+
+            game.Map.GetTile(new TilePosition(1, 2)).Structure!.IsUnderFullSiege = true;
+            var besieged = Economy.Accounts(game, me).First(a => a.Resource == ResourceType.Gold);
+            Check(besieged.Income.Any(l => l.Stopped != null) && besieged.IncomeTotal == me.GetResourceIncome(game.Map)[ResourceType.Gold],
+                "a besieged city's gold is listed as stopped, and the total still matches");
         }
 
         private static void ResourcesToggle()

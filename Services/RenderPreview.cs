@@ -45,6 +45,7 @@ namespace EmpireGame
             SaveStartForm(Path.Combine(folder, "start_form_7.png"), new StartChoices { Opponents = 7 });   // the tallest it gets
             SaveSplash(Path.Combine(folder, "splash.png"));
             SaveMarketWindow(Path.Combine(folder, "market_window.png"));
+            SaveEconomyWindow(Path.Combine(folder, "economy_window.png"));
             SaveMainWindow(Path.Combine(folder, "window_structure.png"), showStructure: true);
             // A laptop screen: the city panel is taller than the column, and the turn controls must stay in view
             SaveMainWindow(Path.Combine(folder, "window_structure_short.png"), showStructure: true, windowWidth: 1366, windowHeight: 768);
@@ -123,6 +124,7 @@ namespace EmpireGame
                 SaveMainWindow(Path.Combine(folder, "pixel_window_structure.png"), showStructure: true);
                 SaveMainWindow(Path.Combine(folder, "pixel_window_unit.png"), showStructure: false);
                 SaveStartForm(Path.Combine(folder, "pixel_start_form.png"), new StartChoices { ArtStyle = (int)ArtStyle.Pixel });
+                SaveEconomyWindow(Path.Combine(folder, "pixel_economy_window.png"));
             }
             finally { Art.Current = before; }
         }
@@ -241,6 +243,26 @@ namespace EmpireGame
         }
 
         // The market window for a player with a mixed stockpile and one automatic rule set
+        // The Economy window for the self-test's sample empire: a city on oil, a mine, kept and paying units
+        private static void SaveEconomyWindow(string path)
+        {
+            Game game = EngineSelfTest.EconomySample();
+            var window = new EconomyWindow(game, game.Players[0]);
+            var root = (System.Windows.FrameworkElement)window.Content;
+            root.Measure(new System.Windows.Size(window.Width - 16, double.PositiveInfinity));
+            var size = new System.Windows.Size(window.Width - 16, Math.Ceiling(root.DesiredSize.Height));
+            root.Arrange(new System.Windows.Rect(size));
+            root.UpdateLayout();
+            var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            var backdrop = new System.Windows.Media.DrawingVisual();
+            using (var context = backdrop.RenderOpen())
+                context.DrawRectangle(window.Background, null, new System.Windows.Rect(size));
+            target.Render(backdrop);
+            target.Render(root);
+            Save(target, path);
+            window.Close();
+        }
+
         private static void SaveMarketWindow(string path)
         {
             var game = new Game(6, 6, 2, 0, 0, 0);
