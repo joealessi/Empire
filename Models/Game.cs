@@ -2686,6 +2686,43 @@ public class Game
     internal bool SpottedNewEnemy(Unit unit, Player owner, HashSet<Unit> alreadySeen) =>
         EnemiesInVision(unit, owner).Any(enemy => !alreadySeen.Contains(enemy));
 
+    /// <summary>
+    /// Whether a bombing run has a tanker flying with it: one was asked for, and a live one went. Refuelling and the
+    /// longer range follow from this alone. It used to be "asked for, and alive or missing", and the launch looked for
+    /// the tanker only on the map, so a tanker in an airport beside the bomber enabled the choice but never left the
+    /// hangar: the order went with none, and the formation was refuelled every round for nothing.
+    /// </summary>
+    internal static bool TankerAloft(AutomaticOrder order) =>
+        order.HasTanker && order.TankerUnit != null && order.TankerUnit.Life > 0;
+
+    /// <summary>
+    /// The owner's tanker that can join a bomber's mission: on the bomber's square or one beside it, or in the airport
+    /// of the owner's city or base on one of those squares. Map first, then hangars. Null if there is none. The mission
+    /// screen offers "Include tanker" only when this finds one, and the launch takes this same one, so the two cannot
+    /// disagree again.
+    /// </summary>
+    public Tanker? FindMissionTanker(Bomber bomber)
+    {
+        var around = new List<Tile>();
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                var p = new TilePosition(bomber.Position.X + dx, bomber.Position.Y + dy);
+                if (Map.IsValidPosition(p)) around.Add(Map.GetTile(p));
+            }
+        foreach (Tile tile in around)
+            if (tile.Units.OfType<Tanker>().FirstOrDefault(t => t.OwnerId == bomber.OwnerId && t.Life > 0) is Tanker onMap)
+                return onMap;
+        foreach (Tile tile in around)
+        {
+            if (tile.Structure == null || tile.Structure.OwnerId != bomber.OwnerId) continue;
+            List<AirUnit>? hangar = (tile.Structure as Base)?.Airport ?? (tile.Structure as City)?.Airport;
+            if (hangar?.OfType<Tanker>().FirstOrDefault(t => t.Life > 0) is Tanker stored)
+                return stored;
+        }
+        return null;
+    }
+
     private async Task<(bool shouldContinue, bool enemySpotted)> ProcessBombingRunOrder(
         AutomaticOrder order, Player owner, Action<Unit> updateVisionCallback, Func<Task> renderCallback)
     {
@@ -2695,11 +2732,12 @@ public class Game
         // Fuel burns once per TURN (AirUnit.ConsumeFuel), and each turn the bomber flies
         // MaxMovementPoints tiles — so range in tiles is fuel-turns × tiles-per-turn.
         // Without a tanker only half the fuel is available for the outbound leg.
-        int effectiveRange = Bomber.EffectiveRangeTiles(bomber, order.HasTanker);
+        bool tankerAloft = TankerAloft(order);
+        int effectiveRange = Bomber.EffectiveRangeTiles(bomber, tankerAloft);
 
         // A tanker keeps the formation topped up. It used to do nothing but lengthen the
         // permitted range, so a bomber sent past half its fuel with one still ran dry.
-        if (order.HasTanker && (order.TankerUnit == null || order.TankerUnit.Life > 0))
+        if (tankerAloft)
         {
             bomber.Fuel = bomber.MaxFuel;
             foreach (var escort in order.Escorts.OfType<AirUnit>().Where(e => e.Life > 0))

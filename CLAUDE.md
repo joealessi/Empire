@@ -312,6 +312,11 @@ the bomb sight, a direct attack and the AI all follow it. Before take-off the wi
 the bomber needs rounds-out plus rounds-back of the fuel actually in its tanks (checked against the engine in
 `--self-test`); an escort is brought home when the bombs fall, so it needs the outward leg only. A tanker on
 the mission refills the bomber and escorts every round (it used to do nothing but double the permitted range).
+Only a tanker that really flies counts (`Game.TankerAloft`: asked for, attached and alive). The screen offers one,
+and the launch takes it, by the same search (`Game.FindMissionTanker`: beside the bomber on the map, then in the
+airport of the owner's city or base beside it). Before v0.75's wiki review the screen also offered a tanker in an
+adjacent airport, the launch looked only on the map, and the run went with none but was still refuelled every
+round, since a missing tanker counted as alive.
 The **hydrogen bomb** is a civic upgrade (`CivicUpgrades.BuyHydrogenBomb`: High Technology, Industry at the
 structure, 15 populace, 4 uranium) held as `Player.HydrogenBombs`, one at most. Armed in the mission panel, it
 is spent at take-off (`AutomaticOrder.HydrogenBomb`; a cancelled run returns it) and at the target destroys every
