@@ -84,6 +84,21 @@ public abstract class Unit
     public bool IsElite { get; set; }
 
     public string RankName => IsElite ? "Elite" : IsVeteran ? "Veteran" : "Regular";
+
+    /// <summary>
+    /// The name the unit's owner gave it at a promotion ("The Fighting Parrots"), or null. The player is asked at
+    /// every promotion (NameUnitDialog); a computer power's unit is named from its commander's list (UnitNames).
+    /// ENN reports use it. Saved by reflection like any plain property.
+    /// </summary>
+    public string? Designation { get; set; }
+
+    /// <summary>
+    /// What to call the unit on screen: its designation, or its type ("Patrol Boat"). Not GetName, which stays
+    /// the type name because rules, pictures and the sprite table look units up by it.
+    /// </summary>
+    public string Title => string.IsNullOrWhiteSpace(Designation)
+        ? System.Text.RegularExpressions.Regex.Replace(GetName(), "(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ")
+        : Designation;
     public Orders CurrentOrders { get; set; }
     public bool IsSkippedThisTurn { get; set; }
 

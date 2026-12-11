@@ -210,6 +210,26 @@ namespace EmpireGame
                 log.Messages.Add($"[round {log.Round}] {message}");
                 CheckText(message, log, "engine message");
             }
+            // Promotions, named as the window would: the human seat takes the dialog's suggestion (or keeps its name),
+            // the computer powers' units were named by the engine. The name goes into the fight's report before ENN
+            // reads it, as NamePromotedUnits does.
+            foreach (UnitPromotion promotion in game.Promotions)
+            {
+                Unit unit = promotion.Unit;
+                Player? owner = game.Players.FirstOrDefault(p => p.PlayerId == unit.OwnerId);
+                log.Count($"promotions to {promotion.Rank}");
+                // Passed over, as the window does: a promotion taken back, or a unit lost before it could be named
+                if (owner == null || unit.RankName != promotion.Rank || unit.Life <= 0 || !owner.Units.Contains(unit)) continue;
+                if (!owner.IsAI && string.IsNullOrWhiteSpace(unit.Designation))
+                {
+                    unit.Designation = EmpireGame.Services.UnitNames.Suggest(owner, unit);
+                    log.Count("human seat units named");
+                }
+                if (string.IsNullOrWhiteSpace(unit.Designation))
+                    log.Flag("a promoted unit has no name", $"{owner.Name}'s {unit.GetName()}, {promotion.Rank}");
+                if (promotion.News != null) promotion.News.ActorDesignation = unit.Designation;
+            }
+            game.Promotions.Clear();
             game.GatherNews(0);
             // Counted from what the human is told, by kind, before Compose empties the queue: not from a headline's
             // wording, which is ENN's to change and was all rewritten once already

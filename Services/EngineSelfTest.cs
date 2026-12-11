@@ -90,6 +90,7 @@ namespace EmpireGame
             Section("The AI builds and stations a comms satellite", AiCommsSatellite);
             Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
+            Section("Named units: promotions recorded, the computer's named, ENN uses the names", NamedUnits);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
             Section("A destroyed mine is gone at once", DestroyedMineIsGoneAtOnce);
             Section("A ruined city falls to whoever fights their way in", RuinedCityFallsToTheWinner);
@@ -3338,6 +3339,128 @@ namespace EmpireGame
                 "breaking the fight off puts its experience, rank and stats back");
         }
 
+        private static void NamedUnits()
+        {
+            Game World()
+            {
+                Game game = TwoIslands();
+                game.Players[0].Name = "Alessi";
+                game.Players[1].Name = "Napoleon";
+                return game;
+            }
+            // Fights until the attacker wins (the loser has one life, so it rarely takes more than one)
+            CombatResult Win(Game game, Unit attacker, Unit defender)
+            {
+                CombatResult? fight = null;
+                for (int i = 0; i < 60 && (fight == null || !fight.AttackerWon); i++)
+                {
+                    defender.Life = 1; attacker.Life = attacker.MaxLife;
+                    game.News.Clear();
+                    fight = game.CalculateCombat(attacker, defender, attacker.Position);
+                }
+                return fight!;
+            }
+
+            // The name is not the type: rules and pictures still look units up by GetName
+            var boat = new PatrolBoat();
+            Check(boat.Title == "Patrol Boat" && boat.Designation == null, "an unnamed unit is called by its type, spaced (\"Patrol Boat\")");
+            boat.Designation = "The Sea Wolves";
+            Check(boat.Title == "The Sea Wolves" && boat.GetName() == "PatrolBoat", "a named one by its name, and GetName is still the type");
+
+            // Promotions are recorded, Veteran then Elite, with the fight's report
+            Game game = World();
+            Unit tank = Place(game, new Tank { Experience = Unit.VeteranAt - 1 }, 0, 2, 2);
+            Unit prey = Place(game, new Army(), 1, 3, 2);
+            CombatResult fight = Win(game, tank, prey);
+            Check(fight.AttackerWon && game.Promotions.Count == 1 && game.Promotions[0].Unit == tank && game.Promotions[0].Rank == "Veteran"
+                  && game.Promotions[0].News == fight.News,
+                $"a kill that makes a veteran is recorded as (unit, \"Veteran\", its report): {string.Join(", ", game.Promotions.Select(p => p.Rank))}");
+            Check(tank.Designation == null, "the player's unit is not named by the engine: the window asks");
+            game.Promotions.Clear();
+            tank.Experience = Unit.EliteAt - 1;
+            fight = Win(game, tank, prey);
+            Check(fight.AttackerWon && game.Promotions.Count == 1 && game.Promotions[0].Rank == "Elite" && tank.IsElite,
+                "the kill that makes it elite is recorded as \"Elite\"");
+            game.Promotions.Clear();
+            tank.Experience = 1; tank.IsVeteran = false; tank.IsElite = false;
+            fight = Win(game, tank, prey);
+            Check(fight.AttackerWon && game.Promotions.Count == 0, "a kill that promotes nobody records nothing");
+
+            // A computer power names its unit at promotion, from its commander's list, before the report is written
+            game = World();
+            game.Players[1].CommanderName = "Napoleon";
+            Unit guard = Place(game, new Tank { Experience = Unit.VeteranAt - 1 }, 1, 9, 2);
+            fight = Win(game, guard, Place(game, new Army(), 0, 10, 2));
+            Check(fight.AttackerWon && guard.Designation == "The Old Guard" && fight.News.ActorDesignation == "The Old Guard"
+                  && game.Promotions.Count == 1 && game.Promotions[0].Unit == guard,
+                $"Napoleon's tank, made a veteran, is designated The Old Guard at once, and its report says so ({guard.Designation ?? "no name"})");
+            Unit second = Place(game, new Tank { Experience = Unit.VeteranAt - 1 }, 1, 9, 3);
+            Win(game, second, Place(game, new Army(), 0, 10, 3));
+            Check(second.Designation == "The Young Guard", $"the next is The Young Guard: no two of a power's units share a name ({second.Designation ?? "no name"})");
+            guard.Experience = Unit.EliteAt - 1;
+            Win(game, guard, Place(game, new Army(), 0, 10, 4));
+            Check(guard.IsElite && guard.Designation == "The Old Guard", "made elite, it keeps the name it was given as a veteran");
+            game = World();   // no commander: a hand-built game
+            Unit plain = Place(game, new Army { Experience = Unit.VeteranAt - 1 }, 1, 9, 2);
+            Win(game, plain, Place(game, new Sapper { Attack = 1 }, 0, 10, 2));
+            Check(plain.Designation == EmpireGame.Services.UnitNames.Fallback[0], $"a power with no commander names from the general list ({plain.Designation ?? "no name"})");
+            Check(EmpireGame.Services.UnitNames.Suggest(game.Players[0], new Army()) == "1st Iron Battalion" && EmpireGame.Services.UnitNames.Suggest(game.Players[0], new Destroyer()) == "The Sea Wolves",
+                "the dialog suggests a themed name by where the unit fights: 1st Iron Battalion, The Sea Wolves");
+
+            // A fight the player breaks off takes the computer's new name back with the promotion
+            game = World();
+            Unit defender = Place(game, new Tank { Experience = Unit.VeteranAt - 1 }, 1, 9, 2);
+            Unit attacker = Place(game, new Army(), 0, 8, 2);
+            CombatResult? lost = null;
+            for (int i = 0; i < 80 && (lost == null || !lost.DefenderWon); i++)
+            {
+                attacker.Life = 1; defender.Life = defender.MaxLife; defender.Experience = Unit.VeteranAt - 1;
+                defender.IsVeteran = false; defender.Designation = null;
+                lost = game.CalculateCombat(attacker, defender, attacker.Position);
+            }
+            Check(lost!.DefenderWon && defender.Designation != null, "(a computer's defender promoted by beating the player's attack is named)");
+            lost.UndoPromotions();
+            Check(defender.Designation == null && !defender.IsVeteran, "breaking the fight off takes the name back with the promotion");
+
+            // ENN names the units, in the user's words
+            var random = new Random(7);
+            game = World();
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 0, SubjectId = 1, ActorUnit = "Army", SubjectUnit = "Tank",
+                                        ActorDesignation = "The Fighting Parrots", Promotion = "Veteran" });
+            List<string> news = NewsDesk.Compose(game, 0, random);
+            Check(news.Count == 1 && news[0].Contains("Emperor Alessi's unit designated The Fighting Parrots has won a battle against Emperor Napoleon")
+                  && news[0].Contains("1 tank lost") && news[0].Contains("The unit has been promoted to Veteran"),
+                $"a named winner is the headline's subject: \"{(news.Count > 0 ? news[0] : "")}\"");
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 1, SubjectId = 0, ActorUnit = "Tank", SubjectUnit = "Army",
+                                        ActorDesignation = "The Old Guard", SubjectDesignation = "The Fighting Parrots" });
+            news = NewsDesk.Compose(game, 0, random);
+            Check(news.Count == 1 && news[0].Contains("Emperor Alessi's unit designated The Fighting Parrots has lost a battle to Emperor Napoleon's unit designated The Old Guard"),
+                $"a named loser too, and the winner's name: \"{(news.Count > 0 ? news[0] : "")}\"");
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 0, SubjectId = 1, ActorUnit = "Tank", SubjectUnit = "Tank", SubjectDesignation = "The Old Guard" });
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 0, SubjectId = 1, ActorUnit = "Army", SubjectUnit = "Army", ActorDesignation = "The Fighting Parrots", Promotion = "Elite" });
+            news = NewsDesk.Compose(game, 0, random);
+            Check(news.Count == 1 && news[0].Contains("2 battles") && news[0].Contains("Emperor Napoleon's losses include the unit designated The Old Guard")
+                  && news[0].Contains("Emperor Alessi's unit designated The Fighting Parrots has been promoted to Elite"),
+                $"two fights told as one still name both: \"{(news.Count > 0 ? news[0] : "")}\"");
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, SubjectId = 0, OtherId = 1, ActorUnit = "Tank", SubjectUnit = "Army", ActorDesignation = "The Old Guard" });
+            news = NewsDesk.Compose(game, 0, random);
+            Check(news.Count == 1 && news[0].Contains("Among them, Emperor Napoleon's unit designated The Old Guard"),
+                $"and a fight neither side survived: \"{(news.Count > 0 ? news[0] : "")}\"");
+            game.Report(new NewsEvent { Kind = NewsKind.Battle, ActorId = 1, SubjectId = 0, ActorUnit = "Tank", SubjectUnit = "Army" });
+            news = NewsDesk.Compose(game, 0, random);
+            Check(news.Count == 1 && !news[0].Contains("designated"), "an unnamed fight reads as before");
+
+            // From a real fight: the computer's promoted winner is named in the report of the fight that made it
+            game = World();
+            game.Players[1].CommanderName = "Napoleon";
+            Unit victor = Place(game, new Tank { Experience = Unit.VeteranAt - 1 }, 1, 9, 2);
+            Win(game, victor, Place(game, new Army(), 0, 10, 2));
+            news = NewsDesk.Compose(game, 0, random);
+            Check(news.Count == 1 && news[0].Contains("Emperor Alessi has lost a battle to Emperor Napoleon's unit designated The Old Guard")
+                  && news[0].Contains("The unit has been promoted to Veteran"),
+                $"a real fight's report carries the name: \"{(news.Count > 0 ? news[0] : "")}\"");
+        }
+
         private static void SupplyLineInfoOnTiles()
         {
             // The left island (x 0-3): a city at (0,2) and a steel mine at (3,2)
@@ -4598,6 +4721,7 @@ namespace EmpireGame
                 game.PendingASATKills.Clear();
                 game.CompletedBases.Clear();
                 game.CompletedBridges.Clear();
+                game.Promotions.Clear();    // the window asks for names (NamePromotedUnits); passing work, not saved
             }
         }
 
@@ -4659,6 +4783,7 @@ namespace EmpireGame
             home.CurrentProductionProgress = 7.5;
 
             var tank = Place(game, new Tank(), 0, land[0].X, land[0].Y);
+            tank.Designation = "The Fighting Parrots";   // a promoted unit's name (B3), saved by reflection
             var escort = Place(game, new Army(), 0, land[0].X, land[0].Y);   // two on one tile: stacking order
             tank.CurrentOrders = new Orders { Type = OrderType.Patrol, TargetPosition = land[3], TargetUnit = escort };
             tank.CurrentOrders.PatrolWaypoints.Add(land[1]);
@@ -4753,6 +4878,7 @@ namespace EmpireGame
             Check(units > 20 && structures >= 5, $"the game saved is a busy one ({units} units, {structures} structures, file {json.Length / 1024} KB)");
             Check(before == after, "every public property of every object reachable from the game is the same after loading" + FirstDifference(before, after));
             Check(loaded.Game.IdCounters == game.IdCounters, "unit and structure numbering carries on where it stopped");
+            Check(loaded.Game.Players[0].Units.Count(u => u.Designation == "The Fighting Parrots") == 1, "a promoted unit's name comes back with it");
             Check(SaveGame.ToJson(loaded.Game, loaded.Settings, loaded.Messages, loaded.TileSize) == json, "saving the loaded game gives the same file, character for character");
 
             Check(loaded.Settings.Seed == 2026 && loaded.Settings.CommanderName == "Tester" && loaded.Settings.Difficulty == Difficulty.Hard

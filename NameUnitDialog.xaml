@@ -1,0 +1,73 @@
+<Window x:Class="EmpireGame.NameUnitDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Promotion"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        WindowStartupLocation="CenterOwner"
+        Background="Transparent"
+        FontFamily="Segoe UI"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        MinWidth="380"
+        MaxWidth="520">
+
+    <!-- MessageDialog's frame, so a promotion looks like the game's other questions -->
+    <Border Margin="20" CornerRadius="16" BorderThickness="1.5"
+            BorderBrush="{StaticResource BorderStrongBrush}">
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#202C40" Offset="0"/>
+                <GradientStop Color="#0D1320" Offset="1"/>
+            </LinearGradientBrush>
+        </Border.Background>
+        <Border.Effect>
+            <DropShadowEffect Color="Black" BlurRadius="30" ShadowDepth="0" Opacity="0.7"/>
+        </Border.Effect>
+
+        <StackPanel Margin="28,22,28,22">
+
+            <!-- Icon + Title (drag handle) -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center"
+                        Margin="0,0,0,12" Cursor="SizeAll"
+                        MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <TextBlock x:Name="TitleIcon" Text="🎖️" FontSize="22"
+                           Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="TitleText" Text="Promotion" FontSize="19"
+                           FontWeight="Bold" VerticalAlignment="Center">
+                    <TextBlock.Foreground>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="#FFD43B" Offset="0"/>
+                            <GradientStop Color="#FFA94D" Offset="1"/>
+                        </LinearGradientBrush>
+                    </TextBlock.Foreground>
+                </TextBlock>
+            </StackPanel>
+
+            <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,0,0,18"/>
+
+            <!-- "Your Army has been promoted to Veteran. Name it:" -->
+            <TextBlock x:Name="MessageText" Text="" TextWrapping="Wrap"
+                       Foreground="{StaticResource TextBrush}" FontSize="14"
+                       HorizontalAlignment="Center" TextAlignment="Center"
+                       MaxWidth="440" Margin="0,0,0,12" LineHeight="22"/>
+
+            <TextBox x:Name="NameBox" FontSize="15" Padding="6,4" MaxLength="40"
+                     Margin="0,0,0,8" HorizontalAlignment="Stretch"/>
+
+            <TextBlock x:Name="HintText" Text="ENN will use this name in its reports. Skip keeps the unit as it is."
+                       TextWrapping="Wrap" Foreground="{StaticResource TextMutedBrush}" FontSize="12"
+                       HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="440" Margin="0,0,0,20"/>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                <Button x:Name="NameButton" Content="Name it" Width="110" Height="38" FontSize="14"
+                        Background="{StaticResource AccentBrush}" Foreground="White"
+                        BorderBrush="{StaticResource AccentBrush}"
+                        Click="NameButton_Click" Margin="0,0,14,0"/>
+                <Button x:Name="SkipButton" Content="Skip" Width="110" Height="38" FontSize="14"
+                        Click="SkipButton_Click"/>
+            </StackPanel>
+
+        </StackPanel>
+    </Border>
+</Window>

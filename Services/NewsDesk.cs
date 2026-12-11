@@ -30,6 +30,9 @@ public class NewsEvent
     public int OtherId = -1;
     public string ActorUnit, SubjectUnit;   // unit type names: the winner's and the loser's
     public string Promotion;                // "Veteran" or "Elite" when the winner was promoted
+    // The names the units carried (Unit.Designation), the winner's and the loser's, as ActorUnit and SubjectUnit.
+    // The loser's is fixed at the fight; the window fills in the winner's when the player names it on promotion.
+    public string? ActorDesignation, SubjectDesignation;
     public string Place;                    // a structure's name
     public bool Retracted;                  // a fight the player broke off: it did not happen
     public bool Tallied;                    // a battle already counted toward losses and kills (Game.GatherNews), so a second gathering does not count it again
@@ -349,22 +352,58 @@ public static class NewsDesk
             string sides = first.OtherId >= 0
                 ? $"{Name(game, first.SubjectId)} and {Name(game, first.OtherId)} have fought {(fights.Count == 1 ? "an engagement" : $"{fights.Count} engagements")} that left no survivors on either side"
                 : $"an engagement involving {Name(game, first.SubjectId)} has left no survivors on either side";
-            return $"{opener} {sides}: {units} lost.";
+            // The attacker is Subject's; the defender, ActorUnit, is Other's (or of no known power)
+            var fallen = fights.SelectMany(f => new[]
+            {
+                Named(f.SubjectDesignation) ? Designated(Name(game, f.SubjectId), f.SubjectDesignation) : null,
+                Named(f.ActorDesignation) ? (f.OtherId >= 0 ? Designated(Name(game, f.OtherId), f.ActorDesignation) : $"the unit designated {f.ActorDesignation}") : null
+            }).Where(n => n != null).Select(n => n!).ToList();
+            string among = fallen.Count > 0 ? $" Among them, {And(fallen)}." : "";
+            return $"{opener} {sides}: {units} lost.{among}";
         }
 
         string winner = Name(game, first.ActorId), loser = Name(game, first.SubjectId);
         bool humanLost = first.SubjectId == humanId;
         string lost = Count(fights.Select(f => f.SubjectUnit)) + " lost";
 
-        string promoted = string.Join(" ", fights.Where(f => f.Promotion != null)
-            .Select(f => $"{Capital(Possessive(winner))} {f.ActorUnit.ToLowerInvariant()} has been promoted to {f.Promotion}."));
+        // One fight: the sides are the units themselves when they have names, in the user's own words: "Emperor
+        // Alessi's unit designated The Fighting Parrots". Several fights merged into one story name theirs after.
+        bool single = fights.Count == 1;
+        string winnerSide = single && Named(first.ActorDesignation) ? Designated(winner, first.ActorDesignation) : winner;
+        string loserSide = single && Named(first.SubjectDesignation) ? Designated(loser, first.SubjectDesignation) : loser;
 
         string body = humanLost
-            ? $"{opener} {loser} has lost {battles} to {winner}. {Capital(lost)}."
-            : $"{opener} {winner} has won {battles} against {loser}. {Capital(lost)}.";
+            ? $"{opener} {loserSide} has lost {battles} to {winnerSide}. {Capital(lost)}."
+            : $"{opener} {winnerSide} has won {battles} against {loserSide}. {Capital(lost)}.";
+
+        if (!single)
+        {
+            var namedLosses = fights.Where(f => Named(f.SubjectDesignation)).Select(f => f.SubjectDesignation!).Distinct().ToList();
+            if (namedLosses.Count > 0)
+                body += $" {Capital(Possessive(loser))} losses include the unit{(namedLosses.Count == 1 ? "" : "s")} designated {And(namedLosses)}.";
+            // A promoted winner is named in its promotion below
+            var namedWinners = fights.Where(f => Named(f.ActorDesignation) && f.Promotion == null).Select(f => f.ActorDesignation!)
+                .Distinct().Where(n => !fights.Any(f => f.Promotion != null && f.ActorDesignation == n)).ToList();
+            if (namedWinners.Count > 0)
+                body += $" {Capital(Possessive(winner))} forces included the unit{(namedWinners.Count == 1 ? "" : "s")} designated {And(namedWinners)}.";
+        }
+
+        string promoted = string.Join(" ", fights.Where(f => f.Promotion != null).Select(f =>
+            !Named(f.ActorDesignation) ? $"{Capital(Possessive(winner))} {f.ActorUnit.ToLowerInvariant()} has been promoted to {f.Promotion}."
+            : single ? $"The unit has been promoted to {f.Promotion}."
+            : $"{Capital(Designated(winner, f.ActorDesignation))} has been promoted to {f.Promotion}."));
         if (promoted.Length > 0) body += " " + promoted;
         return body;
     }
+
+    private static bool Named(string? designation) => !string.IsNullOrWhiteSpace(designation);
+
+    /// <summary>"Emperor Alessi's unit designated The Fighting Parrots": how ENN names a unit that has a name.</summary>
+    private static string Designated(string power, string? designation) => $"{Possessive(power)} unit designated {designation}";
+
+    // "A", "A and B", "A, B and C"
+    private static string And(IReadOnlyList<string> items) =>
+        items.Count == 1 ? items[0] : string.Join(", ", items.Take(items.Count - 1)) + " and " + items[^1];
 
     /// <summary>"ENN Market Watch: steel 0.62 gold, up 24%. Oil 0.75, steady. Uranium 3.10, down 22%."</summary>
     public static string MarketWatch(NewsEvent item)
@@ -520,7 +559,10 @@ public static class NewsDesk
                 return $"{opener} the supply line from {Possessive(subject)} {item.Place}"
                      + (item.Destination != null ? $" to {item.Destination}" : "") + " is open again. Deliveries have resumed.";
             case NewsKind.CapitalShipLost:
-                return $"ENN naval report: {subject} has lost a {item.SubjectUnit?.ToLowerInvariant() ?? "capital ship"}, sunk by {Possessive(actor)} {item.ActorUnit?.ToLowerInvariant() ?? "forces"}.";
+                return $"ENN naval report: {subject} has lost a {item.SubjectUnit?.ToLowerInvariant() ?? "capital ship"}"
+                     + (Named(item.SubjectDesignation) ? $", the unit designated {item.SubjectDesignation}" : "")
+                     + (Named(item.ActorDesignation) ? $", sunk by {Designated(actor, item.ActorDesignation)}."
+                                                     : $", sunk by {Possessive(actor)} {item.ActorUnit?.ToLowerInvariant() ?? "forces"}.");
             case NewsKind.TechnologyGained:
                 return item.SubjectId == humanId
                     ? $"{opener} {Technology(item.Technology ?? "a new technology", true, subject)}"

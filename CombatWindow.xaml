@@ -96,6 +96,7 @@
                                    Foreground="White"
                                    HorizontalAlignment="Center"
                                    TextAlignment="Center"
+                                   TextWrapping="Wrap"
                                    Margin="0,0,0,10"/>
 
                         <!-- Life: one pip per point, filled in code -->
@@ -163,6 +164,7 @@
                                    Foreground="White"
                                    HorizontalAlignment="Center"
                                    TextAlignment="Center"
+                                   TextWrapping="Wrap"
                                    Margin="0,0,0,10"/>
 
                         <StackPanel x:Name="DefenderLifePips" Orientation="Horizontal" HorizontalAlignment="Center" Height="18"/>

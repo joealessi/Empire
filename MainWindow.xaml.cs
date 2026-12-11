@@ -2524,8 +2524,10 @@ namespace EmpireGame
             if (units.Count > 0)
             {
                 Unit top = units[0];
-                // An enemy spy still in disguise reads as the Army it appears to be
-                string name = top is Spy spy && !spy.IsRevealed && top.OwnerId != human.PlayerId ? "Army" : top.GetName();
+                // An enemy spy still in disguise reads as the Army it appears to be; its name stays hidden with it
+                bool disguised = top is Spy spy && !spy.IsRevealed && top.OwnerId != human.PlayerId;
+                string name = disguised ? "Army"
+                    : string.IsNullOrWhiteSpace(top.Designation) ? top.GetName() : $"{top.GetName()} \"{top.Designation}\"";
                 string more = units.Count > 1 ? $"  +{units.Count - 1} more" : "";
                 AddHint($"{name}{(top.IsElite ? " (elite)" : top.IsVeteran ? " (veteran)" : "")}  {top.Life}/{top.MaxLife}  ({OwnerName(top.OwnerId)}){more}",
                     null, MapRenderer.PlayerColor(top.OwnerId));
@@ -2854,13 +2856,62 @@ namespace EmpireGame
         private void ShowNews()
         {
             if (game == null) return;
+
+            // A battle that promoted one of the player's units waits until the player has named it
+            // (NamePromotedUnits), so the report can use the name. After the AI turns the news runs before the
+            // combat replays, and a defender is named only once the player has watched its fight. Taken out before
+            // GatherNews, which tallies battles into capital-ship reports that would copy the name too early.
+            var waiting = new HashSet<NewsEvent>(game.Promotions
+                .Where(p => p.News != null && game.Players.Any(pl => pl.PlayerId == p.Unit.OwnerId && !pl.IsAI)).Select(p => p.News!));
+            var held = new List<NewsEvent>();
+            if (waiting.Count > 0)
+            {
+                var all = game.News.ToList();
+                game.News.Clear();
+                foreach (NewsEvent item in all)
+                    if (waiting.Contains(item)) held.Add(item); else game.News.Enqueue(item);
+            }
             game.GatherNews(0);
+
             foreach (string headline in NewsDesk.Compose(game, 0))
             {
                 _newsQueue.Enqueue(headline);
                 AddMessage($"📻 {headline}", MessageType.Info);
             }
+            foreach (NewsEvent item in held) game.News.Enqueue(item);
             if (!_newsPlaying) PlayNextHeadline();
+        }
+
+        /// <summary>
+        /// Asks the player to name each of their units promoted since last time (Game.Promotions), at every
+        /// promotion, Veteran and Elite alike: the current name filled in, or a suggestion (UnitNames.Suggest).
+        /// Skip keeps it as it is. The name goes into the battle report of the fight that earned the promotion,
+        /// which ShowNews has held back for it. A promotion taken back (a fight broken off, CombatResult.
+        /// UndoPromotions) or a unit lost since is passed over; a unit promoted twice is asked once, at its rank now.
+        /// </summary>
+        private void NamePromotedUnits()
+        {
+            if (game == null || game.Promotions.Count == 0) return;
+            var promotions = game.Promotions.ToList();
+            game.Promotions.Clear();
+            foreach (var group in promotions.GroupBy(p => p.Unit))
+            {
+                Unit unit = group.Key;
+                UnitPromotion latest = group.Last();
+                Player? owner = game.Players.FirstOrDefault(p => p.PlayerId == unit.OwnerId);
+                if (owner == null || owner.IsAI || unit.Life <= 0 || !owner.Units.Contains(unit) || unit.RankName != latest.Rank)
+                    continue;
+
+                string offered = string.IsNullOrWhiteSpace(unit.Designation) ? UnitNames.Suggest(owner, unit) : unit.Designation!;
+                string? name = NameUnitDialog.Ask(this, unit, latest.Rank, offered);
+                if (name != null && name != unit.Designation)
+                {
+                    unit.Designation = name;
+                    AddMessage($"🎖️ Your {unit.GetName().ToLower()} is now designated {name}.", MessageType.Success);
+                }
+                foreach (UnitPromotion promotion in group)
+                    if (promotion.News != null) promotion.News.ActorDesignation = unit.Designation;
+            }
         }
 
         /// <summary>Puts one headline on the ticker and in the log, as ShowNews does for the day's news.</summary>
@@ -3025,7 +3076,8 @@ namespace EmpireGame
             StructureInfoPanel.Visibility = Visibility.Collapsed;
             TileInfoPanel.Visibility = Visibility.Collapsed;
 
-            UnitNameText.Text = unit.GetName();
+            // A named unit is headed by its name, its type after it: "The Fighting Parrots (Army)"
+            UnitNameText.Text = string.IsNullOrWhiteSpace(unit.Designation) ? unit.GetName() : $"{unit.Title} ({unit.GetName()})";
             UnitStatsText.Text = $"Power: {unit.Power} | Toughness: {unit.Toughness}";
             VeteranBadge.Visibility = unit.IsVeteran ? Visibility.Visible : Visibility.Collapsed;
             VeteranBadgeText.Text = unit.IsElite ? "ELITE" : "VETERAN";
@@ -4966,6 +5018,9 @@ namespace EmpireGame
                 combatWindow.Owner = this;
                 combatWindow.FocusRequested = at => FocusOnBattle(at, combatWindow);
                 bool? result = combatWindow.ShowDialog();
+                // Named before the news is queued: a modal dialog opened after BeginInvoke would let the ticker run
+                // inside its message loop, and the report would go out without the name
+                NamePromotedUnits();
                 Dispatcher.BeginInvoke(new Action(ShowNews), System.Windows.Threading.DispatcherPriority.Background);   // once the outcome below is applied
 
                 if (combatWindow.AttackerRetreated)
@@ -6420,6 +6475,11 @@ namespace EmpireGame
                 combatWindow.FocusRequested = at => FocusOnBattle(at, combatWindow);
                 combatWindow.ShowDialog();
             }
+
+            // The player's units promoted in the AI turns (defending) or by their own escorts, named now that the
+            // replays have shown the fights; then the battle reports ShowNews held back until they had their names
+            NamePromotedUnits();
+            ShowNews();
 
             // Process completed builds and prompt for names
             ProcessCompletedBuilds();
