@@ -389,14 +389,69 @@ on the ticker (`Game.LastNewsTurn`), one quiet-turn item runs and the count star
 `QuietVoiceOdds` (4) a commentator's quiet-turn line, otherwise `NewsDesk.Filler`, a report from the human's own
 numbers at one of five desks (home front: what the cities and bases delivered this round, `Game.DeliveredThisRound`;
 economy; front line: sieges and supply lines; markets; defence desk), never the same desk twice running. The old
-joke items (`QuietItems`) are gone, and the self-test checks they stay gone. A new game opens with `NewsDesk.Welcome` ("Welcome Emperor <name>, ..."), put on the ticker by
-`MainWindow.Announce` once the window is laid out; a loaded game does not get it.
-`MainWindow.ShowNews` logs each headline and plays it on `NewsBar`, which is shown
-only while there is one to read. Each headline crawls in from the right, across and out at the left at
-`NewsPixelsPerSecond` (100; 150 was too fast to read). The crawl is wanted: a headline that stood still was
-tried and lost the look of a news ticker. The text is moved by a render transform over a `BitmapCache`, never by
-`Canvas.Left`: moving the element re-laid the text out every frame and snapped the glyphs to whole pixels, which
-made the crawl judder. `Game.News` is a field, not saved.
+joke items (`QuietItems`) are gone, and the self-test checks they stay gone. A new game opens with `NewsDesk.Welcome` ("Welcome Emperor <name>, ..."), put on air by
+`MainWindow.Announce` once the window is laid out; a loaded game does not get it. `Game.News` is a field, not saved.
+
+**Stories, not strings.** `NewsDesk.Compose` returns `NewsStory` items: the `Headline` and, sometimes, a
+`NewsCommentators.Remark` (who, topic, line; `Speak` makes one, and `Comment` is still `Speak(...).ToString()`).
+**`ToString()` is the one line ENN has always printed**, "headline ENN title Name: remark" (a quiet turn's
+commentator alone, no headline), and is what the message log, the ticker, the playthrough and most self-test checks
+read (the self-test's `Headlines` helper). The self-test holds 44 stories captured from the commit before the
+television (`NewsBeforeTelevision`) and replays the same events and seed after `NewsDesk.ForgetRecent()` (the
+commentators' and fillers' memory of what ran lately is static, so earlier sections would shift it): a change to the
+wording or to how `Compose` draws on its `Random` fails there. `Segments()` says who says what: the anchor (**Morgan
+Hale**, `NewsCommentators.Anchor`, the newsreader; not one of `All`, which stays the four commentators) reads the
+headline, without "ENN SPECIAL REPORT." when `Special` (the banner shows it); then the commentator in their own voice,
+quotation marks off; Sagen and Curie's `Sagen: "..." Curie: "..."` becomes two segments in the order they speak; a
+third-person quiet-turn line ("Biff Upton reports that...") is read by the anchor as printed. `NewsSpeaker` is the
+cast: Anchor, Biff, Carly, Sagen, Curie, Pattoff.
+
+**The ENN television** (`Controls/EnnTelevision.cs`, built in code; the user's request: a "TV" at the top left with
+larger pixel versions of whoever is speaking and their words as closed captions, the number and look of the people
+on screen following who talks). `MainWindow.ShowNews` logs each story's line exactly as before and hands it to
+`Broadcast`, which plays it on the television, or on the ticker while the television is switched off. It is always
+on screen: idle, the empty studio with the ENN sign and the turn (`Turn`, set in `UpdateGameInfo`); a story plays
+segment by segment, each cut into caption pages (`CaptionPages`: whole sentences to a page while they fit, an
+over-long sentence in about equal halves; filled to the brim it left a last page of one word) of at most `PageRoom`
+(`CaptionRoom`, 114, less the speaker's name, so the General's title does not push a page onto a fourth line, which
+the fixed-height strip would cut off), typed at `TypeRate` (30 a second), held to `ReadRate` (14) and at least
+`MinimumHold`, with `Gap` between speakers; the mouth frame toggles every `MouthPeriod` only while a page types. A
+special report has a red SPECIAL REPORT banner. A click goes to the next speaker. The minimise button folds it to a
+small ENN tab; news while folded is let go (it is in the log). The clock is a `DispatcherTimer` started only when a
+story is played (the preview window is never shown) and measured by a `Stopwatch`, so captions keep pace after the
+AI turn holds the dispatcher; `InitializeGame` and `InstallLoadedGame` clear it, `Closed` stops it. Nothing in it
+can take focus (the minimise control is a `Border`, not a `Button`): a focused button takes the player's Enter. It
+sits in a top-left horizontal `StackPanel` in `MainWindow.xaml` with **no background**, so only the television and
+the panels themselves take clicks and the map around them still works; the Bombing Mission and Patrol Setup panels
+are in the same row, so they open beside the television instead of under it (they were at the top left alone). The
+AI thinking panel is centred and the hover strip at the bottom left, clear of it. At 1366x768 an open bombing panel
+now reaches the minimap's top-left corner (`window_television_short.png`).
+**Portraits** (`Services/NewsPortraits.cs`): 32x32 character grids in `PixelPainter`'s manner with a palette of their
+own (skin, hair, suits, uniform, lab coat; the same dark outline as the pieces), two frames each, the open frame
+written as only the rows it changes. A shot is `SceneWidth` x `SceneHeight` (72x40): the speaker in front of a set of
+their own (`Backdrop`: studio with the anchor's desk in front, open country for Biff, a town at dusk for Carly, a
+starfield for Sagen, a laboratory for Curie, the map room for Pattoff), and the science desk always together as a
+split two-shot (`OnScreen`). `Shot` enlarges it `Scale` (4) times by repeating pixels in code and caches it, because
+Classic style clears nearest-neighbour scaling on images. The self-test checks every cast member's two frames are
+whole and differ only at the mouth, each set is different, the stories' segments and caption pages, and that the
+setting survives the Start form; each of those checks was seen to fail with a mutation. The playthrough flags a
+story with an empty segment and counts two-shots and special reports.
+**The setting**: `EnnTelevision.Enabled`, read in `App.OnStartup` from `StartChoices.EnnTelevision` (saved as
+`ennTelevision`, on unless switched off), after the developer switches so the previews and the self-test never read
+the player's file; switched by the top-bar **Ticker**/**TV** button (`ToggleTelevisionButton`, which names the other
+choice, as the art button does), which saves it the way the art style is saved. It has no control on the Start form,
+so `StartGameForm` carries it through from the choices it opened with: `CurrentChoices` builds a fresh
+`StartChoices` and would otherwise save the default with every new game. `ApplyTelevision` shows one and puts the
+other away with whatever it had waiting.
+**The ticker**, while the television is off: `NewsBar`, shown only while there is a headline to read. Each headline
+crawls in from the right, across and out at the left at `NewsPixelsPerSecond` (100; 150 was too fast to read). The
+crawl is wanted: a headline that stood still was tried and lost the look of a news ticker. The text is moved by a
+render transform over a `BitmapCache`, never by `Canvas.Left`: moving the element re-laid the text out every frame
+and snapped the glyphs to whole pixels, which made the crawl judder. `--render-preview` writes `tv_idle.png`,
+`tv_anchor.png`, `tv_anchor_second_page.png`, `tv_two_shot_sagen.png`, `tv_two_shot_curie.png`,
+`tv_special_report.png`, `tv_carly.png`, `tv_pattoff.png`, `tv_biff.png`, `tv_quiet_turn.png`, `tv_minimised.png`,
+and the window with the television on air, `window_television.png` and `window_television_short.png` (1366x768,
+bombing panel open). How the pacing reads can only be judged by playing.
 
 **Roads and highways** (`Services/Roads.cs`, the one place for the network and its prices). The Roads civic upgrade
 (`Player.HasRoads`) joins the owner's cities and bases (not mines) by a minimum spanning tree over the cheapest land

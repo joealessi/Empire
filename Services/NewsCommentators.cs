@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 /// <summary>
 /// The Enterprise News Network's regular commentators. Each has a beat and a voice, and
@@ -22,7 +23,12 @@ using System.Linq;
 ///   weapon: there he is as grave as the others.
 ///
 /// To add a line, add it to the topic it answers. To add a commentator, add an entry:
-/// only the topics they would plausibly speak on, so that a comment always fits its story.
+/// only the topics they would plausibly speak on, so that a comment always fits its story,
+/// and a portrait in NewsPortraits (the ENN television shows whoever is speaking).
+///
+/// The headlines themselves are read by the anchor, Morgan Hale, the newsreader the ENN
+/// television shows at the studio desk. The anchor has no lines here and is not one of All:
+/// a commentator is brought on after a headline, the anchor reads every one.
 /// </summary>
 public static class NewsCommentators
 {
@@ -38,16 +44,26 @@ public static class NewsCommentators
     {
         public string Name;       // as credited on air
         public string Title;      // their beat
+        public NewsSpeaker Speaker;   // who the television shows; the science desk is two people, split by Remark.Segments
         public Dictionary<Topic, string[]> Lines = new Dictionary<Topic, string[]>();
 
         /// <summary>How they are introduced: "ENN military analyst Gen. George Pattoff (Ret.)".</summary>
         public string Credit => $"ENN {Title} {Name}";
     }
 
+    /// <summary>The newsreader. Reads every headline on the ENN television; never brought on as a commentator.</summary>
+    public static readonly Commentator Anchor = new Commentator
+    {
+        Name = "Morgan Hale",
+        Title = "anchor",
+        Speaker = NewsSpeaker.Anchor
+    };
+
     public static readonly Commentator Biff = new Commentator
     {
         Name = "Biff Upton",
         Title = "environment correspondent",
+        Speaker = NewsSpeaker.Biff,
         Lines =
         {
             [Topic.BattleLost] = new[]
@@ -122,6 +138,7 @@ public static class NewsCommentators
     {
         Name = "Carly Feeble",
         Title = "humanitarian affairs correspondent",
+        Speaker = NewsSpeaker.Carly,
         Lines =
         {
             [Topic.BattleLost] = new[]
@@ -204,6 +221,7 @@ public static class NewsCommentators
     {
         Name = "Albert Sagen and Mindy Curie",
         Title = "science correspondents",
+        Speaker = NewsSpeaker.Sagen,
         Lines =
         {
             [Topic.BattleLost] = new[]
@@ -282,6 +300,7 @@ public static class NewsCommentators
     {
         Name = "Gen. George Pattoff (Ret.)",
         Title = "military analyst",
+        Speaker = NewsSpeaker.Pattoff,
         Lines =
         {
             [Topic.BattleLost] = new[]
@@ -394,12 +413,66 @@ public static class NewsCommentators
     private static readonly Queue<string> recent = new Queue<string>();
     private const int Remembered = 12;
 
+    /// <summary>The name a speaker is captioned with on the ENN television.</summary>
+    public static string SpeakerName(NewsSpeaker speaker) => speaker switch
+    {
+        NewsSpeaker.Anchor => Anchor.Name,
+        NewsSpeaker.Biff => Biff.Name,
+        NewsSpeaker.Carly => Carly.Name,
+        NewsSpeaker.Sagen => "Albert Sagen",
+        NewsSpeaker.Curie => "Mindy Curie",
+        _ => Pattoff.Name
+    };
+
+    /// <summary>
+    /// One commentator's remark, kept in its parts so the television can show who says what. ToString
+    /// is the remark as the ticker and the message log have always printed it.
+    /// </summary>
+    public sealed class Remark
+    {
+        public Commentator Who = Anchor;
+        public Topic Topic;
+        public string Line = "";
+
+        // The science desk's lines name their speakers: Sagen: "..." Curie: "..."
+        private bool DoubleAct => Line.StartsWith("Sagen:") || Line.StartsWith("Curie:");
+
+        // A quiet-turn line is written to follow the name ("... reports that river levels are normal");
+        // a double act already names its speakers; anything else is a quotation.
+        public override string ToString() =>
+            Topic == Topic.QuietTurn && !DoubleAct ? $"{Who.Credit} {Line}" : $"{Who.Credit}: {Line}";
+
+        private static readonly Regex Turns = new Regex("(Sagen|Curie):\\s*\"([^\"]*)\"");
+
+        /// <summary>
+        /// Who says what, in order. The double act is two speakers, so the television can show them as a two-shot.
+        /// A quiet-turn line is about the commentator, not in their words ("Biff Upton reports that..."), so the
+        /// anchor reads it. A quotation loses its quotation marks: a caption is the words alone.
+        /// </summary>
+        public List<NewsSegment> Segments()
+        {
+            if (DoubleAct)
+            {
+                var turns = Turns.Matches(Line).Select(m => new NewsSegment(
+                    m.Groups[1].Value == "Sagen" ? NewsSpeaker.Sagen : NewsSpeaker.Curie, m.Groups[2].Value)).ToList();
+                if (turns.Count > 0) return turns;
+            }
+            if (Topic == Topic.QuietTurn && !DoubleAct)
+                return new List<NewsSegment> { new NewsSegment(NewsSpeaker.Anchor, ToString()) };
+            string words = Line.Length >= 2 && Line[0] == '"' && Line[^1] == '"' ? Line[1..^1] : Line;
+            return new List<NewsSegment> { new NewsSegment(Who.Speaker, words) };
+        }
+    }
+
     /// <summary>
     /// One commentator's remark on a topic, credited: who would speak on it is chosen at
     /// random among those with something to say, avoiding lines used lately. Null when
     /// nobody has a line for the topic.
     /// </summary>
-    public static string Comment(Topic topic, Random random)
+    public static string? Comment(Topic topic, Random random) => Speak(topic, random)?.ToString();
+
+    /// <summary>Comment, in its parts: who said it, on what, and the line. Draws on random exactly as Comment always has.</summary>
+    public static Remark Speak(Topic topic, Random random)
     {
         var options = All.Where(c => c.Lines.ContainsKey(topic))
                          .SelectMany(c => c.Lines[topic].Select(line => (Who: c, Line: line))).ToList();
@@ -418,11 +491,9 @@ public static class NewsCommentators
 
         recent.Enqueue(chosen.Line);
         while (recent.Count > Remembered) recent.Dequeue();
-
-        // A quiet-turn line is written to follow the name ("... reports that river levels are normal");
-        // a double act already names its speakers; anything else is a quotation.
-        if (topic == Topic.QuietTurn && !chosen.Line.StartsWith("Sagen:") && !chosen.Line.StartsWith("Curie:"))
-            return $"{chosen.Who.Credit} {chosen.Line}";
-        return $"{chosen.Who.Credit}: {chosen.Line}";
+        return new Remark { Who = chosen.Who, Topic = topic, Line = chosen.Line };
     }
+
+    /// <summary>For the self-test only: forget the lines heard lately, so a seeded run gives the same remarks whatever ran before it.</summary>
+    internal static void ForgetRecent() => recent.Clear();
 }

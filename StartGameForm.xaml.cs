@@ -18,6 +18,9 @@ namespace EmpireGame
         // Where this form's choices are remembered; null for a form that must not touch the
         // player's file (the previews and the self-test).
         private readonly string choicesPath;
+        // The ENN television setting has no control on the form (it is switched from the top bar), so it is carried
+        // through from the choices the form opened with; otherwise every new game would save it back to the default
+        private readonly bool ennTelevision;
 
         /// <summary>The form as the player left it last time (StartChoices), or with the defaults.</summary>
         public StartGameForm() : this(StartChoices.Load(), StartChoices.DefaultPath)
@@ -28,6 +31,7 @@ namespace EmpireGame
         internal StartGameForm(StartChoices choices, string rememberTo)
         {
             choicesPath = rememberTo;
+            ennTelevision = choices.EnnTelevision;
             InitializeComponent();
 
             // The board behind the settings, and a size that fits the screen: the form is
@@ -134,6 +138,7 @@ namespace EmpireGame
                 TileSize = TagOf(TileSizeCombo, defaults.TileSize),
                 AnimationDelay = TagOf(AnimationSpeedCombo, defaults.AnimationDelay),
                 ArtStyle = (int)ChosenArtStyle,
+                EnnTelevision = ennTelevision,
                 // Every place, shown or not, so raising the number of opponents next time brings back who was there
                 Opponent = aiPersonalityComboBoxes
                     .Select(combo => ((combo.SelectedItem as ComboBoxItem)?.Tag as AIPersonality)?.Name).ToList()

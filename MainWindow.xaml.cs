@@ -83,6 +83,8 @@ namespace EmpireGame
             // this window out without showing it, and must not leave a timer behind)
             Loaded += (_, _) => StartFrameClock();
             Closed += (_, _) => _frameClock?.Stop();
+            Closed += (_, _) => Television.Stop();
+            ApplyTelevision();
 
             if (previewSettings != null)
             {
@@ -119,6 +121,7 @@ namespace EmpireGame
         private void InitializeGame()
         {
             messageLog = new MessageLog();
+            Television.Clear();   // the last game's news is not this one's
 
             // A placement left pending in the previous game must not carry over
             isSelectingGeosyncLocation = false;
@@ -204,8 +207,8 @@ namespace EmpireGame
             messageLog.AddMessage($"Welcome, {gameSettings.CommanderName}!", MessageType.Success);
             messageLog.AddMessage($"Empire Game initialized on {gameSettings.MapType} map.", MessageType.Success);
 
-            // The first thing on the ticker in a new game. It needs the window laid out
-            // (the crawl measures the bar), so it waits for that when the window is new.
+            // The first thing ENN says in a new game. It needs the window laid out (the ticker's
+            // crawl measures the bar), so it waits for that when the window is new.
             string welcome = NewsDesk.Welcome(gameSettings.CommanderName);
             if (IsLoaded) Announce(welcome);
             else
@@ -2080,6 +2083,7 @@ namespace EmpireGame
         private void UpdateGameInfo()
         {
             TurnNumberText.Text = $"Turn: {game.TurnNumber}";
+            Television.Turn = game.TurnNumber;
 
             if (game.CurrentPlayer.PlayerId == 0)
             {
@@ -2839,8 +2843,9 @@ namespace EmpireGame
 
         // ───────────────────────── Enterprise News Network ─────────────────────────
 
-        // Headlines waiting their turn on the ticker. The bar is shown only while there is
-        // one to read: it drops in, each headline crosses once, and it goes away again.
+        // Headlines waiting their turn on the ticker, which runs only while the ENN television is
+        // switched off (EnnTelevision.Enabled). The bar is shown only while there is one to read:
+        // it drops in, each headline crosses once, and it goes away again.
         private readonly Queue<string> _newsQueue = new Queue<string>();
         private bool _newsPlaying;
         // The pace of the crawl. 150 was too fast to read; about 100 is a comfortable
@@ -2850,8 +2855,9 @@ namespace EmpireGame
 
         /// <summary>
         /// Collects what has happened since last time, has the news desk write it up, logs
-        /// each headline and starts the ticker. Called wherever the engine's own messages
-        /// are drained, and after a fight of the player's own.
+        /// each story's one-line headline and puts the stories on the television, or on the ticker
+        /// when the television is off. Called wherever the engine's own messages are drained, and
+        /// after a fight of the player's own.
         /// </summary>
         private void ShowNews()
         {
@@ -2873,13 +2879,56 @@ namespace EmpireGame
             }
             game.GatherNews(0);
 
-            foreach (string headline in NewsDesk.Compose(game, 0))
-            {
-                _newsQueue.Enqueue(headline);
-                AddMessage($"📻 {headline}", MessageType.Info);
-            }
+            foreach (NewsStory story in NewsDesk.Compose(game, 0))
+                Broadcast(story);
             foreach (NewsEvent item in held) game.News.Enqueue(item);
+        }
+
+        // One story: into the log as its one line, as always, and on air on whichever ENN is showing
+        private void Broadcast(NewsStory story)
+        {
+            string headline = story.ToString();
+            AddMessage($"📻 {headline}", MessageType.Info);
+            if (EnnTelevision.Enabled)
+            {
+                Television.Play(story);
+                return;
+            }
+            _newsQueue.Enqueue(headline);
             if (!_newsPlaying) PlayNextHeadline();
+        }
+
+        /// <summary>
+        /// Shows the ENN television, or the ticker, as the setting says. Switching to one puts the other away with
+        /// anything it still had waiting, which is all in the message log.
+        /// </summary>
+        private void ApplyTelevision()
+        {
+            Television.Visibility = EnnTelevision.Enabled ? Visibility.Visible : Visibility.Collapsed;
+            if (EnnTelevision.Enabled)
+            {
+                _newsQueue.Clear();
+                _newsPlaying = false;
+                NewsTextShift.BeginAnimation(TranslateTransform.XProperty, null);
+                NewsBarShift.BeginAnimation(TranslateTransform.YProperty, null);
+                NewsBar.Visibility = Visibility.Collapsed;
+            }
+            else
+                Television.Clear();
+            ToggleTelevisionButton.Content = IconLabel("Wave", EnnTelevision.Enabled ? "Ticker" : "TV");
+        }
+
+        /// <summary>
+        /// The ENN television or the ticker. A preference like the art style, so it is written to the Start form's
+        /// remembered choices beside it (StartChoices) and the next game opens the same way.
+        /// </summary>
+        private void ToggleTelevisionButton_Click(object sender, RoutedEventArgs e)
+        {
+            EnnTelevision.Enabled = !EnnTelevision.Enabled;
+            StartChoices remembered = StartChoices.Load();
+            remembered.EnnTelevision = EnnTelevision.Enabled;
+            remembered.Save();
+            ApplyTelevision();
         }
 
         /// <summary>
@@ -2914,13 +2963,8 @@ namespace EmpireGame
             }
         }
 
-        /// <summary>Puts one headline on the ticker and in the log, as ShowNews does for the day's news.</summary>
-        private void Announce(string headline)
-        {
-            _newsQueue.Enqueue(headline);
-            AddMessage($"📻 {headline}", MessageType.Info);
-            if (!_newsPlaying) PlayNextHeadline();
-        }
+        /// <summary>Puts one headline on air and in the log, as ShowNews does for the day's news: the anchor reads it.</summary>
+        private void Announce(string headline) => Broadcast(NewsStory.Read(headline));
 
         private void PlayNextHeadline()
         {
@@ -2966,12 +3010,20 @@ namespace EmpireGame
             e.Handled = true;
         }
 
-        /// <summary>Developer aid for the render-preview switch: the bar with a headline in it, standing still.</summary>
+        /// <summary>Developer aid for the render-preview switch: a headline on the television, or on the ticker, standing still.</summary>
         internal void ShowNewsStill(string headline)
         {
+            if (EnnTelevision.Enabled)
+            {
+                Television.ShowStill(NewsStory.Read(headline), 0);
+                return;
+            }
             NewsText.Text = headline;
             NewsBar.Visibility = Visibility.Visible;
         }
+
+        /// <summary>The television, for the render-preview switch's stills of it in place.</summary>
+        internal EnnTelevision PreviewTelevision => Television;
 
         // The unit's home and what it costs to keep (Upkeep), with the two things a player
         // can do about a unit that costs too much: rehome it, or disband it.
@@ -6591,6 +6643,7 @@ namespace EmpireGame
             icbmToFire = null;
             icbmSite = null;
             icbmTarget = null;
+            Television.Clear();
 
             gameSettings = loaded.Settings;
             game = loaded.Game;
@@ -8389,6 +8442,7 @@ namespace EmpireGame
             ToggleResourcesButton.Content = IconLabel("Pick", "Resources");
             ToggleMinimapButton.Content = IconLabel("Satellite", "Map");
             ToggleArtButton.Content = IconLabel("Flag", Art.IsPixel ? "Classic" : "Pixel");
+            ToggleTelevisionButton.Content = IconLabel("Wave", EnnTelevision.Enabled ? "Ticker" : "TV");
         }
 
         // The breakdown behind the resource chips: what earns and what costs, line by line. Changes nothing.

@@ -157,6 +157,8 @@
                                 Click="ToggleResourcesButton_Click" ToolTip="Mark every resource you have seen, large and above any unit standing on it"/>
                         <Button x:Name="ToggleMinimapButton" Content="Map" Height="30" Padding="10,0" Margin="0,2,8,2"
                                 Click="ToggleMinimapButton_Click" ToolTip="Show or hide the minimap"/>
+                        <Button x:Name="ToggleTelevisionButton" Content="Ticker" Height="30" Padding="10,0" Margin="0,2,8,2"
+                                Click="ToggleTelevisionButton_Click" ToolTip="Show ENN's news on the television at the top left, or on the scrolling ticker"/>
                         <Button x:Name="ToggleArtButton" Content="Pixel" Height="30" Padding="10,0" Margin="0,2,8,2"
                                 Click="ToggleArtButton_Click" ToolTip="Switch between the classic pictures and pixel art"/>
                     <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
@@ -188,8 +190,8 @@
                 <StackPanel x:Name="TileHintContent" Orientation="Horizontal"/>
             </Border>
 
-            <!-- Enterprise News Network: drops over the top of the map when there is news,
-                 scrolls the headline across once, and goes away. Not shown otherwise. -->
+            <!-- Enterprise News Network's ticker, used only while the ENN television is switched off: drops over
+                 the top of the map when there is news, scrolls the headline across once, and goes away. -->
             <Border x:Name="NewsBar" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Top" Height="32" Panel.ZIndex="50"
                     Background="#F20D1320" BorderBrush="#C0392B" BorderThickness="0,0,0,2" Cursor="Hand" ClipToBounds="True"
                     MouseLeftButtonDown="NewsBar_MouseLeftButtonDown" ToolTip="Click to dismiss. Every headline is also in the message log.">
@@ -241,8 +243,15 @@
                 </StackPanel>
             </Border>
 
+            <!-- The top left of the map: the ENN television, then the bombing and patrol panels beside it rather
+                 than under it. One row, so whichever is open moves along when the television is folded or off.
+                 The row has no background, so the map between and below them still takes clicks; only the
+                 television and the panels themselves do. -->
+            <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <local:EnnTelevision x:Name="Television" Margin="12,12,0,0"/>
+
             <!-- Bomber Mission Panel -->
-            <Border Grid.Row="1" x:Name="BomberMissionPanel" Visibility="Collapsed"
+            <Border x:Name="BomberMissionPanel" Visibility="Collapsed"
                    Background="#EE0d1b2e" BorderBrush="Orange" BorderThickness="2"
                    HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20"
                    Padding="14" CornerRadius="6">
@@ -281,7 +290,7 @@
             </Border>
 
             <!-- Patrol Setup Panel -->
-            <Border Grid.Row="1" x:Name="PatrolSetupPanel" Visibility="Collapsed"
+            <Border x:Name="PatrolSetupPanel" Visibility="Collapsed"
                    Background="#DD16213e" BorderBrush="Cyan" BorderThickness="3"
                    HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20"
                    Padding="15" CornerRadius="5">
@@ -295,6 +304,7 @@
                     <Button Content="Cancel" Click="CancelPatrolButton_Click"/>
                 </StackPanel>
             </Border>
+            </StackPanel>
         </Grid>
 
         <!-- RIGHT COLUMN: unit/structure info, which scrolls, above the turn controls, which do not.
