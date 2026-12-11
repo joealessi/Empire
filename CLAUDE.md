@@ -52,7 +52,13 @@ The AI ferries through `AIController.HandleFerrying`: it numbers the land masses
 
 **Map navigation.** All zooming goes through `MainWindow.SetZoom`, which rebuilds the renderer for the new tile size and then restores the scroll position so the map point under the anchor (the pointer for the wheel, the viewport centre otherwise) stays put; it refuses to zoom while a unit is sliding or an AI replay is running, because elements on the effects layer are placed in pixels of the current tile size. The mouse wheel zooms (it no longer scrolls), the middle button drags the map, and so does the left button once the pointer has moved `DragThreshold` (6 px) with it held, and the arrow keys scroll three tiles. Because of that drag, a left click on the map acts when the button comes *up* without a drag (`MapScrollViewer_PreviewMouseUp` → `HandleMapLeftClick`); `MapCanvas` has no `MouseLeftButtonDown` handler, and giving it one again would make every drag start by selecting, moving or attacking. The minimap (`MapRenderer.RenderMinimap`, two pixels a tile, redrawn with every `RenderMap`) shows what the player knows of the map; `UpdateMinimapViewport` keeps its white box in step with the scroll position, and clicking or dragging on it re-centres the view. The map is still one bitmap of the whole map: at 150×150 tiles and 64 px that is about 350 MB, and drawing only the visible part remains undone.
 
-**Hover strip and clickable log.** `MainWindow.UpdateTileHint` fills a strip at the bottom-left of the map with what is under the pointer (terrain, cost for the selected unit to enter, the defender's combat bonus, resource, owner, structure, units), limited to what the player can see; an enemy spy in disguise is named as the Army it appears to be. The terrain bonus shown is `Game.GetTerrainDefenseBonus`, the one combat uses; `Tile.GetDefenseBonus` returns percentages that no fight reads, so do not show it. `MessageLog` records the first `(x,y)` in a message as its `Location`, and clicking such a message in the log centres the map there.
+**Resources toggle** (top bar, off by default; `MapRenderer.ShowResources`). Every resource the player has seen,
+explored tiles included (fainter), gets a frame in the resource's colour and a badge in the top-right corner (a
+dark disc, a rim in that colour, the icon), drawn after the units so a unit on a deposit no longer hides it.
+Uranium only with High Technology. The badge stays inside its tile (`DrawResourceHighlight`). The always-on small
+icon is unchanged.
+
+**Hover strip and clickable log.**`MainWindow.UpdateTileHint` fills a strip at the bottom-left of the map with what is under the pointer (terrain, cost for the selected unit to enter, the defender's combat bonus, resource, owner, structure, units), limited to what the player can see; an enemy spy in disguise is named as the Army it appears to be. The terrain bonus shown is `Game.GetTerrainDefenseBonus`, the one combat uses; `Tile.GetDefenseBonus` returns percentages that no fight reads, so do not show it. `MessageLog` records the first `(x,y)` in a message as its `Location`, and clicking such a message in the log centres the map there.
 
 **Keyboard shortcuts** (`MainWindow.HandleCommandKey`, table in `UnitCommandKeys`). A shortcut raises `Click` on the button it stands for, and only when that button is visible and enabled, so a key can never do what the mouse could not and each command keeps one implementation. Add a shortcut by adding a row to the table; the tooltip and the F1 list are built from it. Space (Next Unit) is taken in `Window_PreviewKeyDown`, ahead of the focused control, because a focused button would otherwise treat Space as a click on itself. Keys are ignored while focus is in a text box or combo box.
 
@@ -255,8 +261,15 @@ roll, as before); at `Unit.EliteAt` (6) it is elite and `Attack` and `Defense` a
 player breaks off calls `CombatResult.UndoPromotions`, which must undo anything a promotion changes.
 
 **Supply lines**: a mine pays only while `IsConnected` (a land route to one of its owner's bases or cities, with
-no enemy sapper *disrupting* on it; an enemy unit merely standing on the route does not cut it) and while the
-structure at the far end is not under full siege. `Game.SupplyLinesThrough(tile, viewer)` lists the lines
+no enemy sapper *disrupting* on it; an enemy unit merely standing on the route does not cut it, by the player's
+decision: cutting a line is a sapper's job) and while the structure at the far end is not under full siege.
+`Game.SupplyBlocker(mine)` is the one rule for what blocks a line; `UpdateSupplyLines` sets `IsConnected` from it
+each round, and the map asks it live. Every player's lines are drawn (`MainWindow.RenderMineOverlays`): your own
+whole, another's only stretch by stretch where you can see the ground, in the owner's colour, dashed while blocked,
+with a red ring on the blocking sapper. (Only the human's own lines used to be drawn.) The AI treats a blocked line
+of its own as a medium priority (`AIController.FindSupplyBlockerToClear`, after recapturing lost structures and
+before the playstyle's plans): armed land units within `BlockerSearchRadius` (10) go for a blocker they can see,
+at most `HuntersPerBlocker` (2) per blocker a turn.`Game.SupplyLinesThrough(tile, viewer)` lists the lines
 crossing a tile that a player knows about (their own, and those of enemy mines they can see) with destination,
 cause of a cut and whether it is delivering; the tile panel and the hover strip show it.
 

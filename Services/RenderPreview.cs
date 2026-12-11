@@ -78,6 +78,13 @@ namespace EmpireGame
             game.Map.RefreshRoadSummary();
 
             Save(new MapRenderer(game, 32, ArtStyle.Classic).RenderMap(game.Players[0]), Path.Combine(folder, "roads_classic_32.png"));
+
+            // The Resources toggle on the same map, both styles
+            Game marked = BuildSampleGame();
+            marked.Players[0].HasHighTechnology = true;
+            Save(new MapRenderer(marked, 32, ArtStyle.Classic) { ShowResources = true }.RenderMap(marked.Players[0]), Path.Combine(folder, "resources_classic_32.png"));
+            if (PixelArt.Available)
+                Save(new MapRenderer(marked, 32, ArtStyle.Pixel) { ShowResources = true }.RenderMap(marked.Players[0]), Path.Combine(folder, "resources_pixel_32.png"));
             if (!PixelArt.Available) return;
             foreach (int tileSize in new[] { 16, 32, 64 })
                 Save(new MapRenderer(game, tileSize, ArtStyle.Pixel).RenderMap(game.Players[0]), Path.Combine(folder, $"roads_pixel_{tileSize}.png"));

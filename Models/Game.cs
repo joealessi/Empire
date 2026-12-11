@@ -2779,7 +2779,7 @@ public class Game
         public Structure Destination;
 
         /// <summary>The enemy sapper disrupting the line, if that is why it is cut.</summary>
-        public Unit CutBy;
+        public Unit? CutBy;
 
         /// <summary>The destination is under full siege, so nothing is delivered though the line is whole.</summary>
         public bool DestinationBesieged;
@@ -2817,9 +2817,29 @@ public class Game
         info.Destination = Map.GetTile(mine.SupplyPath[mine.SupplyPath.Count - 1])?.Structure;
         info.DestinationBesieged = info.Destination != null && info.Destination.IsUnderFullSiege;
         if (!mine.IsConnected)
-            info.CutBy = Players.Where(p => p.PlayerId != mine.OwnerId).SelectMany(p => p.Units)
-                                .FirstOrDefault(u => u.IsDisruptingSupply && mine.SupplyPath.Contains(u.Position));
+            info.CutBy = SupplyBlocker(mine);
         return info;
+    }
+
+    /// <summary>
+    /// The enemy sapper blocking a mine's supply line, or null. Only a sapper set to disrupt the line
+    /// (IsDisruptingSupply) blocks it; any other enemy unit may stand on it and change nothing. This is
+    /// the player's rule, kept on purpose: cutting a line is a sapper's job. Asked live, so the map shows a
+    /// block the moment it happens; income reads IsConnected, which UpdateSupplyLines sets from this at the
+    /// start of each round.
+    /// </summary>
+    public Unit? SupplyBlocker(Mine mine)
+    {
+        if (mine.SupplyPath == null || mine.SupplyPath.Count == 0) return null;
+        foreach (TilePosition at in mine.SupplyPath)
+        {
+            Tile tile = Map.GetTile(at);
+            if (tile == null) continue;
+            foreach (Unit unit in tile.Units)
+                if (unit.OwnerId != mine.OwnerId && unit.IsDisruptingSupply)
+                    return unit;
+        }
+        return null;
     }
 
     public void UpdateSupplyLines()
@@ -2832,11 +2852,7 @@ public class Game
         foreach (var m in mines)
         {
             if (m.SupplyPath == null || m.SupplyPath.Count == 0) { m.IsConnected = false; continue; }
-            var pathSet = new HashSet<TilePosition>(m.SupplyPath);
-            bool cut = Players.Where(p => p.PlayerId != m.OwnerId)
-                              .SelectMany(p => p.Units)
-                              .Any(u => u.IsDisruptingSupply && pathSet.Contains(u.Position));
-            m.IsConnected = !cut;
+            m.IsConnected = SupplyBlocker(m) == null;
         }
 
         // Auto-stop disrupting sappers not on any enemy mine's path.

@@ -164,7 +164,7 @@ namespace EmpireGame
 
             GenerateMap();
 
-            mapRenderer = new MapRenderer(game, TILE_SIZE) { ShowGrid = showGrid };
+            mapRenderer = new MapRenderer(game, TILE_SIZE) { ShowGrid = showGrid, ShowResources = showResources };
             _effectsLayer?.Children.Clear(); // nothing left playing from a previous game
             _slidingUnit = null;
             _slidingVisual = null;
@@ -1865,6 +1865,22 @@ namespace EmpireGame
             QueueGlyphPass();
         }
 
+        // The Resources toggle: off by default, so the map looks as it always has until asked
+        private bool showResources;
+
+        /// <summary>
+        /// Marks every resource the player has seen (not those still in the fog) with a large badge and a frame
+        /// in its colour, drawn above any unit standing there. The icon on its own was small and hid under units.
+        /// </summary>
+        private void ToggleResourcesButton_Click(object sender, RoutedEventArgs e)
+        {
+            showResources = !showResources;
+            if (mapRenderer != null) mapRenderer.ShowResources = showResources;
+            ToggleResourcesButton.Style = showResources ? (Style)FindResource("AccentButton") : null;
+            PixelTheme.Apply(ToggleResourcesButton);
+            RenderMap();
+        }
+
         private void ToggleGridButton_Click(object sender, RoutedEventArgs e)
         {
             showGrid = !showGrid;
@@ -1884,41 +1900,70 @@ namespace EmpireGame
 
         // Draws mine markers and (when enabled) supply lines in the owner's player color
         // — solid when connected, dashed when the line is cut.
+        /// <summary>
+        /// Supply lines, every player's, in the owner's colour: solid while delivering, dashed while blocked
+        /// (Game.SupplyBlocker, asked live so a block shows the moment it happens), with a red ring on the unit
+        /// blocking it. Your own lines are drawn whole; another player's only where you can see the ground,
+        /// stretch by stretch, so the fog hides what it should. Only your own used to be drawn at all.
+        /// </summary>
         private void RenderMineOverlays(Player humanPlayer)
         {
+            if (!showSupplyLines) return;
             double half = TILE_SIZE / 2.0;
+            bool Seen(TilePosition at) => humanPlayer.FogOfWar.TryGetValue(at, out var vis) && vis == VisibilityLevel.Visible;
+            System.Windows.Point Centre(TilePosition at) => new System.Windows.Point(at.X * TILE_SIZE + half, at.Y * TILE_SIZE + half);
+
             foreach (var p in game.Players)
             {
-                foreach (var s in p.Structures)
+                foreach (Mine mine in p.Structures.OfType<Mine>())
                 {
-                    if (!(s is Mine mine)) continue;
+                    if (mine.SupplyPath == null || mine.SupplyPath.Count < 2) continue;
+                    bool own = mine.OwnerId == humanPlayer.PlayerId;
+                    Unit? blocker = game.SupplyBlocker(mine);
+                    bool blocked = blocker != null || !mine.IsConnected;
 
-                    bool ownedByHuman = mine.OwnerId == humanPlayer.PlayerId;
-                    bool visible = humanPlayer.FogOfWar.TryGetValue(mine.Position, out var vis) &&
-                                   vis == VisibilityLevel.Visible;
-                    if (!ownedByHuman && !visible) continue;
-
-                    // Supply line for the human's own mines, in the owner's player color
-                    // (solid when connected, dashed when cut).
-                    if (showSupplyLines && ownedByHuman && mine.SupplyPath != null && mine.SupplyPath.Count > 1)
+                    // One polyline for each unbroken stretch the player may see
+                    System.Windows.Shapes.Polyline? stretch = null;
+                    for (int i = 0; i < mine.SupplyPath.Count; i++)
                     {
-                        var poly = new System.Windows.Shapes.Polyline
+                        TilePosition at = mine.SupplyPath[i];
+                        bool show = own || (Seen(at) && (i == 0 || Seen(mine.SupplyPath[i - 1]) || (i + 1 < mine.SupplyPath.Count && Seen(mine.SupplyPath[i + 1]))));
+                        if (!show) { stretch = null; continue; }
+                        if (stretch == null)
                         {
-                            Stroke = GetPlayerBrush(mine.OwnerId),
-                            StrokeThickness = 2,
-                            Opacity = 0.9,
-                            IsHitTestVisible = false
-                        };
-                        if (!mine.IsConnected)
-                            poly.StrokeDashArray = new System.Windows.Media.DoubleCollection { 3, 3 };
-                        foreach (var pt in mine.SupplyPath)
-                            poly.Points.Add(new System.Windows.Point(pt.X * TILE_SIZE + half, pt.Y * TILE_SIZE + half));
-                        Canvas.SetZIndex(poly, 11);
-                        _overlayLayer.Children.Add(poly);
+                            stretch = new System.Windows.Shapes.Polyline
+                            {
+                                Stroke = GetPlayerBrush(mine.OwnerId),
+                                StrokeThickness = own ? 2 : 1.6,
+                                Opacity = own ? 0.9 : 0.75,
+                                IsHitTestVisible = false
+                            };
+                            if (blocked) stretch.StrokeDashArray = new System.Windows.Media.DoubleCollection { 3, 3 };
+                            Canvas.SetZIndex(stretch, 11);
+                            _overlayLayer.Children.Add(stretch);
+                        }
+                        stretch.Points.Add(Centre(at));
                     }
 
-                    // The mine itself is drawn by MapRenderer (DrawMineEmblem); only the
-                    // supply line is an overlay.
+                    // The unit blocking it, if the player can see it there
+                    if (blocker != null && (own || Seen(blocker.Position)) && Seen(blocker.Position) && !game.IsHiddenFrom(blocker, humanPlayer.PlayerId))
+                    {
+                        double size = TILE_SIZE * 0.9;
+                        var ring = new System.Windows.Shapes.Ellipse
+                        {
+                            Width = size,
+                            Height = size,
+                            Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(255, 70, 70)),
+                            StrokeThickness = Math.Max(1.5, TILE_SIZE / 14.0),
+                            StrokeDashArray = new System.Windows.Media.DoubleCollection { 2, 1.5 },
+                            IsHitTestVisible = false,
+                            ToolTip = null
+                        };
+                        Canvas.SetLeft(ring, blocker.Position.X * TILE_SIZE + half - size / 2);
+                        Canvas.SetTop(ring, blocker.Position.Y * TILE_SIZE + half - size / 2);
+                        Canvas.SetZIndex(ring, 12);
+                        _overlayLayer.Children.Add(ring);
+                    }
                 }
             }
         }
@@ -6388,7 +6433,7 @@ namespace EmpireGame
             foreach (GameMessage message in loaded.Messages)
                 messageLog.Items.Add(message);
 
-            mapRenderer = new MapRenderer(game, TILE_SIZE) { ShowGrid = showGrid };
+            mapRenderer = new MapRenderer(game, TILE_SIZE) { ShowGrid = showGrid, ShowResources = showResources };
             _effectsLayer?.Children.Clear();
             _slidingUnit = null;
             _slidingVisual = null;
@@ -7724,7 +7769,7 @@ namespace EmpireGame
 
         private void RecreateMapRenderer()
         {
-            mapRenderer = new MapRenderer(game, TILE_SIZE) { ShowGrid = showGrid };
+            mapRenderer = new MapRenderer(game, TILE_SIZE) { ShowGrid = showGrid, ShowResources = showResources };
         }
 
         public class SatelliteProductionOrder : UnitProductionOrder
