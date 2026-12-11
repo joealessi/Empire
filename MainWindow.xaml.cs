@@ -4131,8 +4131,6 @@ namespace EmpireGame
                     {
                         if (u is Fighter f && f.OwnerId == bomber.OwnerId)
                         { _availableEscortUnits.Add(f); AvailableEscortsList.Items.Add($"Fighter (map {p.X},{p.Y}) Fuel:{f.Fuel}"); }
-                        if (u is Tanker t && t.OwnerId == bomber.OwnerId)
-                        { AvailableTankerText.Text = $"Tanker @ ({p.X},{p.Y})"; IncludeTankerCheckbox.IsEnabled = true; }
                     }
 
                     // Fighters in an airport at this tile's structure
@@ -4148,10 +4146,18 @@ namespace EmpireGame
                         {
                             if (u is Fighter f && f.OwnerId == bomber.OwnerId)
                             { _availableEscortUnits.Add(f); AvailableEscortsList.Items.Add($"Fighter (hangar {structName}) Fuel:{f.Fuel}"); }
-                            if (u is Tanker t && t.OwnerId == bomber.OwnerId && IncludeTankerCheckbox.IsEnabled == false)
-                            { AvailableTankerText.Text = $"Tanker in {structName}"; IncludeTankerCheckbox.IsEnabled = true; }
                         }
                 }
+
+            // The tanker: found by the same rule the launch uses (Game.FindMissionTanker), so the choice is offered
+            // only when a tanker will really go
+            if (game.FindMissionTanker(bomber) is Tanker offered)
+            {
+                AvailableTankerText.Text = offered.Position.X >= 0
+                    ? $"Tanker @ ({offered.Position.X},{offered.Position.Y})"
+                    : $"Tanker in {game.CurrentPlayer.Structures.FirstOrDefault(s => s.StructureId == offered.HomeBaseId)?.GetName() ?? "an airport"}";
+                IncludeTankerCheckbox.IsEnabled = true;
+            }
         }
 
         private TilePosition FindAdjacentEmptyTile(TilePosition centerPos, Unit unitToPlace)
@@ -6256,19 +6262,26 @@ namespace EmpireGame
                 escort.Position = new TilePosition(-1, -1);
             }
 
-            // Include tanker if selected — also pull it off the map/hangar
-            order.HasTanker = hasTankerChecked;
-            if (order.HasTanker)
+            // Include tanker if selected: the one Game.FindMissionTanker offered, taken off the map or out of its
+            // hangar like an escort. With none to take, the run goes without one (Game.TankerAloft).
+            Tanker? tanker = hasTankerChecked ? game.FindMissionTanker(bomberForMission) : null;
+            order.HasTanker = tanker != null;
+            if (tanker != null)
             {
-                Unit tanker = FindNearbyTanker(bomberForMission);
-                if (tanker != null)
+                order.TankerUnit = tanker;
+                game.Map.GetTile(tanker.Position)?.Units.Remove(tanker);
+                game.CancelAutomaticOrders(tanker);
+                if (tanker.HomeBaseId != -1)
                 {
-                    order.TankerUnit = tanker;
-                    game.Map.GetTile(tanker.Position)?.Units.Remove(tanker);
-                    game.CancelAutomaticOrders(tanker);
-                    tanker.Position = new TilePosition(-1, -1); // in formation, off-map
+                    var hangarOf = game.CurrentPlayer.Structures.FirstOrDefault(s => s.StructureId == tanker.HomeBaseId);
+                    if (hangarOf is Base tb) tb.Airport.Remove(tanker);
+                    else if (hangarOf is City tc) tc.Airport.Remove(tanker);
+                    tanker.HomeBaseId = -1;
                 }
+                tanker.Position = new TilePosition(-1, -1); // in formation, off-map
             }
+            else if (hasTankerChecked)
+                AddMessage("No tanker is beside the bomber any more: the run goes without one.", MessageType.Warning);
 
             game.AddAutomaticOrder(order);
 
@@ -6285,20 +6298,6 @@ namespace EmpireGame
             MapCanvas.Cursor = Cursors.Arrow;
             BomberMissionPanel.Visibility = Visibility.Collapsed;
             RenderMap();
-        }
-
-        private Unit FindNearbyTanker(Bomber bomber)
-        {
-            for (int dx = -1; dx <= 1; dx++)
-                for (int dy = -1; dy <= 1; dy++)
-                {
-                    var p = new TilePosition(bomber.Position.X + dx, bomber.Position.Y + dy);
-                    if (!game.Map.IsValidPosition(p)) continue;
-                    var t = game.Map.GetTile(p).Units
-                        .FirstOrDefault(u => u is Tanker && u.OwnerId == bomber.OwnerId);
-                    if (t != null) return t;
-                }
-            return null;
         }
 
         private void ClearReticle()

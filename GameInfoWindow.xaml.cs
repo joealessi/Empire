@@ -126,23 +126,25 @@ namespace EmpireGame
             }
         }
 
+        // Each note states the rule as the engine applies it. Writing the wiki for v0.75 found ten that claimed more
+        // than the code does ("intercepts air units", "can infiltrate", "invisible"); keep them to what is true.
         private static string GetUnitNotes(Unit unit) => unit switch
         {
-            Artillery  a => $"Ranged attack (range {a.AttackRange}), no counter-attack",
-            Submarine  _  => "Can submerge (invisible to enemies) — requires 1 ☢️",
-            Bomber     b => $"Bombing runs, fuel {b.MaxFuel} turns (~{Bomber.EffectiveRangeTiles(b, false)} tiles out and back)",
-            Fighter    f => $"Intercepts air units, fuel {f.MaxFuel} turns",
-            Tanker     t => $"Refuels air units in flight, fuel {t.MaxFuel} turns",
+            Artillery  a => $"Fires from up to {a.AttackRange} squares away with no return fire; next to its target it fights normally",
+            Submarine  _  => $"Can submerge, hidden from enemies, but seen by any enemy unit, city or base beside it and by a destroyer within {Game.SonarRange} — requires 1 ☢️",
+            Bomber     b => $"Bombing runs, fuel {b.MaxFuel} turns: reaches ~{Bomber.EffectiveRangeTiles(b, false)} tiles out, ~{Bomber.EffectiveRangeTiles(b, true)} with a tanker",
+            Fighter    f => $"+5 against bombers; escorts a bomber's run; fuel {f.MaxFuel} turns",
+            Tanker     t => $"Joins a bomber's run and refuels the bomber and its escorts each round; fuel {t.MaxFuel} turns",
             Transport  t => $"Carries up to {t.Capacity} land units",
             Carrier    c => $"Carries up to {c.Capacity} aircraft",
             Sapper     _ => "Builds bases & bridges, disrupts supply lines",
             Miner      _ => "Builds mines on resource tiles",
-            Spy        _ => "Can infiltrate enemy structures",
-            AntiAircraft _ => "Bonus attack vs air units",
+            Spy        _ => "Looks like an Army to other players until it attacks",
+            AntiAircraft _ => "+8 against aircraft, attacking or attacked",
             OrbitingSatellite o   => $"Vision radius {o.VisionRadius}, orbiting — requires 1 ☢️",
             GeosynchronousSatellite g => $"Vision radius {g.VisionRadius}, fixed position — requires 1 ☢️",
             ASATSatellite a => $"Polar orbit; destroys an enemy satellite within {ASATSatellite.InterceptRange} — requires 2 ☢️",
-            OrbitalStation s => $"Vision radius {s.VisionRadius}, orbiting; docks shuttles with troops aboard — requires 2 ☢️",
+            OrbitalStation s => $"Vision radius {s.VisionRadius}, orbiting; docks shuttles with troops aboard — High Technology, 2 ☢️",
             CommsSatellite c => $"Vision radius {c.VisionRadius}, fixed position; protects your supply lines within {CommsSatellite.FootprintRadius} from sappers and gives your units there +1 vision — requires 1 ☢️",
             MissileDefenceSatellite m => $"Vision radius {m.VisionRadius}, fixed position; intercepts {MissileDefenceSatellite.InterceptChance * 100:0}% of enemy ICBMs within {MissileDefenceSatellite.FootprintRadius} — requires 1 ☢️",
             Shuttle    _ => "Carries 2 land units to your orbital station, then lands them anywhere",
@@ -173,9 +175,9 @@ namespace EmpireGame
                     ? $"+{(int)def.YieldPerTurn}/turn"
                     : $"+{def.YieldPerTurn:0.##}/turn";
                 string note = def.Type == ResourceType.Uranium
-                    ? "☢️ Hidden until High Technology civic. Required by Submarines & Satellites."
+                    ? "☢️ Hidden until High Technology civic. Needed for submarines, satellites, the orbital station, ICBMs, the hydrogen bomb and High Technology 2."
                     : def.Type == ResourceType.Oil
-                        ? "Required by naval & air units. Also used for High Technology civic."
+                        ? "Needed for most ships (not patrol boats), all aircraft, satellites, shuttles and ICBMs, and for High Technology. Machines built with oil also burn it as upkeep."
                         : "Required by armoured & industrial units.";
 
                 ResourcesPanel.Children.Add(MakeTableRow(ResCols, alt,

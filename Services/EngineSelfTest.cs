@@ -57,6 +57,7 @@ namespace EmpireGame
             Section("Bombs hit by the size of the target", BombsHitByTargetSize);
             Section("Guns against walls", GunsAgainstWalls);
             Section("Suicide missions are spotted before take-off", MissionFuelWarnings);
+            Section("A bombing run is refuelled only by a tanker that really flies", MissionTanker);
             Section("The hydrogen bomb", HydrogenBombRules);
             Section("Upkeep and homes", UpkeepAndHomes);
             Section("The AI lives within its means", AiLivesWithinItsMeans);
@@ -984,7 +985,11 @@ namespace EmpireGame
             thirsty.Fuel = 2;
             var wing = new Fighter { UnitId = tanked.NextUnitId(), OwnerId = 0, Position = new TilePosition(-1, -1), HomeBaseId = -1, Fuel = 1 };
             tanked.Players[0].Units.Add(wing);
-            var run = new AutomaticOrder(thirsty, far, AutomaticOrderType.BombingRun) { HasTanker = true };
+            // A real tanker in formation, off the map as the launch leaves it. This check used to set HasTanker with no
+            // tanker at all, which is the free-refuelling bug Game.TankerAloft now refuses.
+            var fuelTanker = new Tanker { UnitId = tanked.NextUnitId(), OwnerId = 0, Position = new TilePosition(-1, -1), HomeBaseId = -1 };
+            tanked.Players[0].Units.Add(fuelTanker);
+            var run = new AutomaticOrder(thirsty, far, AutomaticOrderType.BombingRun) { HasTanker = true, TankerUnit = fuelTanker };
             run.Escorts.Add(wing);
             tanked.AddAutomaticOrder(run);
             RunOrders(tanked);
@@ -3416,6 +3421,36 @@ namespace EmpireGame
             Check(stray.Life <= 0 && !lost.Players[0].Units.Contains(stray), "(a Fighter left in the air with no orders still runs out of fuel)");
             Check(said.Any(m => m.Contains("fuel for this round only") && m.Contains("(10,3)")), "the player is warned the round before, with where it is");
             Check(said.Any(m => m.Contains("ran out of fuel and crashed") && m.Contains("(10,3)")), "and is told when it crashes (it used to vanish without a word)");
+        }
+
+        private static void MissionTanker()
+        {
+            Game game = Plain(20, 12);
+            var bomber = Place(game, new Bomber(), 0, 5, 5);
+            var order = new AutomaticOrder(bomber, new TilePosition(15, 5), AutomaticOrderType.BombingRun) { HasTanker = true };
+            Check(!Game.TankerAloft(order), "a run that asked for a tanker but went without one is not refuelled (it used to be, every round)");
+            var tanker = Place(game, new Tanker(), 0, 6, 6);
+            order.TankerUnit = tanker;
+            Check(Game.TankerAloft(order), "with a live tanker flying it is");
+            tanker.Life = 0;
+            Check(!Game.TankerAloft(order), "and not once the tanker is lost");
+
+            // The tanker the launch takes is the one the screen offered: beside the bomber on the map, or in the airport
+            // of the owner's city or base beside it
+            Game near = Plain(20, 12);
+            var flier = Place(near, new Bomber(), 0, 5, 5);
+            Check(near.FindMissionTanker(flier) == null, "no tanker near the bomber: none is offered");
+            var far = Place(near, new Tanker(), 0, 8, 5);
+            var foreign = Place(near, new Tanker(), 1, 4, 4);
+            Check(near.FindMissionTanker(flier) == null, "a tanker three squares off, or another player's beside it, is not offered");
+            var city = (City)AddCity(near, 0, 6, 5);
+            var stored = new Tanker { UnitId = near.NextUnitId(), OwnerId = 0, Position = new TilePosition(-1, -1), HomeBaseId = city.StructureId };
+            near.Players[0].Units.Add(stored);
+            city.Airport.Add(stored);
+            Check(near.FindMissionTanker(flier) == stored,
+                "a tanker in the airport of the owner's city beside the bomber is found, so the launch takes it (it was left in the hangar)");
+            var beside = Place(near, new Tanker(), 0, 5, 6);
+            Check(near.FindMissionTanker(flier) == beside, "one on the map beside the bomber is taken first");
         }
 
         private static void AirPaths()
