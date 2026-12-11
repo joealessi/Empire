@@ -63,6 +63,7 @@ namespace EmpireGame
         {
             messageCallback = onMessage;
             MovesThisTurn.Clear();
+            blockerHunters.Clear();
             if (aiPlayer.Personality != null) playstyle = aiPlayer.Personality.Playstyle;
 
             SurveyLandmasses(aiPlayer);
@@ -629,6 +630,16 @@ namespace EmpireGame
                 return;
             }
 
+            // Clear an enemy sapper off one of our supply lines — medium priority, for every playstyle:
+            // after retaking what was lost, before the style's own plans. A blocked line pays nothing.
+            Unit? blocker = FindSupplyBlockerToClear(unit, aiPlayer);
+            if (blocker != null)
+            {
+                if (IsAdjacent(unit.Position, blocker.Position) && game.CanAttack(unit, blocker, out _)) ExecuteCombat(unit, blocker, aiPlayer);
+                else MoveToward(unit, blocker.Position, aiPlayer);
+                return;
+            }
+
             switch (playstyle)
             {
                 // ── Aggressive: go for the jugular ────────────────────────────────
@@ -713,6 +724,42 @@ namespace EmpireGame
                     break;
                 }
             }
+        }
+
+        // How many of our units are already on their way to each blocker this turn
+        private readonly Dictionary<Unit, int> blockerHunters = new Dictionary<Unit, int>();
+
+        /// <summary>The blockers this turn's units were sent after, and how many went for each (for the self-test).</summary>
+        internal IReadOnlyDictionary<Unit, int> BlockerHunters => blockerHunters;
+
+        /// <summary>How far a unit will go to clear a blocked supply line, and how many go for one blocker.</summary>
+        internal const int BlockerSearchRadius = 10, HuntersPerBlocker = 2;
+
+        /// <summary>
+        /// The enemy sapper blocking one of our supply lines that this unit should go for: the nearest one it
+        /// can attack, within <see cref="BlockerSearchRadius"/>, that has not already drawn
+        /// <see cref="HuntersPerBlocker"/> of our units this turn. Null for an unarmed unit, or when no line
+        /// is blocked within reach. Only blockers we can see count: the AI keeps to the fog like the player.
+        /// </summary>
+        private Unit? FindSupplyBlockerToClear(Unit unit, Player aiPlayer)
+        {
+            if (unit.Attack <= 0 || unit is Spy) return null;
+            Unit? best = null;
+            int bestDistance = int.MaxValue;
+            foreach (Mine mine in aiPlayer.Structures.OfType<Mine>())
+            {
+                Unit? blocker = game.SupplyBlocker(mine);
+                if (blocker == null || !IsVisible(blocker.Position, aiPlayer) || game.IsHiddenFrom(blocker, aiPlayer.PlayerId)) continue;
+                if (blockerHunters.TryGetValue(blocker, out int sent) && sent >= HuntersPerBlocker) continue;
+                if (!game.CanAttack(unit, blocker, out _)) continue;
+                int distance = Distance(unit.Position, blocker.Position);
+                if (distance > BlockerSearchRadius || distance >= bestDistance) continue;
+                best = blocker;
+                bestDistance = distance;
+            }
+            if (best != null)
+                blockerHunters[best] = (blockerHunters.TryGetValue(best, out int already) ? already : 0) + 1;
+            return best;
         }
 
         // ─── Defender: garrison home structures, respond to nearby threats ────────

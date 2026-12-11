@@ -28,6 +28,9 @@ namespace EmpireGame
         /// <summary>Draw the faint tile grid. Toggled from the map toolbar.</summary>
         public bool ShowGrid { get; set; } = true;
 
+        /// <summary>Mark every resource the viewer knows of with a large badge and a frame (the Resources toggle).</summary>
+        public bool ShowResources { get; set; }
+
         /// <summary>The style this renderer draws in, fixed when it is made: changing style rebuilds the
         /// renderer, as zooming does. Pixel falls back to Classic when the pixel art could not be read.</summary>
         public ArtStyle Style { get; }
@@ -550,6 +553,10 @@ namespace EmpireGame
                 }
             }
 
+            // The Resources toggle: every resource the viewer has seen, large and above whatever stands on it
+            if (ShowResources && visibility != VisibilityLevel.Hidden)
+                DrawResourceHighlight(pBackBuffer, stride, x, y, tile.Resource, visibility == VisibilityLevel.Explored);
+
             // Highlight selected unit or structure (yellow border)
             if (selectedUnit != null && selectedUnit.Position.Equals(tilePos) && !(hiddenUnits != null && hiddenUnits.Contains(selectedUnit)))
             {
@@ -626,6 +633,48 @@ namespace EmpireGame
                 p[1] = (byte)(p[1] * keep >> 8);
                 p[2] = (byte)(p[2] * keep >> 8);
             }
+        }
+
+        /// <summary>
+        /// A resource made hard to miss: a frame round the tile and a badge in its top-right corner, a dark disc
+        /// with a rim in the resource's own colour (gold yellow, steel silver, oil orange, uranium green) and its
+        /// icon, about half the tile across. Drawn after the units, so a unit standing on a deposit no longer hides
+        /// it. Explored tiles (seen before, not in view now) are shown too, fainter: resources do not move.
+        /// Uranium only with High Technology, as everywhere else. Kept inside the tile, as the partial redraw needs.
+        /// </summary>
+        private unsafe void DrawResourceHighlight(IntPtr pBackBuffer, int stride, int tileX, int tileY, ResourceType resource, bool explored)
+        {
+            if (!ResourceRegistry.IsMineable(resource) || (resource == ResourceType.Uranium && !_viewerHasHighTech)) return;
+            var definition = ResourceRegistry.Get(resource);
+            Color rim = (Color)ColorConverter.ConvertFromString(definition.ColorHex);
+            float alpha = explored ? 0.6f : 1f;
+            int x0 = tileX * tileSize, y0 = tileY * tileSize;
+
+            // The frame: two pixels in the resource's colour, inside the tile edge
+            int frame = Math.Max(1, tileSize / 16);
+            for (int i = 0; i < frame * 2 && i < tileSize / 4; i++)
+                FillRectBlend(pBackBuffer, stride, x0 + i, y0 + i, tileSize - 2 * i, 1, rim, alpha * 0.85f);
+            for (int i = 0; i < frame * 2 && i < tileSize / 4; i++)
+            {
+                FillRectBlend(pBackBuffer, stride, x0 + i, y0 + tileSize - 1 - i, tileSize - 2 * i, 1, rim, alpha * 0.85f);
+                FillRectBlend(pBackBuffer, stride, x0 + i, y0 + i, 1, tileSize - 2 * i, rim, alpha * 0.85f);
+                FillRectBlend(pBackBuffer, stride, x0 + tileSize - 1 - i, y0 + i, 1, tileSize - 2 * i, rim, alpha * 0.85f);
+            }
+
+            // The badge
+            float radius = Math.Max(5f, tileSize * 0.25f);
+            float cx = x0 + tileSize - radius - frame * 2, cy = y0 + radius + frame * 2;
+            FillDisc(pBackBuffer, stride, cx, cy, radius, Color.FromRgb(18, 22, 32), alpha * 0.92f);
+            DrawRing(pBackBuffer, stride, cx, cy, radius - 0.5f, Math.Max(1.5f, tileSize / 20f), rim, alpha);
+            BitmapSource icon = resource switch
+            {
+                ResourceType.Oil => oilIcon,
+                ResourceType.Uranium => uraniumIcon,
+                _ => steelIcon
+            };
+            int box = (int)(radius * 1.35f);
+            if (icon != null && box >= 4)
+                RenderSprite(pBackBuffer, stride, icon, (int)(cx - box / 2f), (int)(cy - box / 2f), box, box);
         }
 
         private unsafe void RenderResourceIcon(IntPtr pBackBuffer, int stride, int tileX, int tileY, ResourceType resource)

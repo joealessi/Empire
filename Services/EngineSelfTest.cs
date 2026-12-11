@@ -71,6 +71,8 @@ namespace EmpireGame
             Section("A resource under a city or base is the owner's", ResourceUnderStructure);
             Section("A route stops once for each new contact", SpottedOncePerContact);
             Section("Roads and highways", RoadsAndHighways);
+            Section("The AI clears sappers off its supply lines", AiClearsBlockedSupplyLines);
+            Section("The Resources toggle", ResourcesToggle);
 Section("Aircraft fly in a straight line", AirPaths);
             Section("Experience, veterans and elites", ExperienceRules);
             Section("Supply lines through a tile", SupplyLineInfoOnTiles);
@@ -2861,11 +2863,109 @@ Section("Aircraft fly in a straight line", AirPaths);
             sapper.IsDisruptingSupply = false;
             var bystander = Place(game, new Army(), 1, onLine.X, onLine.Y);
             game.UpdateSupplyLines();
-            Check(game.SupplyLinesThrough(onLine, me)[0].Delivering, "an enemy unit merely standing on the line does not cut it");
+            Check(game.SupplyLinesThrough(onLine, me)[0].Delivering && game.SupplyBlocker(mine) == null,
+                "an enemy unit merely standing on the line does not cut it: only a sapper sent to disrupt it does");
 
             city.IsUnderFullSiege = true;
             var besieged = game.SupplyLinesThrough(onLine, me)[0];
             Check(!besieged.Delivering && besieged.DestinationBesieged && besieged.CutBy == null, "a siege of the city at the far end stops delivery without cutting the line");
+        }
+
+        private static void AiClearsBlockedSupplyLines()
+        {
+            // An AI city at (2,2) and its steel mine at (9,2), the line between them along y=2. A Buildup AI
+            // would rather walk to an unclaimed resource (17,5) than fight; a blocked line comes first.
+            Game game = Plain(20, 7);
+            Player human = game.Players[0], ai = game.Players[1];
+            AddCity(game, 0, 18, 6);
+            AddCity(game, 1, 2, 2);
+            game.Map.GetTile(new TilePosition(9, 2)).Resource = ResourceType.Steel;
+            game.Map.GetTile(new TilePosition(17, 5)).Resource = ResourceType.Oil;
+            Mine mine = game.BuildMine(Place(game, new Miner(), 1, 9, 2), ai);
+            TilePosition onLine = mine.SupplyPath[mine.SupplyPath.Count / 2];
+            var sapper = Place(game, new Sapper(), 0, onLine.X, onLine.Y);
+            sapper.IsDisruptingSupply = true;
+            game.UpdateSupplyLines();
+            Check(game.SupplyBlocker(mine) == sapper && !mine.IsConnected, "a disrupting sapper blocks the AI's line");
+
+            var armies = new List<Army>();
+            for (int i = 0; i < 3; i++) armies.Add(Place(game, new Army(), 1, onLine.X - 1 + i, 6));
+            ai.Personality = new AIPersonality("Builder", AIPlaystyle.Buildup);
+            foreach (Player p in game.Players) p.UpdateVision(game.Map);
+            var before = armies.Select(a => Math.Max(Math.Abs(a.Position.X - onLine.X), Math.Abs(a.Position.Y - onLine.Y))).ToList();
+            game.CurrentPlayerIndex = 1;
+            var controller = new AIController(game);
+            controller.ExecuteAITurn(ai);
+
+            int Gap(Unit a) => Math.Max(Math.Abs(a.Position.X - onLine.X), Math.Abs(a.Position.Y - onLine.Y));
+            int closer = armies.Where((a, i) => a.Life > 0 && Gap(a) < before[i]).Count();
+            int sent = controller.BlockerHunters.TryGetValue(sapper, out int n) ? n : 0;
+            Check(sent >= 1 && (closer >= 1 || sapper.Life <= 0),
+                "armies near a blocked line go for the sapper before anything their playstyle prefers");
+            Check(sent <= AIController.HuntersPerBlocker,
+                $"no more than {AIController.HuntersPerBlocker} are sent for one sapper ({sent} were)");
+
+            // Out of sight, or without one, nobody goes
+            Game calm = Plain(20, 7);
+            AddCity(calm, 0, 18, 6);
+            AddCity(calm, 1, 2, 2);
+            calm.Map.GetTile(new TilePosition(9, 2)).Resource = ResourceType.Steel;
+            Mine quiet = calm.BuildMine(Place(calm, new Miner(), 1, 9, 2), calm.Players[1]);
+            Check(calm.SupplyBlocker(quiet) == null, "an unblocked line has no blocker to hunt");
+        }
+
+        private static void ResourcesToggle()
+        {
+            Game game = Plain(8, 6);
+            Player me = game.Players[0];
+            game.Map.GetTile(new TilePosition(2, 2)).Resource = ResourceType.Oil;       // in view
+            game.Map.GetTile(new TilePosition(5, 2)).Resource = ResourceType.Steel;     // seen before, not in view
+            game.Map.GetTile(new TilePosition(6, 4)).Resource = ResourceType.Uranium;   // in view, but needs High Technology
+            game.Map.GetTile(new TilePosition(7, 0)).Resource = ResourceType.Oil;       // never seen
+            Place(game, new Army(), 0, 2, 3);   // standing on nothing, beside the oil
+            Place(game, new Tank(), 0, 2, 2);   // standing on the oil
+            for (int x = 0; x < 8; x++)
+                for (int y = 0; y < 6; y++)
+                    me.FogOfWar[new TilePosition(x, y)] = VisibilityLevel.Visible;
+            me.FogOfWar[new TilePosition(5, 2)] = VisibilityLevel.Explored;
+            me.FogOfWar.Remove(new TilePosition(7, 0));
+
+            byte[] Bytes(System.Windows.Media.Imaging.WriteableBitmap b) { var a = new byte[b.BackBufferStride * b.PixelHeight]; b.CopyPixels(a, b.BackBufferStride, 0); return a; }
+            bool TileDiffers(byte[] one, byte[] two, int tx, int ty, int ts, int stride)
+            {
+                for (int y = ty * ts; y < (ty + 1) * ts; y++)
+                    for (int x = tx * ts * 4; x < (tx + 1) * ts * 4; x++)
+                        if (one[y * stride + x] != two[y * stride + x]) return true;
+                return false;
+            }
+
+            foreach (ArtStyle style in new[] { ArtStyle.Classic, ArtStyle.Pixel })
+            {
+                var plain = new MapRenderer(game, 32, style);
+                var marked = new MapRenderer(game, 32, style) { ShowResources = true };
+                var a = plain.RenderMap(me); byte[] off = Bytes(a);
+                var b = marked.RenderMap(me); byte[] on = Bytes(b);
+                int stride = a.BackBufferStride;
+                Check(TileDiffers(off, on, 2, 2, 32, stride) && TileDiffers(off, on, 5, 2, 32, stride),
+                    $"{style}: the toggle marks oil under a tank and steel seen earlier");
+                Check(!TileDiffers(off, on, 6, 4, 32, stride) && !TileDiffers(off, on, 7, 0, 32, stride) && !TileDiffers(off, on, 2, 3, 32, stride),
+                    $"{style}: but not uranium without High Technology, a resource never seen, or a tile with none");
+            }
+
+            me.HasHighTechnology = true;
+            var withTech = new MapRenderer(game, 32, ArtStyle.Classic) { ShowResources = true };
+            var noTech = new MapRenderer(game, 32, ArtStyle.Classic);
+            Check(TileDiffers(Bytes(noTech.RenderMap(me)), Bytes(withTech.RenderMap(me)), 6, 4, 32, withTech.RenderMap(me).BackBufferStride),
+                "with High Technology uranium is marked too");
+
+            // The badge stays inside its tile: a partial redraw equals a full render
+            var redrawn = new MapRenderer(game, 32, ArtStyle.Pixel) { ShowResources = true };
+            redrawn.RenderMap(me);
+            redrawn.AnimationFrame = 1;
+            redrawn.RedrawTiles(redrawn.AnimatedTiles(0, 0, 7, 5));
+            var whole = new MapRenderer(game, 32, ArtStyle.Pixel) { ShowResources = true, AnimationFrame = 1 };
+            whole.RenderMap(me);
+            Check(Bytes(GetBitmap(redrawn)).SequenceEqual(Bytes(GetBitmap(whole))), "with resources marked a partial redraw still equals a full render");
         }
 
         // ───────────────────────── map seed, save and load ─────────────────────────

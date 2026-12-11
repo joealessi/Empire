@@ -149,6 +149,8 @@
                                 Click="LoadGameButton_Click" ToolTip="Load a saved game"/>
                         <Button x:Name="ToggleGridButton" Content="Grid" Height="30" Padding="12,0" Margin="0,0,14,0"
                                 Click="ToggleGridButton_Click" ToolTip="Show or hide the tile grid"/>
+                        <Button x:Name="ToggleResourcesButton" Content="Resources" Height="30" Padding="12,0" Margin="0,0,14,0"
+                                Click="ToggleResourcesButton_Click" ToolTip="Mark every resource you have seen, large and above any unit standing on it"/>
                         <Button x:Name="ToggleMinimapButton" Content="Map" Height="30" Padding="12,0" Margin="0,0,14,0"
                                 Click="ToggleMinimapButton_Click" ToolTip="Show or hide the minimap"/>
                         <Button x:Name="ToggleArtButton" Content="Pixel" Height="30" Padding="12,0" Margin="0,0,14,0"
