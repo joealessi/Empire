@@ -212,7 +212,7 @@ namespace EmpireGame
             {
                 log.Messages.Add($"[round {log.Round}] ENN> {headline}");
                 CheckText(headline, log, "headline");
-                if (headline.Contains("has fallen")) log.Count("cities/bases captured");
+                if (headline.Contains("has fallen") && !headline.Contains("out of orbit")) log.Count("cities/bases captured");
                 if (headline.Contains("is no more")) log.Count("cities/bases destroyed");
                 if (headline.Contains("the end of")) log.Count("powers eliminated");
                 if (headline.Contains("has lost") || headline.Contains("has won")) log.Count("human battle headlines");
@@ -220,11 +220,24 @@ namespace EmpireGame
             }
             game.PendingCombatReplays.Clear();
             game.PendingASATKills.Clear();
+
+            // Satellites: what the window would show. A human repair mission goes where the window sends it when
+            // the player closes the question without choosing: the satellite with the least time left.
+            while (game.Launches.Count > 0) { game.Launches.Dequeue(); log.Count("satellites launched"); }
+            while (game.RepairLaunches.Count > 0)
+            {
+                var (_, owner) = game.RepairLaunches.Dequeue();
+                Satellite? neediest = game.SatellitesInOrbit(owner).OrderBy(s => s.TurnsToLive).FirstOrDefault();
+                if (neediest != null) { game.RepairSatellite(neediest, owner); log.Count("human satellite repairs"); }
+            }
+            while (game.Crashes.Count > 0)
+                log.Count(game.Crashes.Dequeue().Steered ? "satellites steered down" : "satellites fallen");
             game.CompletedBases.Clear();
             game.CompletedBridges.Clear();
 
-            // A geosynchronous satellite waits off the map for its owner to station it
-            foreach (Player owner in game.Players)
+            // A geosynchronous satellite waits off the map for its owner to station it. The AI stations its own
+            // (AIController.HandleSatellites); this stands in for the player's click.
+            foreach (Player owner in game.Players.Where(p => !p.IsAI))
                 foreach (GeosynchronousSatellite waiting in owner.Units.OfType<GeosynchronousSatellite>().Where(s => s.Position.X < 0 && s.Life > 0).ToList())
                 {
                     Structure near = owner.Structures.FirstOrDefault();

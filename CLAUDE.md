@@ -68,8 +68,18 @@ docked; it adds `RepairRounds` (5), or `RepairRoundsAdvanced` (7) with **High Te
 the satellite passes before its time runs out (it falls before moving in its last round) with the round it gets
 there, and `SetCrashTarget` accepts only those. In the window, Mission Control's Target crash shows that path on
 the map (`RenderCrashSight`, in the overlay layer) and the next click sets it; Esc cancels. The **Mission Control**
-button appears once the player has launched a satellite (`Player.SatellitesLaunched`, saved). The AI never builds
-satellites, so it has no use for repairs or HT2 and does not buy them.
+button appears once the player has launched a satellite (`Player.SatellitesLaunched`, saved).
+**The AI's space programme** (`Services/AIController.Space.cs`; the AI used to build no satellites at all):
+`DecideSpaceOrder` runs before each playstyle's own list. It orders a repair mission when a satellite of its own is at
+`LowWarning` and none is queued. From round `SpaceStartRound` (15), with two land units per city or base, it orders
+an ASAT when it sees an enemy satellite and has none, then one orbiting satellite (two at four or more cities and
+bases) on an unused orbit, then a geosynchronous one at three or more. `HandleSatellites`, at the start of its turn,
+stations a geosynchronous satellite over the nearest enemy city or base it knows of (the window used to drop it on a
+random square), and with HT2 steers a satellite with 2 rounds left and no repair queued onto the flight-path square
+with the best `CrashScore` (enemy units and structures it can see, its own heavily against). Every playstyle has
+`hightech` then `hightech2` at the end of its civic list, because satellites need uranium; `hightech2` is bought
+only once it has launched one. `Upkeep.AiCanSustain` lets a repair mission through, since it is never kept. The
+playthrough drains the satellite queues the way the window would and counts launches, repairs and falls.
 
 **Combat window Focus** (top right, or F): `CombatWindow.BattleTile` (the defender's tile, taken when the window
 opens) is passed to `FocusRequested`, which both callers in `MainWindow` set to `FocusOnBattle`. The window is modal

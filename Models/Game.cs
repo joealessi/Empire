@@ -393,6 +393,7 @@ public class Game
         }
         foreach (Player player in Players)
             RemoveDeadUnits(player);
+        RemoveDestroyedMines();   // a mine brought to nothing goes now, not at the next round's start
 
         Crashes.Enqueue(crash);
         Report(new NewsEvent

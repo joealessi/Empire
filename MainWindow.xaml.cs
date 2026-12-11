@@ -71,7 +71,7 @@ namespace EmpireGame
             // matching vector icon instead (see Glyphs).
             Glyphs.ApplyToTree(this);
             LabelTopBarButtons();
-ApplyShortcutTooltips();
+            ApplyShortcutTooltips();
             IncludeTankerCheckbox.Checked += (_, _) => TankerChoiceChanged();
             IncludeTankerCheckbox.Unchecked += (_, _) => TankerChoiceChanged();
             HydrogenBombCheckbox.Checked += (_, _) => RefreshBombSight();
@@ -6339,25 +6339,8 @@ ApplyShortcutTooltips();
                     AddEngineMessage(message);
                 }
 
-                // For AI players, auto-place any unplaced geosync satellites
-                if (game.CurrentPlayer.IsAI)
-                {
-                    List<GeosynchronousSatellite> unplacedGeosync = game.CurrentPlayer.Units
-                        .OfType<GeosynchronousSatellite>()
-                        .Where(s => s.Position.X == -1 && s.Position.Y == -1)
-                        .ToList();
-
-                    foreach (GeosynchronousSatellite satellite in unplacedGeosync)
-                    {
-                        TilePosition randomPos = new TilePosition(
-                            new Random().Next(0, game.Map.Width),
-                            new Random().Next(0, game.Map.Height));
-
-                        satellite.Position = randomPos;
-                        Tile tile = game.Map.GetTile(randomPos);
-                        tile.Units.Add(satellite);
-                    }
-                }
+                // An AI's geosynchronous satellite is stationed by the AI itself at the start of its turn
+                // (AIController.HandleSatellites). It used to be dropped on a random square here.
             }
 
             // Human is in control again — refresh the income readout immediately so any
