@@ -141,6 +141,8 @@
                     <!-- The buttons sit straight in the wrapping row, so each moves down on its own when there is no room -->
                         <Button x:Name="EconomyButton" Content="Economy" Height="30" Padding="10,0" Margin="0,2,6,2"
                                 Click="EconomyButton_Click" ToolTip="Where each resource's income comes from and its upkeep goes, a turn"/>
+                        <Button x:Name="DiplomacyButton" Content="Diplomacy" Height="30" Padding="10,0" Margin="0,2,6,2"
+                                Click="DiplomacyButton_Click" ToolTip="How each power feels towards you, and who is on whose side"/>
                         <Button x:Name="CivicUpgradesButton" Content="Upgrades" Height="30" Padding="10,0" Margin="0,2,6,2"
                                 Click="CivicUpgradesButton_Click" ToolTip="Civic upgrades for your cities and bases, and for your whole empire"/>
                         <Button x:Name="MissionControlButton" Content="Mission Control" Height="30" Padding="10,0" Margin="0,2,6,2" Visibility="Collapsed"

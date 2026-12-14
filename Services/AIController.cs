@@ -59,6 +59,33 @@ namespace EmpireGame
                 MovesThisTurn.Add((unit, from, to));
         }
 
+        /// <summary>
+        /// Whether the AI may treat this owner as an enemy: another power it feels below 50 towards (Relations). The
+        /// user's rule: a power it feels 50 or more towards is on its side, and it never attacks it or chooses it as a
+        /// target, whatever that power feels in return. Every enemy search in the AI asks this, not "not mine".
+        /// </summary>
+        internal bool IsFoe(Player ai, int ownerId) =>
+            ownerId >= 0 && ownerId != ai.PlayerId && Relations.Hostility(game, ai.PlayerId, ownerId) > 0;
+
+        /// <summary>Hostility at or above this (a feeling of 20 or less) is a grudge: the Balanced AI presses an attack
+        /// it would otherwise think too costly, as it did once the old revenge counter was raised.</summary>
+        internal const double Grudge = 0.6;
+
+        /// <summary>Hostility at or above this (a feeling of 10 or less) brings a Defensive AI out to counter-attack, as
+        /// the old revenge counter at 2 did.</summary>
+        internal const double CounterAttackHostility = 0.8;
+
+        // An enemy unit the AI can see and might go for: a foe's, not hidden from it, not a satellite overhead and not a
+        // spy still in disguise (it looks like a unit of the AI's own)
+        private bool IsTargetUnit(Unit u, Player ai) =>
+            IsFoe(ai, u.OwnerId) && !game.IsHiddenFrom(u, ai.PlayerId) && !(u is Satellite) && !(u is Spy sp && !sp.IsRevealed);
+
+        // A unit near the AI's holdings that could be a threat: anyone's but an ally's. A power the AI feels friendly
+        // towards may not feel the same, so only an alliance puts it out of mind.
+        private bool IsThreat(Unit u, Player ai) =>
+            u.OwnerId != ai.PlayerId && !Relations.Allied(game, ai.PlayerId, u.OwnerId)
+            && !game.IsHiddenFrom(u, ai.PlayerId) && !(u is Satellite) && !(u is Spy sp && !sp.IsRevealed);
+
         public void ExecuteAITurn(Player aiPlayer, Action<string, MessageType> onMessage = null)
         {
             messageCallback = onMessage;
@@ -262,7 +289,7 @@ namespace EmpireGame
             // Before this, an AI sapper sat on a covered line for the rest of the game.
             foreach (var sapper in aiPlayer.Units.OfType<Sapper>().Where(s => s.IsDisruptingSupply && s.Position.X >= 0).ToList())
             {
-                var lines = game.Players.Where(p => p.PlayerId != aiPlayer.PlayerId).SelectMany(p => p.Structures.OfType<Mine>())
+                var lines = game.Players.Where(p => IsFoe(aiPlayer, p.PlayerId)).SelectMany(p => p.Structures.OfType<Mine>())
                     .Where(m => m.SupplyPath != null && m.SupplyPath.Contains(sapper.Position)).ToList();
                 if (lines.Count == 0 || lines.Any(m => game.SupplyBlocker(m) != null)) continue;
                 foreach (Mine line in lines) LearnCover(aiPlayer, line.OwnerId, sapper.Position);
@@ -289,15 +316,20 @@ namespace EmpireGame
             onLine = false;
             TilePosition? nearest = null;
             int bestDist = int.MaxValue;
+            // A disrupting sapper cuts every line through its square, so a square a friend's line also crosses is no
+            // place for one: that would be an attack on a power the AI is on the side of
+            var friendsLines = new HashSet<TilePosition>(game.Players
+                .Where(p => p.PlayerId != aiPlayer.PlayerId && !IsFoe(aiPlayer, p.PlayerId))
+                .SelectMany(p => p.Structures.OfType<Mine>()).Where(m => m.SupplyPath != null).SelectMany(m => m.SupplyPath));
             foreach (var p in game.Players)
             {
-                if (p.PlayerId == aiPlayer.PlayerId) continue;
+                if (!IsFoe(aiPlayer, p.PlayerId)) continue;
                 foreach (var m in p.Structures.OfType<Mine>())
                 {
                     if (m.SupplyPath == null) continue;
                     foreach (var pt in m.SupplyPath)
                     {
-                        if (KnownCovered(aiPlayer, p, pt)) continue;
+                        if (KnownCovered(aiPlayer, p, pt) || friendsLines.Contains(pt)) continue;
                         if (pt.Equals(sapper.Position)) onLine = true;
                         int d = Math.Abs(pt.X - sapper.Position.X) + Math.Abs(pt.Y - sapper.Position.Y);
                         if (d < bestDist) { bestDist = d; nearest = pt; }
@@ -685,7 +717,7 @@ namespace EmpireGame
             var standingTile = game.Map.GetTile(unit.Position);
             if (standingTile.Structure != null
                 && (standingTile.Structure is Base || standingTile.Structure is City)
-                && standingTile.Structure.OwnerId != aiPlayer.PlayerId
+                && IsFoe(aiPlayer, standingTile.Structure.OwnerId)
                 && standingTile.Structure.Life > 0)
             {
                 var result = game.AttackStructure(unit, standingTile.Structure);
@@ -758,8 +790,7 @@ namespace EmpireGame
                     var closeEnemy = FindNearbyEnemy(unit, aiPlayer);
                     if (closeEnemy != null)
                     {
-                        int agg = aiPlayer.GetAggressionTowardsPlayer(closeEnemy.OwnerId);
-                        if (agg >= 2 && unit.Life >= closeEnemy.Life)
+                        if (Relations.Hostility(game, aiPlayer.PlayerId, closeEnemy.OwnerId) >= CounterAttackHostility && unit.Life >= closeEnemy.Life)
                         {
                             MoveToward(unit, closeEnemy.Position, aiPlayer);
                             return;
@@ -795,7 +826,7 @@ namespace EmpireGame
                     {
                         var targetTile = game.Map.GetTile(target.Value);
                         bool safe = targetTile.Units.Count(u => u.OwnerId != aiPlayer.PlayerId && !game.IsHiddenFrom(u, aiPlayer.PlayerId)) <= 2;
-                        if (safe || playstyle == AIPlaystyle.Balanced && aiPlayer.GetAggressionTowardsPlayer(targetTile.OwnerId) > 0)
+                        if (safe || playstyle == AIPlaystyle.Balanced && Relations.Hostility(game, aiPlayer.PlayerId, targetTile.OwnerId) >= Grudge)
                         {
                             MoveToward(unit, target.Value, aiPlayer);
                             return;
@@ -839,6 +870,7 @@ namespace EmpireGame
             {
                 Unit? blocker = game.SupplyBlocker(mine);
                 if (blocker == null || !IsVisible(blocker.Position, aiPlayer) || game.IsHiddenFrom(blocker, aiPlayer.PlayerId)) continue;
+                if (!IsFoe(aiPlayer, blocker.OwnerId)) continue;   // even a friend's sapper on its line is not attacked
                 if (blockerHunters.TryGetValue(blocker, out int sent) && sent >= HuntersPerBlocker) continue;
                 if (!game.CanAttack(unit, blocker, out _)) continue;
                 int distance = Distance(unit.Position, blocker.Position);
@@ -984,7 +1016,7 @@ namespace EmpireGame
                     int id = LandmassAt(structure.Position);
                     if (id == 0) continue;
                     if (player.PlayerId == aiPlayer.PlayerId) home.Add(id);
-                    else if (!player.HasBeenEliminated) targetLandmasses.Add(id);
+                    else if (!player.HasBeenEliminated && IsFoe(aiPlayer, player.PlayerId)) targetLandmasses.Add(id);
                 }
 
             enemiesOnlyOverseas = targetLandmasses.Count > 0 && !home.Overlaps(targetLandmasses);
@@ -1234,7 +1266,7 @@ namespace EmpireGame
                     var check = new TilePosition(pos.X + dx, pos.Y + dy);
                     if (!game.Map.IsValidPosition(check)) continue;
                     var tile = game.Map.GetTile(check);
-                    if (tile.Units.Any(u => u.OwnerId != aiPlayer.PlayerId && !game.IsHiddenFrom(u, aiPlayer.PlayerId) && !(u is Satellite) && !(u is Spy spy2 && !spy2.IsRevealed)))
+                    if (tile.Units.Any(u => IsThreat(u, aiPlayer)))
                         return false;
                 }
             return true;
@@ -1256,7 +1288,7 @@ namespace EmpireGame
             foreach (var tile in tiles)
             {
                 if (!IsVisible(tile.Position, aiPlayer)) continue;
-                if (tile.Structure == null || tile.Structure.OwnerId == aiPlayer.PlayerId) continue;
+                if (tile.Structure == null || !IsFoe(aiPlayer, tile.Structure.OwnerId)) continue;
 
                 float score = ScoreAssaultTarget(tile.Structure, unit, aiPlayer);
                 if (score > bestScore) { bestScore = score; best = tile.Structure.Position; }
@@ -1287,8 +1319,9 @@ namespace EmpireGame
                 _                      => 1.0f,
             };
 
-            // Aggression bonus: prior losses against this owner increase motivation
-            score += aiPlayer.GetAggressionTowardsPlayer(target.OwnerId) * 10f;
+            // The more hostile the AI feels towards the owner, the more it wants the place: 0 to 20, about the old
+            // revenge counter's 0 to 2 times 10. Losses to that owner lower the feeling and so raise this.
+            score += (float)Relations.Hostility(game, aiPlayer.PlayerId, target.OwnerId) * 20f;
 
             // Distance penalty
             int dist = Math.Abs(unit.Position.X - target.Position.X) + Math.Abs(unit.Position.Y - target.Position.Y);
@@ -1320,7 +1353,7 @@ namespace EmpireGame
             foreach (var tile in tiles)
             {
                 if (!IsVisible(tile.Position, aiPlayer)) continue;
-                if (tile.Structure == null || tile.Structure.OwnerId == aiPlayer.PlayerId) continue;
+                if (tile.Structure == null || !IsFoe(aiPlayer, tile.Structure.OwnerId)) continue;
 
                 float score = ScoreAssaultTarget(tile.Structure, unit, aiPlayer);
                 if (score > bestScore) { bestScore = score; best = tile.Structure.Position; }
@@ -1345,7 +1378,7 @@ namespace EmpireGame
                         var pos = new TilePosition(s.Position.X + dx, s.Position.Y + dy);
                         if (!game.Map.IsValidPosition(pos)) continue;
                         var tile = game.Map.GetTile(pos);
-                        if (tile.Units.Any(u => u.OwnerId != aiPlayer.PlayerId && !game.IsHiddenFrom(u, aiPlayer.PlayerId) && !(u is Satellite) && !(u is Spy sp && !sp.IsRevealed)))
+                        if (tile.Units.Any(u => IsThreat(u, aiPlayer)))
                             return true;
                     }
             }
@@ -1399,7 +1432,7 @@ namespace EmpireGame
                         var pos = new TilePosition(s.Position.X + dx, s.Position.Y + dy);
                         if (!game.Map.IsValidPosition(pos)) continue;
                         var tile = game.Map.GetTile(pos);
-                        if (tile.Units.Any(u => u.OwnerId != aiPlayer.PlayerId && !game.IsHiddenFrom(u, aiPlayer.PlayerId) && !(u is Satellite) && !(u is Spy sp && !sp.IsRevealed)))
+                        if (tile.Units.Any(u => IsThreat(u, aiPlayer)))
                         {
                             int d = Math.Abs(dx) + Math.Abs(dy);
                             if (d < minThreat) { minThreat = d; nearest = s; }
@@ -1418,7 +1451,7 @@ namespace EmpireGame
                     var pos = new TilePosition(unit.Position.X + dx, unit.Position.Y + dy);
                     if (!game.Map.IsValidPosition(pos)) continue;
                     var tile = game.Map.GetTile(pos);
-                    var enemy = tile.Units.FirstOrDefault(u => u.OwnerId != aiPlayer.PlayerId && !game.IsHiddenFrom(u, aiPlayer.PlayerId) && !(u is Satellite) && !(u is Spy sp && !sp.IsRevealed));
+                    var enemy = tile.Units.FirstOrDefault(u => IsTargetUnit(u, aiPlayer));
                     if (enemy != null) return enemy;
                 }
             return null;
@@ -1432,7 +1465,7 @@ namespace EmpireGame
         private void ExploreForward(Unit unit, Player aiPlayer)
         {
             // Find the average enemy position as a general direction
-            var enemies = game.Players.Where(p => p.PlayerId != aiPlayer.PlayerId && !p.HasBeenEliminated)
+            var enemies = game.Players.Where(p => IsFoe(aiPlayer, p.PlayerId) && !p.HasBeenEliminated)
                               .SelectMany(p => p.Structures.Select(s => s.Position))
                               .ToList();
             if (enemies.Count > 0)
@@ -1500,8 +1533,7 @@ namespace EmpireGame
             foreach (var tile in tiles)
             {
                 if (!IsVisible(tile.Position, aiPlayer)) continue;
-                var enemy = tile.Units.FirstOrDefault(u => u.OwnerId != aiPlayer.PlayerId && !game.IsHiddenFrom(u, aiPlayer.PlayerId) && u is SeaUnit &&
-                                                            !(u is Spy sp && !sp.IsRevealed));
+                var enemy = tile.Units.FirstOrDefault(u => IsTargetUnit(u, aiPlayer) && u is SeaUnit);
                 if (enemy != null) return enemy;
             }
             return null;
@@ -1514,8 +1546,7 @@ namespace EmpireGame
             foreach (var tile in tiles)
             {
                 if (!IsVisible(tile.Position, aiPlayer)) continue;
-                var enemy = tile.Units.FirstOrDefault(u => u.OwnerId != aiPlayer.PlayerId && !game.IsHiddenFrom(u, aiPlayer.PlayerId) && u is AirUnit &&
-                                                            !(u is Spy sp && !sp.IsRevealed));
+                var enemy = tile.Units.FirstOrDefault(u => IsTargetUnit(u, aiPlayer) && u is AirUnit);
                 if (enemy != null) return enemy;
             }
             return null;
@@ -1527,7 +1558,7 @@ namespace EmpireGame
             int bestD = int.MaxValue;
             foreach (var player in game.Players)
             {
-                if (player.PlayerId == aiPlayer.PlayerId) continue;
+                if (!IsFoe(aiPlayer, player.PlayerId)) continue;
                 foreach (var s in player.Structures)
                 {
                     if (!IsVisible(s.Position, aiPlayer)) continue;
@@ -1571,6 +1602,8 @@ namespace EmpireGame
                     aiPlayer.LostStructures.Remove(lost);
                     continue;
                 }
+                // Held now by a power it feels friendly towards: kept in mind, but not marched on
+                if (!IsFoe(aiPlayer, lost.OwnerId)) continue;
 
                 int d = Math.Abs(unit.Position.X - lost.Position.X) + Math.Abs(unit.Position.Y - lost.Position.Y);
                 if (d < nearestDist) { nearestDist = d; nearest = lost; }
@@ -1599,7 +1632,7 @@ namespace EmpireGame
             foreach (var tile in tiles)
             {
                 if (!IsVisible(tile.Position, aiPlayer)) continue;
-                if (tile.Structure == null || tile.Structure.OwnerId == aiPlayer.PlayerId) continue;
+                if (tile.Structure == null || !IsFoe(aiPlayer, tile.Structure.OwnerId)) continue;
                 float score = ScoreAssaultTarget(tile.Structure, unit, aiPlayer);
                 if (score > bestScore) { bestScore = score; best = tile.Structure; }
             }
@@ -1610,12 +1643,12 @@ namespace EmpireGame
         {
             var defenders = game.Map.GetTile(target.Position).Units
                                 .Where(u => u.OwnerId == target.OwnerId).ToList();
-            int aggressionBonus = aiPlayer.GetAggressionTowardsPlayer(target.OwnerId);
+            bool grudge = Relations.Hostility(game, aiPlayer.PlayerId, target.OwnerId) >= Grudge;
 
             return playstyle switch
             {
                 AIPlaystyle.Aggressive => true,
-                AIPlaystyle.Balanced   => aggressionBonus > 0 ? unit.Life >= defenders.Sum(d => d.Life) * 0.7f
+                AIPlaystyle.Balanced   => grudge ? unit.Life >= defenders.Sum(d => d.Life) * 0.7f
                                                               : unit.Life >= defenders.Sum(d => d.Life) * 0.9f,
                 AIPlaystyle.Defensive  => unit.Life >= defenders.Sum(d => d.Life) * 1.5f,
                 _                      => unit.Life >= defenders.Sum(d => d.Life),
@@ -1624,11 +1657,11 @@ namespace EmpireGame
 
         private bool ShouldEngageEnemy(Unit unit, Unit enemy, Player aiPlayer)
         {
-            int agg = aiPlayer.GetAggressionTowardsPlayer(enemy.OwnerId);
+            bool grudge = Relations.Hostility(game, aiPlayer.PlayerId, enemy.OwnerId) >= Grudge;
             return playstyle switch
             {
                 AIPlaystyle.Aggressive => true,
-                AIPlaystyle.Balanced   => agg > 0 ? unit.Life >= enemy.Life * 0.7f : unit.Life >= enemy.Life * 0.8f,
+                AIPlaystyle.Balanced   => grudge ? unit.Life >= enemy.Life * 0.7f : unit.Life >= enemy.Life * 0.8f,
                 AIPlaystyle.Defensive  => unit.Life > enemy.Life * 1.2f,
                 AIPlaystyle.Buildup    => unit.Life > enemy.Life * 1.5f,
                 _                      => unit.Life >= enemy.Life * 0.8f,
@@ -1644,9 +1677,7 @@ namespace EmpireGame
                 if (!IsVisible(tile.Position, aiPlayer)) continue;
                 // Satellites orbit above the battlefield: only an ASAT can touch them, the
                 // same rule the player's attack path applies.
-                var enemy = tile.Units.FirstOrDefault(u => u.OwnerId != aiPlayer.PlayerId && !game.IsHiddenFrom(u, aiPlayer.PlayerId) &&
-                                                            !(u is Satellite) &&
-                                                            !(u is Spy sp && !sp.IsRevealed));
+                var enemy = tile.Units.FirstOrDefault(u => IsTargetUnit(u, aiPlayer));
                 if (enemy != null) return enemy;
             }
             return null;
@@ -1674,6 +1705,8 @@ namespace EmpireGame
         {
             // The same rule the player's attacks go through (unarmed units, submarines)
             if (!game.CanAttack(attacker, defender, out _)) return;
+            // The last guard on the user's rule, whatever chose the target: never a power it feels friendly towards
+            if (!IsFoe(aiPlayer, defender.OwnerId)) return;
 
             TilePosition originalPosition = attacker.Position;
             var combatResult = game.CalculateCombat(attacker, defender, originalPosition);
@@ -1701,15 +1734,21 @@ namespace EmpireGame
                 defenderOwner?.Units.Remove(defender);
                 defenderOwner?.RecordUnitLoss(attacker.OwnerId);
 
-                // Only advance into the tile if the structure is captured (or there is none)
+                // Only advance into the tile if the structure is captured (or there is none). A friend's city, even a
+                // ruined one, is not walked into: it cannot be shared and must not be taken.
                 bool structureStillStanding = defenderTile.Structure != null
                     && (defenderTile.Structure is Base || defenderTile.Structure is City)
                     && defenderTile.Structure.OwnerId != attacker.OwnerId
-                    && defenderTile.Structure.Life > 0;
+                    && (defenderTile.Structure.Life > 0 || !IsFoe(aiPlayer, defenderTile.Structure.OwnerId));
+                // Nor while anyone else's units are still there: the beaten unit may have shared its square with an ally
+                // of its own (Relations), and the winner moved in beside that ally (the playthrough's "units of two
+                // players on one tile"). A spy in disguise is not seen, as ever.
+                bool othersRemain = defenderTile.Units.Any(u => u != defender && u.OwnerId != attacker.OwnerId && u.Life > 0
+                                                                && !(u is Satellite) && !(u is Spy { IsRevealed: false }));
 
                 // A winner only takes the tile if it can exist there: an army that sank a
                 // ship from the shore used to be moved onto the water.
-                if (!structureStillStanding && defenderTile.CanUnitEnter(attacker))
+                if (!structureStillStanding && !othersRemain && defenderTile.CanUnitEnter(attacker))
                 {
                     // Advance into the defender's tile
                     oldTile.Units.Remove(attacker);
@@ -1728,7 +1767,7 @@ namespace EmpireGame
                     // in a ruined port took the port from the sea.
                     var structure = defenderTile.Structure;
                     if ((structure is Base || structure is City) && attackerOwner != null
-                        && structure.OwnerId != attacker.OwnerId && structure.Life <= 0)
+                        && IsFoe(aiPlayer, structure.OwnerId) && structure.Life <= 0)
                     {
                         capturedStructure = structure;
                         // The loss is the structure owner's, who need not be the defender's owner
@@ -1834,6 +1873,10 @@ namespace EmpireGame
                 double cost  = nextTile.GetMovementCost(unit);
                 if (cost > movementLeft) break;
 
+                // A friend's city, base or mine stands in the way: never attacked, never entered (a city is not shared)
+                if (nextTile.Structure != null && nextTile.Structure.OwnerId != unit.OwnerId && !IsFoe(aiPlayer, nextTile.Structure.OwnerId))
+                    break;
+
                 // Attack enemy structure with HP > 0 instead of entering
                 if (nextTile.Structure != null &&
                     nextTile.Structure.OwnerId != unit.OwnerId &&
@@ -1861,10 +1904,16 @@ namespace EmpireGame
                 }
 
                 // Stop before engaging enemy units (ExecuteCombat handles it)
-                var enemy = nextTile.Units.FirstOrDefault(u => u.OwnerId != unit.OwnerId &&
-                                                               !(u is Satellite) &&
-                                                               !(u is Spy sp && !sp.IsRevealed));
+                var others = nextTile.Units.Where(u => u.OwnerId != unit.OwnerId && !(u is Satellite) && !(u is Spy sp && !sp.IsRevealed)).ToList();
+                var enemy = others.FirstOrDefault(u => IsFoe(aiPlayer, u.OwnerId));
                 if (enemy != null) { ExecuteCombat(unit, enemy, aiPlayer); movementLeft = 0; break; }
+                // Anyone else's: an ally's square may be shared (the structure case is above), anyone else's is in the way
+                if (others.Any(u => !Relations.Allied(game, aiPlayer.PlayerId, u.OwnerId))) break;
+                // Nor the square an ally's sapper is building a base on: the base would wait for it to leave
+                // (Game.CompleteBuildBase)
+                if (game.Players.Where(p => p.PlayerId != unit.OwnerId && !IsFoe(aiPlayer, p.PlayerId))
+                        .Any(p => p.Units.OfType<Sapper>().Any(s => s.IsBuildingBase && s.BuildTarget.Equals(path[step]))))
+                    break;
 
                 // A satellite overhead (the AI's own included) does not occupy the tile
                 bool friendly = nextTile.Units.Any(u => u.OwnerId == unit.OwnerId && !(u is Satellite));
@@ -1877,7 +1926,7 @@ namespace EmpireGame
                 nextTile.Units.Add(unit);
                 nextTile.OwnerId = unit.OwnerId;
 
-                // Capture structure if at 0 HP
+                // Capture structure if at 0 HP (only a foe's reaches here)
                 if (nextTile.Structure != null &&
                     nextTile.Structure.OwnerId != unit.OwnerId &&
                     nextTile.Structure.Life <= 0)

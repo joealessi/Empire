@@ -71,7 +71,23 @@ public class Player
     // AI behavior tracking
     public Dictionary<int, int> UnitsLostToPlayer { get; set; } = new Dictionary<int, int>();
     public List<Structure> LostStructures { get; set; } = new List<Structure>();
-    public Dictionary<int, int> AggressionLevelTowardsPlayer { get; set; } = new Dictionary<int, int>();
+
+    /// <summary>
+    /// This power's feeling towards each other power, by id, 0 to 100 (Services/Relations.cs, the one place that reads
+    /// and changes it): 50 and up is on that power's side, below is hostile. It replaced AggressionLevelTowardsPlayer,
+    /// a revenge counter only a computer power's losses raised; losses now lower the feeling. A dictionary, so the
+    /// save writes it explicitly (SaveGame "feelings"), as it does the stockpile.
+    /// </summary>
+    public Dictionary<int, int> Feelings { get; } = new Dictionary<int, int>();
+
+    /// <summary>A slow change a scenario sets on this power's feeling towards another, by id (Relations.RoundPassed).
+    /// Random games have none. Saved explicitly with the feelings.</summary>
+    public Dictionary<int, FeelingDrift> Drift { get; } = new Dictionary<int, FeelingDrift>();
+
+    /// <summary>The game's players, so UpdateVision can find its allies (set by Game, which owns the list). A field,
+    /// not a property: the save and the self-test's GraphDump read properties, and neither should walk the game
+    /// again from here.</summary>
+    internal List<Player>? Peers;
 
     // ENN's casualty reports (Game.GatherNews): units lost and enemy units destroyed in battle, counted from the
     // battles the engine reports, a report at every Game.MilestoneStep. Not Statistics.UnitsLost: that is counted
@@ -115,7 +131,6 @@ public class Player
         DeployedOrbitTypes = new HashSet<OrbitType>();
         UnitsLostToPlayer = new Dictionary<int, int>();
         LostStructures = new List<Structure>();
-        AggressionLevelTowardsPlayer = new Dictionary<int, int>();
         HasBeenEliminated = false;
         Statistics = new GameStatistics();
         Statistics.PlayerName = name;
@@ -149,6 +164,21 @@ public class Player
                 FogOfWar[pos] = VisibilityLevel.Explored;
         }
 
+        MarkSight(map, this);
+
+        // Allies share sight (Relations.Allied: both ways at 50 or more). What each ally sees from its own units and
+        // structures, worked out afresh, never read from its fog of war: that also holds what the ally's own allies
+        // show it, and passing it on would show this power the sight of a third it is not allied with.
+        if (Peers != null)
+            foreach (Player ally in Peers)
+                if (ally != this && !ally.HasBeenEliminated && Relations.Allied(this, ally))
+                    ally.MarkSight(map, this);
+    }
+
+    /// <summary>Marks visible, in <paramref name="viewer"/>'s fog of war, everything this power's own units and
+    /// structures see.</summary>
+    private void MarkSight(Map map, Player viewer)
+    {
         // Update vision from all units
         foreach (var unit in Units)
         {
@@ -162,15 +192,15 @@ public class Player
 
             // All satellites see from orbit: no line-of-sight blocking, radius per type
             if (unit is Satellite)
-                UpdateSatelliteVision(map, unit.Position, GetUnitVisionRange(unit));
+                viewer.UpdateSatelliteVision(map, unit.Position, GetUnitVisionRange(unit));
             else
-                UpdateVisionFromPosition(map, unit.Position, VisionRangeOf(unit));
+                viewer.UpdateVisionFromPosition(map, unit.Position, VisionRangeOf(unit));
         }
 
         // Update vision from all structures
         foreach (var structure in Structures)
         {
-            UpdateVisionFromPosition(map, structure.Position, structure.VisionRange);
+            viewer.UpdateVisionFromPosition(map, structure.Position, structure.VisionRange);
         }
     }
 
@@ -343,24 +373,8 @@ public class Player
     
         // Track statistics
         Statistics.UnitsLost++;
-    
-        // Update aggression based on personality
-        if (Personality != null && IsAI)
-        {
-            if (!AggressionLevelTowardsPlayer.ContainsKey(killerPlayerId))
-            {
-                AggressionLevelTowardsPlayer[killerPlayerId] = 0;
-            }
-        
-            if (Personality.Playstyle == AIPlaystyle.Aggressive && UnitsLostToPlayer[killerPlayerId] >= 1)
-            {
-                AggressionLevelTowardsPlayer[killerPlayerId] = 2;
-            }
-            else if (Personality.Playstyle == AIPlaystyle.Balanced && UnitsLostToPlayer[killerPlayerId] >= 2)
-            {
-                AggressionLevelTowardsPlayer[killerPlayerId] = 1;
-            }
-        }
+        // No revenge counter here any more: the fight that cost the unit has already lowered this power's feeling
+        // towards the killer (Relations.Attacked, from Game.CalculateCombat)
     }
 
     public void RecordStructureLoss(Structure structure)
@@ -379,16 +393,12 @@ public class Player
         Statistics.StructuresCaptured++;
     }
 
-    public int GetAggressionTowardsPlayer(int targetPlayerId)
-    {
-        if (AggressionLevelTowardsPlayer.ContainsKey(targetPlayerId))
-        {
-            return AggressionLevelTowardsPlayer[targetPlayerId];
-        }
-        return 0;
-    }
 }
 
 /// <summary>One resource a structure yields each turn. <see cref="Stopped"/> says why it is not being paid
 /// (siege, a cut supply line), or is null when it is.</summary>
 public record StructureYield(ResourceType Resource, double PerTurn, string? Stopped);
+
+/// <summary>A drift a scenario sets on one feeling: <see cref="Amount"/> (negative to cool) every <see cref="Every"/>
+/// rounds, "-1 every 4 rounds" (Relations.RoundPassed).</summary>
+public record struct FeelingDrift(int Amount, int Every);

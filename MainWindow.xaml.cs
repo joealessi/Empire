@@ -174,6 +174,10 @@ namespace EmpireGame
             // Assign commander city name sets to all players
             EmpireGame.Services.CommanderCityNames.AssignToPlayers(game.Players);
 
+            // Every power's starting feeling towards every other, from the seed: all hostile, as games have always
+            // started, but alliances can now form (Relations)
+            Relations.SeedRandomGame(game, gameSettings.Seed);
+
             GenerateMap();
 
             mapRenderer = new MapRenderer(game, TILE_SIZE) { ShowGrid = showGrid, ShowResources = showResources };
@@ -4890,6 +4894,8 @@ namespace EmpireGame
                     return;
                 }
 
+                if (!ConfirmHostileAct(new[] { enemyMine.OwnerId }, $"Attack {OwnerName(enemyMine.OwnerId)}'s {enemyMine.GetName()}?"))
+                    return;
                 CombatResult mineResult = game.AttackStructure(unit, enemyMine);
                 ShowStructureHit(destination, mineResult);
                 unit.MovementPoints = 0;
@@ -4938,6 +4944,8 @@ namespace EmpireGame
                     return;
                 }
 
+                if (!ConfirmHostileAct(new[] { destinationTile.Structure.OwnerId }, $"Attack {destinationTile.Structure.GetName()}?"))
+                    return;
                 CombatResult structResult = game.AttackStructure(unit, destinationTile.Structure);
                 ShowStructureHit(destination, structResult);
                 unit.MovementPoints = 0;
@@ -5050,6 +5058,15 @@ namespace EmpireGame
                     }
                 }
 
+                // Against a friend, the player is asked first: the defender's owner, and the owner of a ruined city
+                // or base the winner would walk into
+                var attacked = new List<int> { enemyUnit.OwnerId };
+                if (attackDistance <= 1 && destinationTile.Structure != null && destinationTile.Structure.Life <= 0
+                    && !(destinationTile.Structure is Mine) && destinationTile.Structure.OwnerId != unit.OwnerId)
+                    attacked.Add(destinationTile.Structure.OwnerId);
+                if (!ConfirmHostileAct(attacked, $"Attack {OwnerName(enemyUnit.OwnerId)}'s {enemyUnit.GetName()}?"))
+                    return;
+
                 // COMBAT!
                 TilePosition originalPosition = unit.Position;
 
@@ -5145,8 +5162,12 @@ namespace EmpireGame
                     {
                         // Melee attacker advances UNLESS the tile has an enemy structure still standing
                         bool structureStillStanding = isEnemyStructureTile && destinationTile.Structure.Life > 0;
+                        // Nor onto a square someone else's units still hold: the beaten unit may have shared it with an
+                        // ally (Relations)
+                        bool othersRemain = destinationTile.Units.Any(u => u != enemyUnit && u.OwnerId != unit.OwnerId && u.Life > 0
+                                                                           && !(u is Satellite) && !(u is Spy { IsRevealed: false }));
 
-                        if (!structureStillStanding)
+                        if (!structureStillStanding && !othersRemain)
                         {
                             // Advance to the destination tile
                             Tile startTile = game.Map.GetTile(unit.Position);
@@ -5364,6 +5385,11 @@ namespace EmpireGame
                     }
                 }
             }
+
+            // Walking into a ruined city or base takes it: asked first if its owner feels friendly towards the player
+            if (destinationTile.Structure != null && destinationTile.Structure.OwnerId != unit.OwnerId && destinationTile.Structure.Life <= 0
+                && !ConfirmHostileAct(new[] { destinationTile.Structure.OwnerId }, $"Take {destinationTile.Structure.GetName()}?"))
+                return;
 
             // Animate movement along path. Input stays locked until the steps finish:
             // movement points are only deducted afterwards, so a second order issued
@@ -6217,6 +6243,10 @@ namespace EmpireGame
                     return;
             }
             // ────────────────────────────────────────────────────────────────────
+
+            // What the player can see at the target: a friend there is asked about before take-off
+            if (!ConfirmHostileAct(KnownOwnersAt(new[] { targetPos }), "Send the bombing run?"))
+                return;
 
             bomberForMission.TargetPosition = targetPos;
             bomberForMission.CurrentOrders.Type = OrderType.BombingRun;
@@ -8053,9 +8083,17 @@ namespace EmpireGame
                 // Every AI opponent is eliminated — the human wins
                 ShowGameOver(true);
             }
+            else if (Relations.OnlyAlliesRemain(game))
+            {
+                // Everyone still holding a city or base is allied with everyone else: nobody is left to fight. A shared
+                // victory if the player is one of them; otherwise their allies have finished the war without them.
+                bool among = Relations.Holders(game).Contains(humanPlayer);
+                ShowGameOver(among, among ? "A shared victory: only you and your allies remain."
+                                          : "Only allies remain, and you are not among them.");
+            }
         }
 
-        private void ShowGameOver(bool victory)
+        private void ShowGameOver(bool victory, string? subtitle = null)
         {
             Player? humanPlayer = game.Players.FirstOrDefault(p => !p.IsAI);
             if (humanPlayer != null)
@@ -8063,7 +8101,7 @@ namespace EmpireGame
                 humanPlayer.Statistics.TurnsSurvived = game.TurnNumber;
                 humanPlayer.Statistics.Victory = victory;
 
-                GameOverWindow gameOverWindow = new GameOverWindow(humanPlayer.Statistics);
+                GameOverWindow gameOverWindow = new GameOverWindow(humanPlayer.Statistics, subtitle);
                 gameOverWindow.Owner = this;
                 gameOverWindow.ShowDialog();
 
@@ -8432,6 +8470,7 @@ namespace EmpireGame
         private void LabelTopBarButtons()
         {
             EconomyButton.Content = IconLabel("Bank", "Economy");
+            DiplomacyButton.Content = IconLabel("Flag", "Diplomacy");
             CivicUpgradesButton.Content = IconLabel("Fort", "Upgrades");
             MissionControlButton.Content = IconLabel("Radio", "Mission Control");
             MarketButton.Content = IconLabel("Recycle", "Market");
@@ -8449,6 +8488,59 @@ namespace EmpireGame
         {
             if (game == null) return;
             new EconomyWindow(game, game.Players[0]) { Owner = this }.ShowDialog();
+        }
+
+        // Who feels what towards the player, and who is on whose side (Relations). Changes nothing.
+        private void DiplomacyButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (game == null) return;
+            new DiplomacyWindow(game, game.Players[0]) { Owner = this }.ShowDialog();
+        }
+
+        // ───────── Feelings: the player may attack anyone, but is asked before turning on a friend ─────────
+
+        /// <summary>
+        /// Before the player acts against the owners named (an attack, a capture, a bombing run, a missile, a steered
+        /// fall, a landing, a sapper on a line): any that feels friendly towards the player (Relations.IsFriendly) is
+        /// named in one question, "This ends your alliance with ...". Yes breaks with each (Relations.Betray: its feeling
+        /// towards the player drops to 20, and ENN reports it); No changes nothing. True to go ahead.
+        /// </summary>
+        private bool ConfirmHostileAct(IEnumerable<int> owners, string act)
+        {
+            int me = game.CurrentPlayer.PlayerId;
+            var friends = owners.Distinct()
+                .Where(id => id != me && game.Players.Any(p => p.PlayerId == id) && Relations.IsFriendly(game, id, me)).ToList();
+            if (friends.Count == 0) return true;
+            string names = string.Join(" and ", friends.Select(id => NewsDesk.Name(game, id)));
+            if (!MessageDialog.Confirm(this, $"{act}\n\nThis ends your alliance with {names}. "
+                                           + $"{(friends.Count == 1 ? "That power" : "Those powers")} will treat you as an enemy from now on. Go ahead?",
+                                       "Break Alliance"))
+                return false;
+            foreach (int id in friends) Relations.Betray(game, me, id);
+            ShowNews();   // the betrayal is a special report: it leads, before the attack's own news
+            return true;
+        }
+
+        /// <summary>The owners of what the player knows to be on these squares: units on a square in sight (not a
+        /// submarine nobody has found, nor a spy in disguise) and a structure on any explored square. The question before
+        /// a blast must not tell the player of a unit they cannot see.</summary>
+        private List<int> KnownOwnersAt(IEnumerable<TilePosition> squares)
+        {
+            Player human = game.Players[0];
+            var owners = new List<int>();
+            foreach (TilePosition at in squares)
+            {
+                Tile? tile = game.Map.GetTile(at);
+                if (tile == null) continue;
+                if (IsVisibleToHuman(at))
+                    owners.AddRange(tile.Units.Where(u => u.Life > 0 && !(u is Satellite) && !game.IsHiddenFrom(u, human.PlayerId)
+                                                          && !(u is Spy spy && !spy.IsRevealed && u.OwnerId != human.PlayerId))
+                                              .Select(u => u.OwnerId));
+                if (tile.Structure is Structure structure && structure.Life > 0
+                    && human.FogOfWar.TryGetValue(at, out VisibilityLevel seen) && seen != VisibilityLevel.Hidden)
+                    owners.Add(structure.OwnerId);
+            }
+            return owners;
         }
 
         // ───────── Mission Control: satellites' time to live, repairs, falls and steered crashes ─────────
@@ -8564,6 +8656,12 @@ namespace EmpireGame
                 EndShuttleDrop();
                 return;
             }
+            // Landing beside a friend's city or base reads as an assault on it: asked first, as any attack is
+            if (dropSquares.Contains(tilePos))
+            {
+                var beside = game.Map.GetTilesInRadius(tilePos, 1).Where(t => t.Structure is City || t.Structure is Base).Select(t => t.Position);
+                if (!ConfirmHostileAct(KnownOwnersAt(beside), "Land the troops here?")) return;
+            }
             if (!game.DropShuttle(station, shuttle, tilePos, out string? reason))
             {
                 AddMessage($"⚠ {reason}", MessageType.Warning);
@@ -8667,6 +8765,9 @@ namespace EmpireGame
                 EndCrashTargeting();
                 return;
             }
+            if (crashTargetPath.Any(p => p.At.Equals(tilePos))
+                && !ConfirmHostileAct(KnownOwnersAt(game.BlastZone(tilePos, Game.CrashRadius)), $"Bring the {satellite.DisplayName} down here?"))
+                return;
             if (!game.SetCrashTarget(satellite, game.Players[0], tilePos, out string? reason))
             {
                 AddMessage($"⚠ {reason}", MessageType.Warning);
@@ -8897,6 +8998,8 @@ namespace EmpireGame
                 game.Map.GetTile(p).Units.Any(u => u.OwnerId == human.PlayerId && !(u is Satellite))
                 || game.Map.GetTile(p).Structure?.OwnerId == human.PlayerId);
             if (ownInBlast && !MessageDialog.Confirm(this, "Your own units or structures are within the blast. Fire anyway?", "Launch ICBM"))
+                return;
+            if (!ConfirmHostileAct(KnownOwnersAt(game.BlastZone(target, Game.ICBMBlastRadius)), "Fire the missile?"))
                 return;
 
             ICBM missile = icbmToFire;
@@ -9245,6 +9348,11 @@ namespace EmpireGame
         private void DisruptButton_Click(object sender, RoutedEventArgs e)
         {
             if (!(selectedUnit is Sapper sapper))
+                return;
+
+            // A sapper cuts every line through its square, a friend's too: asked first about the lines the player knows of
+            var lineOwners = game.SupplyLinesThrough(sapper.Position, game.CurrentPlayer).Select(l => l.Mine.OwnerId);
+            if (!ConfirmHostileAct(lineOwners, "Cut the supply lines through this square?"))
                 return;
 
             sapper.IsDisruptingSupply = true;

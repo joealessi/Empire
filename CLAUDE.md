@@ -269,7 +269,62 @@ icon is unchanged.
 
 **Combat**: Each round both sides roll 1–100 and add Attack × `Game.StatWeight` (5), minus the opponent's Defense × the same weight, plus the situational bonuses, which are not weighted: unit matchup, veteran status (+5), terrain defense, structure/garrison. An attack runs at most `Game.MaxRoundsPerAttack` (3) rounds, so a `CombatResult` can come back with both units alive and neither `AttackerWon` nor `DefenderWon` set; every caller must treat that as "the fight broke off", not as mutual destruction. Attacks on structures (`AttackStructure`) do not use the weight. The numbers that shape a fight come from one place, `Game.GetCombatTerms`; `CalculateCombat` rolls against them and `EstimateCombat` computes the exact odds from them (`EstimateStructureAttack` does the same for `AttackStructure`). Change a combat rule in `GetCombatTerms`, not in either caller, or the odds card shown on hover (`MainWindow.UpdateAttackOdds`) will stop matching the fights; the self-test compares the two. Artillery attacks are ranged with no counter-attack. All combat math is in `Game.cs` (`CalculateCombat`, `AttackStructure`) — touch nothing else when adjusting balance. Results are stored as `CombatResult` objects and replayed in `CombatWindow`. Structures suppress healing for 2 turns after being attacked (`ProcessStructureHealing`).
 
-**AI**: Personalities (Balanced, Aggressive, Defensive, Buildup, Naval, Aerial) are loaded from `AIPersonalities.txt` in the app directory — the file is auto-created with defaults at first run (`AIPersonality.LoadPersonalities`). `Services/AIController.cs` drives AI turns; aggression scales with losses tracked in `GameStatistics`. Prefer editing the data file over hardcoding personality values.
+**AI**: Personalities (Balanced, Aggressive, Defensive, Buildup, Naval, Aerial) are loaded from `AIPersonalities.txt` in the app directory — the file is auto-created with defaults at first run (`AIPersonality.LoadPersonalities`). `Services/AIController.cs` drives AI turns; whom it fights, and how hard, follows its feelings towards each power (below). Prefer editing the data file over hardcoding personality values.
+
+**Feelings between powers** (`Services/Relations.cs`, the plan's Part 1; the user's rule: "a feeling of 50 to 100
+makes them 'on the same side', less than 50 would make them hostile (more hostile towards zero, never below zero)").
+`Player.Feelings` maps each other power's id to 0..100 and is directional; `Relations` is the one place that reads and
+changes it: `Feeling`, `Adjust` (clamped), `IsFriendly` (a towards b at least 50), `Allied` (both ways),
+`Hostility` (0 when friendly, rising to 1 at 0). A feeling nothing has set is `Unset` (30, hostile): hand-built test
+games and saves from before feelings behave as every game used to. Random games are seeded in
+`MainWindow.InitializeGame` by `SeedRandomGame`: 15 to 45 for each directed pair from the map seed, through a
+generator of its own (the map's `rand` is untouched, so every seed still gives its old map), 10 cooler for an
+Aggressive power and 10 warmer for a Defensive or Buildup one, never above 49: everyone starts hostile.
+*Events*, the plan's starting numbers, kept as constants there: an attack (`Game.CalculateCombat` and
+`StrikeStructure`, so every fight and strike, a fight the player breaks off included; a steered fall on whoever is
+under it; an ASAT kill) lowers the victim's feeling 10 and the attacker's 3; a capture 30 (hooked in
+`TransferConnectedMines`, which every capture site calls once with both owners); a nuclear strike (an ICBM at launch,
+on the owners of anything in its blast; a hydrogen bomb) 50 for the target and 10 for everyone else. Every
+`CommonEnemyEvery` (3) rounds, two powers both below 30 towards the same third gain 1 towards each other, up to 75
+(`RoundPassed`, from `ProcessTurnMechanics`; the pairs are found before anything changes). `Player.Drift` is a
+scenario's slow change per pair (`FeelingDrift`, -1 every 4 rounds); random games have none. *Crossing 50*:
+falling below is `NewsKind.WarDeclared`, or `Betrayal` (an ENN special report) when the two were allied; the blame
+goes to the other side when the one falling was wronged (attacked, robbed, struck, betrayed); and whoever is turned
+against has its feeling back dropped to 20, set silently so one story tells it. Rising to 50 when the other already
+is: `PactSigned`. All three are world news between powers the player knows of (`NewsEvent.KnownTo`: the two, and
+anyone who has met both), always with a commentator; Gen. Pattoff alone is dry about them. The revenge counter
+`AggressionLevelTowardsPlayer` is gone; losses lower the feeling instead.
+*The AI never attacks or targets a power it feels 50 or more towards*, whatever that power feels back: every enemy
+search asks `AIController.IsFoe` (units, cities, bases and mines; bombing; ICBMs and the front its drops and missile
+builds go by, `KnownEnemyHoldings`; crash steering, which counts a friend's pieces against a square as its own;
+sappers, which also keep off squares a friend's line crosses; spies; shuttle drops; ferrying targets; supply-line
+blockers; lost cities to retake), `ExecuteCombat` refuses a friend as a last guard, and the ASAT pass in the engine
+skips a friend's satellites for everyone. A *threat* (home defence, safe building sites, the missile shield) is
+anyone not allied. Where the old counter weighed targets, `Hostility` does: +0 to 20 on an assault score, a grudge
+at 0.6 (Balanced presses on), a counter-attack at 0.8 (Defensive). *Allies*: `Player.UpdateVision` adds what each
+ally's own units and structures see (`MarkSight`, worked out afresh, never copied from the ally's fog, which would
+pass on a third power's sight); the players reach each other through `Player.Peers`, a field the `Game` constructor
+sets (a property would be walked by the save and `GraphDump`). Sentries and route stops ignore allies. The AI's
+`MoveToward` shares an ally's square but never a city or base, nor the square an ally's sapper is building a base
+on, and stops at anyone else's. Sharing opened two holes the first playthrough found, both closed: a winner advanced
+onto the beaten unit's square beside that unit's ally (the AI's `ExecuteCombat` and the window's attack now advance
+only onto a square nobody else holds, a disguised spy aside), and a base finished under an ally's army
+(`CompleteBuildBase` now waits until the square is clear). *The player may attack
+anyone*: `MainWindow.ConfirmHostileAct` asks first ("This ends your alliance with ...") before every act against a
+power that feels friendly towards them: the unit attack, the attack on a mine or a structure, walking into a ruined
+city, a bombing run, an ICBM, a steered fall, a shuttle landing beside a city or base, and a sapper's Disrupt; the
+blast questions name only what the player can see (`KnownOwnersAt`). Yes calls `Relations.Betray` (that power's
+feeling towards the player drops to 20) and runs the news. Clicking an ally's unit is an attack, asked about, not a
+move onto its square. *Game over*: when at least two powers hold cities or bases and every one is allied with every
+other (`Relations.OnlyAlliesRemain`), `CheckForEliminatedPlayers` says so once and the window ends the game
+(`CheckForGameOver`; `GameOverWindow` takes a subtitle): a shared victory if the player is among them. A single
+holder is left to the old rule. *Saved* explicitly (`"feelings"`, `"drift"` as "amount/every"); the save
+self-test checks both. The **Diplomacy** window (top-bar button beside Economy, built like `EconomyWindow`) shows a
+card per power: its feeling towards the player and the player's towards it ("as your actions show"), each a bar from
+red to green with a tick at 50, its standing, and whom it is allied with among powers the player knows of;
+`--render-preview` writes `diplomacy_window.png`. The playthrough counts wars declared, pacts signed, betrayals,
+alliances standing at the end and squares allies shared, ends a game when only allies remain, writes the final
+feelings table into each game's file, and flags allies sharing a city.
 
 **Production**: a structure adds its points each round (Base 10, City 8, more with Industry); when the total reaches the item's `TotalCost` the unit is created and what is left over carries to the next queued item (`Game.LeftoverProduction`). With nothing queued the leftover is dropped, and capture resets a structure's progress to zero.
 
@@ -654,7 +709,8 @@ player's file (the previews, the self-test) uses `new StartGameForm(choices, rem
 **Playthrough** (`Services/Playthrough.cs`): `Empire.exe --playthrough <folder>` plays whole games without the
 window, the human seat included (by the AI's decision code, plus the hydrogen bomb), and audits the entire game
 state after every player's turn: units, tiles, structures, storage, fuel, orders, stockpiles and message text.
-It writes `playthrough.txt` (each anomaly once, with its first round and count) and a file per game. The last
+It writes `playthrough.txt` (each anomaly once, with its first round and count) and a file per game. Units of
+two allied powers on one square are counted, not flagged. The last
 two games repeat the first two with `Upkeep.Suspended`, to tell what upkeep changes. It runs the rules, not the
 window: the move, attack and capture code in `MainWindow` is not exercised. Fights are not seeded, so two runs
 differ. An anomaly is a question; check the code before treating it as a defect. Known and meant: an unrevealed

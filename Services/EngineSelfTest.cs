@@ -99,6 +99,7 @@ namespace EmpireGame
             Section("A ruined city falls to whoever fights their way in", RuinedCityFallsToTheWinner);
             Section("An eliminated power leaves nothing behind", EliminatedPowerLeavesNothing);
             Section("A map seed gives the same map again", SeededMaps);
+            Section("Feelings between powers", FeelingsBetweenPowers);
             Section("Save and load", SaveRoundTrip);
 
             report.AppendLine();
@@ -1857,7 +1858,7 @@ namespace EmpireGame
             Check(newKinds.All(k => cases.Any(c => c.Item.Kind == k)) && Enum.GetValues<NewsKind>().Except(new[] { NewsKind.Battle }).All(k =>
                   {
                       Game g = World();
-                      g.Report(new NewsEvent { Kind = k, ActorId = 1, SubjectId = 0, Place = "Rome", SubjectUnit = "Fighter", Technology = "Roads", SeenBy = new List<int> { 0 },
+                      g.Report(new NewsEvent { Kind = k, ActorId = 1, SubjectId = 0, Place = "Rome", SubjectUnit = "Fighter", Technology = "Roads", SeenBy = new List<int> { 0 }, KnownTo = new List<int> { 0 },
                                                Prices = new List<(ResourceType, double, double)> { (ResourceType.Steel, 1, 1) } });
                       return Headlines(g, 0, random).Count == 1;
                   }), "every kind of news, old and new, makes a headline");
@@ -5027,6 +5028,227 @@ namespace EmpireGame
             }
         }
 
+        // ───────────────────────── feelings between powers (Relations) ─────────────────────────
+
+        // A private method of the AI's, for a check on what it would choose; null when it returns nothing
+        private static object? CallPrivate(object target, string method, params object[] args) =>
+            target.GetType().GetMethod(method, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(target, args);
+
+        private static void FeelingsBetweenPowers()
+        {
+            // ── The AI never attacks or targets a power it feels 50 or more towards ──
+            // An Aggressive AI's two tanks beside the player's army, the player's city in reach and in sight. Each case is
+            // run hostile too, so a check cannot pass because nothing would have happened anyway.
+            Game Front(int feeling)
+            {
+                Game g = Plain(12, 6);
+                AddCity(g, 0, 6, 2);
+                AddCity(g, 1, 0, 0);
+                Place(g, new Army(), 0, 4, 2);
+                Place(g, new Tank(), 1, 3, 2);
+                Place(g, new Tank(), 1, 3, 3);
+                g.Players[1].Personality = new AIPersonality("Hammer", AIPlaystyle.Aggressive);
+                g.Players[1].Feelings[0] = feeling;
+                g.Players[0].Feelings[1] = 30;
+                foreach (Player p in g.Players) p.UpdateVision(g.Map);
+                g.CurrentPlayerIndex = 1;
+                new AIController(g).ExecuteAITurn(g.Players[1]);
+                return g;
+            }
+            bool Attacked(Game g) => Relations.Feeling(g.Players[0], g.Players[1]) < 30
+                                     || g.Players[0].Units.Any(u => u.Life < u.MaxLife) || g.Players[0].Units.Count == 0
+                                     || g.Players[0].Structures.Any(s => s.Life < s.MaxLife) || g.Players[0].Structures.Count == 0;
+            Check(!Attacked(Front(Relations.Friendly)), "an Aggressive AI beside the player's army and city attacks neither when it feels 50 towards the player");
+            Check(Attacked(Front(Relations.Friendly - 1)), "and attacks at 49");
+
+            // Its target choices: bombing, missiles and the front (which drops and missile builds go by), crash steering,
+            // sappers, spies, and its ASATs
+            Game t = PlainWorld(40, 10, 2);
+            Player you = t.Players[0], ai = t.Players[1];
+            var site = (City)AddCity(t, 1, 2, 5);
+            Structure aim = AddCity(t, 0, 12, 5);
+            t.Map.GetTile(new TilePosition(16, 2)).Resource = ResourceType.Steel;
+            Mine line = t.BuildMine(Place(t, new Miner(), 0, 16, 2), you);
+            var sapper = Place(t, new Sapper(), 1, 14, 8);
+            var bomber = Place(t, new Bomber(), 1, 6, 5);
+            var spy = Place(t, new Spy(), 1, 9, 5);
+            Place(t, new Army(), 0, 20, 7);
+            var near = Place(t, new Army(), 0, 8, 8);
+            var watching = Place(t, new GeosynchronousSatellite(), 1, 12, 5);   // the AI sees everything round the target
+            var theirs = Place(t, new GeosynchronousSatellite(), 0, 30, 5);
+            var hunter = Place(t, new ASATSatellite(), 1, 31, 5);
+            ai.UpdateVision(t.Map);
+            var brain = new AIController(t);
+            object? Bombs() => CallPrivate(brain, "FindBestStructureTarget", bomber, ai);
+            object? Spies() => CallPrivate(brain, "FindNearbyEnemyStructure", spy, ai);
+            void Feel(int feeling) { ai.Feelings[0] = feeling; }
+            bool Asat()
+            {
+                theirs.Life = theirs.MaxLife; hunter.Life = hunter.MaxLife;
+                if (!you.Units.Contains(theirs)) { you.Units.Add(theirs); t.Map.GetTile(theirs.Position).Units.Add(theirs); }
+                if (!ai.Units.Contains(hunter)) { ai.Units.Add(hunter); t.Map.GetTile(hunter.Position).Units.Add(hunter); }
+                typeof(Game).GetMethod("CheckASATIntercepts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(t, null);
+                return !you.Units.Contains(theirs);
+            }
+
+            Feel(Relations.Friendly);
+            Check(Bombs() == null && Spies() == null, "a power it feels friendly towards is no bombing target and no place for a spy");
+            Check(CallPrivate(brain, "FindNearbyEnemy", spy, ai) == null, "and its units are nobody's enemy to go for");
+            Check(brain.ChooseMissileTarget(ai, site) == null && brain.FrontCity(ai) == null, "nor a missile target, nor the front its drops and missiles are aimed from");
+            Check(brain.CrashScore(new TilePosition(20, 7), ai) < 0, "a friend's army under a falling satellite counts against the square, as its own would");
+            Check(brain.DisruptionTarget(sapper, ai, out _) == null, "its sappers leave a friend's supply line alone");
+            Check(!Asat(), "its ASAT passes over a friend's satellite");
+            Feel(Relations.Friendly - 1);
+            Check(Bombs() is TilePosition b && b.Equals(aim.Position) && ReferenceEquals(Spies(), aim), "at 49 the city is its bombers' target and its spy's");
+            Check(ReferenceEquals(CallPrivate(brain, "FindNearbyEnemy", spy, ai), near), "and its army an enemy to go for");
+            Check(brain.ChooseMissileTarget(ai, site) == aim && brain.FrontCity(ai) == site, "and its missiles', and the front");
+            Check(brain.CrashScore(new TilePosition(20, 7), ai) > 0, "and the army is worth a fall");
+            Check(brain.DisruptionTarget(sapper, ai, out _) is TilePosition, "and the line is worth a sapper");
+            Check(Asat(), "and the ASAT takes the satellite");
+            Check(Relations.Feeling(you, ai) == Relations.Unset - Relations.AttackedFall, "an ASAT's kill is an attack: the owner's feeling falls by the same 10");
+            Check(new AIController(t).IsFoe(ai, ai.PlayerId) == false, "a power is never its own foe");
+
+            // ── Attacks and captures lower feelings by the set amounts, clamped at 0 ──
+            Game f = PlainWorld(12, 6, 3);
+            Player p0 = f.Players[0], p1 = f.Players[1], p2 = f.Players[2];
+            p0.Feelings[1] = 40; p1.Feelings[0] = 40;
+            Relations.Attacked(f, 1, 0);
+            Check(Relations.Feeling(p0, p1) == 30 && Relations.Feeling(p1, p0) == 37,
+                  $"an attack lowers the victim's feeling towards the attacker by {Relations.AttackedFall} and the attacker's by {Relations.AttackerFall} (40 to {Relations.Feeling(p0, p1)} and {Relations.Feeling(p1, p0)})");
+            Structure taken = AddCity(f, 0, 5, 3);
+            p0.Structures.Remove(taken); taken.OwnerId = 1; p1.Structures.Add(taken);
+            f.TransferConnectedMines(taken, p0, p1);
+            Check(Relations.Feeling(p0, p1) == 0, $"a captured city lowers the loser's feeling by {Relations.CaptureFall}: 30 to 0");
+            Relations.Attacked(f, 1, 0);
+            Check(Relations.Feeling(p0, p1) == 0 && p0.Feelings.Values.All(v => v >= 0), "and nothing goes below 0");
+            var raider = Place(f, new Tank(), 1, 1, 1);
+            var victim = Place(f, new Army(), 2, 2, 1);
+            f.CalculateCombat(raider, victim, raider.Position);
+            Check(Relations.Feeling(p2, p1) == Relations.Unset - Relations.AttackedFall, "a fight (Game.CalculateCombat) is an attack");
+            Structure struck = AddCity(f, 2, 9, 4);
+            f.AttackStructure(Place(f, new Artillery(), 1, 8, 4), struck);
+            Check(Relations.Feeling(p2, p1) == Relations.Unset - 2 * Relations.AttackedFall, "so is a strike on a city");
+            p0.Feelings[1] = 40; p2.Feelings[1] = 60;
+            Relations.Nuclear(f, 1, new[] { 2 });
+            Check(Relations.Feeling(p2, p1) == 10 && Relations.Feeling(p0, p1) == 30,
+                  $"a nuclear strike: the target's owner falls {Relations.NuclearTargetFall}, everyone else {Relations.NuclearWitnessFall}");
+
+            // ── Crossing 50 is news: a war, a pact, a betrayal ──
+            Game w = PlainWorld(12, 6, 3);
+            Player w0 = w.Players[0], w1 = w.Players[1], w2 = w.Players[2];
+            w0.RecordContact(1); w0.RecordContact(2);
+            w1.Feelings[2] = 50; w2.Feelings[1] = 30;
+            Relations.Adjust(w, w1, w2, -1, Relations.Cause.Drift);
+            NewsEvent? war = w.News.LastOrDefault();
+            Check(war?.Kind == NewsKind.WarDeclared && war.ActorId == 1 && war.SubjectId == 2 && Relations.Feeling(w2, w1) == Relations.BetrayedFeeling,
+                  "falling below 50 is a declaration of war, and the other's feeling back drops to 20");
+            w1.Feelings[2] = 49; w2.Feelings[1] = 60;
+            Relations.Adjust(w, w1, w2, 1, Relations.Cause.CommonEnemy);
+            NewsEvent? pact = w.News.LastOrDefault();
+            Check(pact?.Kind == NewsKind.PactSigned && Relations.Allied(w1, w2), "rising to 50 when the other already is makes a pact");
+            Relations.Attacked(w, 2, 1);
+            NewsEvent? betrayal = w.News.LastOrDefault(e => e.Kind == NewsKind.Betrayal);
+            Check(betrayal != null && betrayal.ActorId == 2 && betrayal.SubjectId == 1 && !Relations.Allied(w1, w2)
+                  && Relations.Feeling(w2, w1) == Relations.BetrayedFeeling - Relations.AttackerFall,
+                  "an ally that attacks breaks the pact: a betrayal, blamed on the attacker");
+            List<string> said = Headlines(w, 0, new Random(5));
+            Check(said.Any(h => h.Contains("Emperor Player 1 has declared war on Emperor Player 2."))
+                  && said.Any(h => h.Contains("Emperor Player 1 and Emperor Player 2 have signed a pact."))
+                  && said.Any(h => h.StartsWith(NewsStory.SpecialMark) && h.Contains("Emperor Player 2 has broken the pact with Emperor Player 1")),
+                  "ENN reports the war, the pact and, as a special report, the betrayal: " + string.Join(" / ", said));
+            w.News.Clear();
+            Game stranger = PlainWorld(12, 6, 3);
+            stranger.Players[1].Feelings[2] = 50;
+            Relations.Adjust(stranger, stranger.Players[1], stranger.Players[2], -1, Relations.Cause.Drift);
+            Check(stranger.News.Count == 1 && !NewsDesk.Reportable(stranger.News.Peek(), 0) && NewsDesk.Reportable(stranger.News.Peek(), 1),
+                  "between two powers the player has not met, it is not the player's news");
+            w1.Feelings[0] = 70; w0.Feelings[1] = 55;
+            Relations.Betray(w, 0, 1);
+            Check(Relations.Feeling(w1, w0) == Relations.BetrayedFeeling && w.News.Any(e => e.Kind == NewsKind.Betrayal && e.ActorId == 0),
+                  "the player's choice to turn on an ally drops that power's feeling towards them to 20, and is a betrayal");
+
+            // ── Allies share sight, and only their own ──
+            Game v = PlainWorld(40, 5, 3);
+            Player v0 = v.Players[0], v1 = v.Players[1], v2 = v.Players[2];
+            Place(v, new Army(), 0, 2, 2); Place(v, new Army(), 1, 20, 2); Place(v, new Army(), 2, 37, 2);
+            v0.Feelings[1] = v1.Feelings[0] = v1.Feelings[2] = v2.Feelings[1] = 60;
+            bool Sees(Player p, int x) => p.FogOfWar.TryGetValue(new TilePosition(x, 2), out var seen) && seen == VisibilityLevel.Visible;
+            foreach (Player p in v.Players) p.UpdateVision(v.Map);
+            Check(Sees(v0, 20) && Sees(v1, 2) && Sees(v1, 37), "allies see what each other's units see");
+            Check(!Sees(v0, 37) && !Sees(v2, 2), "but not what an ally's other ally sees: no sight is passed on");
+            v1.Feelings[0] = 49;
+            v0.UpdateVision(v.Map);
+            Check(!Sees(v0, 20), "one side cooling below 50 ends it");
+
+            // ── A common enemy draws powers together; drift moves them apart ──
+            Game c = PlainWorld(10, 5, 3);
+            Player c0 = c.Players[0], c1 = c.Players[1], c2 = c.Players[2];
+            c0.Feelings[2] = 20; c1.Feelings[2] = 25; c0.Feelings[1] = 40; c1.Feelings[0] = 45;
+            c2.Feelings[0] = c2.Feelings[1] = 40;
+            c.TurnNumber = 2;
+            FullRound(c);   // round 3: the round's mechanics run the common enemy
+            Check(Relations.Feeling(c0, c1) == 41 && Relations.Feeling(c1, c0) == 46 && Relations.Feeling(c2, c0) == 40,
+                  "every 3 rounds, two powers below 30 towards the same third each gain 1 towards the other");
+            FullRound(c);
+            Check(Relations.Feeling(c0, c1) == 41, "and not in between");
+            c0.Feelings[1] = Relations.CommonEnemyCap;
+            c.TurnNumber = 6;
+            Relations.RoundPassed(c);
+            Check(Relations.Feeling(c0, c1) == Relations.CommonEnemyCap, $"up to {Relations.CommonEnemyCap}, no further");
+            c0.Drift[2] = new FeelingDrift(-1, 4);
+            c.TurnNumber = 8;
+            Relations.RoundPassed(c);
+            int drifted = Relations.Feeling(c0, c2);
+            c.TurnNumber = 9;
+            Relations.RoundPassed(c);
+            Check(drifted == 19 && Relations.Feeling(c0, c2) == 19, "a drift of -1 every 4 rounds takes 1 off on the fourth round only");
+
+            // ── The game is over when only allies remain ──
+            Game e = PlainWorld(20, 5, 3);
+            AddCity(e, 0, 2, 2); AddCity(e, 1, 10, 2); Structure last = AddCity(e, 2, 17, 2);
+            e.Players[0].Feelings[1] = e.Players[1].Feelings[0] = 60;
+            Check(!Relations.OnlyAlliesRemain(e), "not over while a hostile power holds a city");
+            e.Players[2].Structures.Remove(last);
+            e.Map.GetTile(last.Position).Structure = null!;
+            e.TurnNumber = 10;
+            e.CheckForEliminatedPlayers();
+            Check(Relations.OnlyAlliesRemain(e) && e.ProductionMessages.Any(m => m.Contains("Only allies remain")),
+                  "over once every power holding a city or base is allied with every other, and the engine says so");
+            e.Players[1].Feelings[0] = 49;
+            Check(!Relations.OnlyAlliesRemain(e), "not if one side of the pair is not");
+            Game alone = PlainWorld(20, 5, 2);
+            AddCity(alone, 0, 2, 2);
+            Check(!Relations.OnlyAlliesRemain(alone), "a lone holder is left to the old rule, which waits for the others' last units");
+
+            // ── Random games: everyone hostile at the start, the same on the same seed ──
+            GameSettings Settings(int seed) => new GameSettings
+            {
+                CommanderName = "Tester", MapType = MapType.Continents, MapSize = 50, NumberOfOpponents = 3, InitialTileSize = 16, Seed = seed,
+                AIPersonalities = new List<AIPersonality>
+                {
+                    new AIPersonality("Hammer", AIPlaystyle.Aggressive), new AIPersonality("Wall", AIPlaystyle.Defensive), new AIPersonality("Even", AIPlaystyle.Balanced)
+                }
+            };
+            string Table(Game g) => string.Join(";", g.Players.Select(a => string.Join(",", g.Players.Where(b => b != a).Select(b => Relations.Feeling(a, b)))));
+            Game r1 = Generated(Settings(77)), r2 = Generated(Settings(77)), r3 = Generated(Settings(78));
+            Check(r1.Players.All(a => a.Feelings.Count == r1.Players.Count - 1 && a.Feelings.Values.All(x => x < Relations.Friendly)),
+                  "a random game starts with every power's feeling towards every other set, and all below 50: " + Table(r1));
+            Check(Table(r1) == Table(r2) && Table(r1) != Table(r3), "the same seed gives the same feelings; another seed, others");
+            // Many seeds, straight through SeedRandomGame: one game's twelve draws could all fall low by chance
+            bool allHostile = true;
+            for (int seed = 1; seed <= 200; seed++)
+            {
+                Game s = PlainWorld(4, 4, 4);
+                s.Players[1].Personality = new AIPersonality("Wall", AIPlaystyle.Defensive);
+                Relations.SeedRandomGame(s, seed);
+                allHostile &= s.Players.All(a => a.Feelings.Count == 3 && a.Feelings.Values.All(x => x >= Relations.Lowest && x < Relations.Friendly));
+            }
+            Check(allHostile, "over 200 seeds, no starting feeling reaches 50, a Defensive power's included");
+            Check(r1.Players[1].Feelings.Values.All(x => x <= Relations.RandomHighest - Relations.PersonalityShift)
+                  && r1.Players[2].Feelings.Values.All(x => x >= Relations.RandomLowest + Relations.PersonalityShift),
+                  "an Aggressive power starts 10 cooler, a Defensive one 10 warmer");
+        }
+
         private static void SaveRoundTrip()
         {
             var settings = new GameSettings
@@ -5146,7 +5368,9 @@ namespace EmpireGame
             human.LostStructures.Add(game.Players[1].Structures[0]);
             human.DeployedOrbitTypes.Add(OrbitType.Polar);
             human.UnitsLostToPlayer[1] = 3;
-            human.AggressionLevelTowardsPlayer[2] = 4;
+            // Feelings (Relations): seeded by the map's seed when the game was made; a scenario's drift is set by hand
+            human.Feelings[2] = 63;
+            human.Drift[1] = new FeelingDrift(-1, 4);
             human.ResourceAccumulators[ResourceType.Steel] = 0.75;
             human.HasMarket = true;
             human.MarketCeiling[ResourceType.Steel] = 40;
@@ -5181,6 +5405,10 @@ namespace EmpireGame
             Check(before == after, "every public property of every object reachable from the game is the same after loading" + FirstDifference(before, after));
             Check(loaded.Game.IdCounters == game.IdCounters, "unit and structure numbering carries on where it stopped");
             Check(loaded.Game.Players[0].Units.Count(u => u.Designation == "The Fighting Parrots") == 1, "a promoted unit's name comes back with it");
+            Check(game.Players.All(p => p.Feelings.Count == game.Players.Count - 1)
+                  && loaded.Game.Players.All(p => p.Feelings.SequenceEqual(game.Players[p.PlayerId].Feelings))
+                  && loaded.Game.Players[0].Drift.Count == 1 && loaded.Game.Players[0].Drift[1] == new FeelingDrift(-1, 4),
+                  "every power's feelings towards the others, and a scenario's drift, come back as they were");
             Check(SaveGame.ToJson(loaded.Game, loaded.Settings, loaded.Messages, loaded.TileSize) == json, "saving the loaded game gives the same file, character for character");
 
             Check(loaded.Settings.Seed == 2026 && loaded.Settings.CommanderName == "Tester" && loaded.Settings.Difficulty == Difficulty.Hard

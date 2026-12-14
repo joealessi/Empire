@@ -340,6 +340,8 @@ public class Game
             player.Oil = startingOil;
             Players.Add(player);
         }
+        // Each player finds its allies here when it works out what it sees (Player.UpdateVision)
+        foreach (Player player in Players) player.Peers = Players;
 
         CurrentPlayerIndex = 0;
         TurnNumber = 1;
@@ -579,6 +581,10 @@ public class Game
         satellite.Life = 0;   // before the blast, so the same clean-up takes the satellite off its owner's list
         satellite.CrashTarget = null;
 
+        // A fall brought down on purpose is an attack on whoever is under it; one that simply ran out of time is not
+        if (steered)
+            foreach (int victim in OwnersIn(BlastZone(at, CrashRadius)))
+                Relations.Attacked(this, satellite.OwnerId, victim);
         Blast(at, CrashRadius, CrashDamage, crash);
 
         Crashes.Enqueue(crash);
@@ -625,6 +631,20 @@ public class Game
         foreach (Player player in Players)
             RemoveDeadUnits(player);
         RemoveDestroyedMines();
+    }
+
+    /// <summary>Everyone with a unit (satellites aside) or a structure on these squares: who a blast there falls on.</summary>
+    public HashSet<int> OwnersIn(IEnumerable<TilePosition> squares)
+    {
+        var owners = new HashSet<int>();
+        foreach (TilePosition p in squares)
+        {
+            Tile tile = Map.GetTile(p);
+            if (tile == null) continue;
+            foreach (Unit unit in tile.Units.Where(u => !(u is Satellite) && u.Life > 0)) owners.Add(unit.OwnerId);
+            if (tile.Structure is Structure structure && structure.Life > 0) owners.Add(structure.OwnerId);
+        }
+        return owners;
     }
 
     // The closest city or base within 6 squares, for the news: "near Avalon"
@@ -950,6 +970,8 @@ public class Game
         icbm.Life = 0;   // spent at launch: RemoveDeadUnits takes it out of the motor pool and its owner's list
         RemoveDeadUnits(owner);
         owner.ICBMsFired++;
+        // The launch is the act, whether or not a defence stops it: whoever owns anything in the blast was its target
+        Relations.Nuclear(this, owner.PlayerId, OwnersIn(BlastZone(target, ICBMBlastRadius)));
 
         foreach (MissileDefence defence in MissileDefencesCovering(target, owner.PlayerId))
             if (Roll() < defence.Chance)
@@ -1011,6 +1033,7 @@ public class Game
         Roads.Update(this);   // new bases, captures and losses since last round change the road network
         UpdateSiegeStatus();
         Market.Settle(this);   // the market sells part of its stock on, once a round
+        Relations.RoundPassed(this);   // a common enemy draws powers together; a scenario's drift moves feelings
 
         foreach (var player in Players)
         {
@@ -1383,6 +1406,9 @@ public class Game
                 foreach (var targetPlayer in Players)
                 {
                     if (targetPlayer.PlayerId == attackerPlayer.PlayerId) continue;
+                    // An ASAT goes after any satellite in reach on its own, with nobody to ask: it passes over those of a
+                    // power its owner feels friendly towards, as the AI never attacks one (Relations)
+                    if (Relations.IsFriendly(attackerPlayer, targetPlayer)) continue;
                     foreach (var enemySat in targetPlayer.Units.Where(u => u is Satellite && u.Position.X >= 0).ToList())
                     {
                         if (enemySat.Life <= 0) continue;
@@ -1404,6 +1430,7 @@ public class Game
         foreach (var (asat, target) in kills)
         {
             PendingASATKills.Enqueue((asat.Position, target.Position, asat.OwnerId, target.OwnerId));
+            Relations.Attacked(this, asat.OwnerId, target.OwnerId);
             // A station shot down takes its shuttles and troops with it (counted before the clean-up removes them).
             // A fall is already news (Crash); this is the other way a station is lost, and as much the world's news.
             if (target is OrbitalStation station)
@@ -1434,8 +1461,9 @@ public class Game
 
             foreach (var tile in tilesInVision)
             {
-                // A submerged submarine nobody has detected wakes no one
-                var enemyUnits = tile.Units.Where(u => u.OwnerId != player.PlayerId && !IsHiddenFrom(u, player.PlayerId)).ToList();
+                // A submerged submarine nobody has detected wakes no one, nor does an ally (who may share the square)
+                var enemyUnits = tile.Units.Where(u => u.OwnerId != player.PlayerId && !IsHiddenFrom(u, player.PlayerId)
+                                                      && !Relations.Allied(this, player.PlayerId, u.OwnerId)).ToList();
                 if (enemyUnits.Count > 0 && Map.HasLineOfSight(unit.Position, tile.Position))
                 {
                     unit.WakeUp();
@@ -2670,6 +2698,7 @@ public class Game
             {
                 if (other.OwnerId == owner.PlayerId || other is Satellite) continue;
                 if (other is Spy spy && !spy.IsRevealed) continue;
+                if (Relations.Allied(this, owner.PlayerId, other.OwnerId)) continue;   // an ally is no reason to stop
                 if (IsHiddenFrom(other, owner.PlayerId)) continue;
                 enemies.Add(other);
             }
@@ -3199,6 +3228,9 @@ public class Game
 
     public CombatResult CalculateCombat(Unit attacker, Unit defender, TilePosition attackerOriginalPosition)
     {
+        // Every fight between units comes through here (the player's, the AI's, a bomber's and its escorts'), so this
+        // is where an attack lowers feelings. A fight the player breaks off still counts: the attack was made.
+        Relations.Attacked(this, attacker.OwnerId, defender.OwnerId);
         var result = new CombatResult
         {
             Attacker = attacker,
@@ -3896,6 +3928,7 @@ public class Game
     // player is shown and the warnings they are given cannot differ between them.
     private CombatResult StrikeStructure(Unit attacker, Structure structure, double hitChance, Func<int, int> damageForRoll)
     {
+        Relations.Attacked(this, attacker.OwnerId, structure.OwnerId);   // as CalculateCombat: every strike on a structure
         var result = new CombatResult { Attacker = attacker, Defender = null, DefendingStructure = structure, Rounds = new List<CombatRound>() };
         var round = new CombatRound();
         int lifeBefore = structure.Life;
@@ -3969,9 +4002,13 @@ public class Game
     public static int StructureDamage(int roll, Unit attacker) =>
         Math.Max(1, (int)Math.Round(attacker.Attack * (0.6 + 0.8 * roll / 100.0)));
 
-    /// <summary>A hydrogen bomb on a structure: a certain hit for HydrogenBombDamage.</summary>
-    public CombatResult DropHydrogenBomb(Unit bomber, Structure structure) =>
-        StrikeStructure(bomber, structure, 1.0, _ => HydrogenBombDamage);
+    /// <summary>A hydrogen bomb on a structure: a certain hit for HydrogenBombDamage. A nuclear strike, as an ICBM's
+    /// is, for what the world feels about it (Relations.Nuclear).</summary>
+    public CombatResult DropHydrogenBomb(Unit bomber, Structure structure)
+    {
+        Relations.Nuclear(this, bomber.OwnerId, new[] { structure.OwnerId });
+        return StrikeStructure(bomber, structure, 1.0, _ => HydrogenBombDamage);
+    }
 
     // ===================== Mission fuel =====================
 
@@ -4237,7 +4274,18 @@ public class Game
                 ProductionMessages.Enqueue($"💀 {player.Name} has been eliminated from the game!");
             }
         }
+
+        // The other way a game ends: everyone still holding a city or base is allied with everyone else
+        // (Relations.OnlyAlliesRemain). The window and the playthrough end the game on it; this says so once.
+        if (Relations.OnlyAlliesRemain(this) && !toldAlliesRemain)
+        {
+            toldAlliesRemain = true;
+            ProductionMessages.Enqueue("🏆 Only allies remain: " + string.Join(", ", Relations.Holders(this).Select(p => p.Name)) + ". The war is over.");
+        }
     }
+
+    // Whether the end by alliance has been told. Not saved: a loaded game that is already over says so once more.
+    private bool toldAlliesRemain;
 
     /// <summary>
     /// Takes a player out of the game. Every place that eliminates a player comes through
@@ -4285,6 +4333,13 @@ public class Game
     private void CompleteBuildBase(Sapper sapper, Player player)
     {
         var tile = Map.GetTile(sapper.BuildTarget);
+
+        // Never under another power's units: an ally may share the square (Relations), and a base finished under its
+        // army left that army standing in someone else's base (the playthrough's "land unit stands on an enemy city or
+        // base", from the first alliances). The base waits, finished, until the square is clear. A spy in disguise is
+        // not seen, and is left standing in the new base as before.
+        if (tile.Units.Any(u => u.OwnerId != player.PlayerId && !(u is Satellite) && !(u is Spy { IsRevealed: false })))
+            return;
 
         if (tile.Structure == null)
         {
@@ -4398,6 +4453,9 @@ public class Game
     public int TransferConnectedMines(Structure capturedStructure, Player? oldOwner, Player? newOwner)
     {
         if (oldOwner == null || newOwner == null) return 0;
+        // Every capture, the window's three and the AI's three, calls this once with both owners, after the structure
+        // has changed hands: the one place a capture is seen as it happens, so the loser's feeling falls here
+        Relations.Captured(this, newOwner.PlayerId, oldOwner.PlayerId);
 
         var minesToTransfer = oldOwner.Structures
             .OfType<Mine>()

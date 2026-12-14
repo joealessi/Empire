@@ -9,7 +9,8 @@ public enum NewsKind
     RoadsOpened, HighwaysOpened, FirstSatellite, SatelliteDown, OrbitalDrop, StationLost,
     NuclearStrike, MissileIntercepted,
     WarReport, FirstContact, BaseFounded, BridgeCompleted, SupplyCut, SupplyRestored,
-    CapitalShipLost, TechnologyGained, LossesMilestone, KillsMilestone
+    CapitalShipLost, TechnologyGained, LossesMilestone, KillsMilestone,
+    WarDeclared, PactSigned, Betrayal
 }
 
 /// <summary>
@@ -42,6 +43,7 @@ public class NewsEvent
     public List<int>? SeenBy;               // what happens at one square (an orbital drop, a first contact, a base or bridge built): the players who could see it
     public string? Destination;             // a supply line cut or restored: the city or base it delivers to
     public string? Technology;              // a technology gained: "High Technology", "High Technology 2", "Roads" or "Highways"
+    public List<int>? KnownTo;              // a war, a pact or a betrayal (Relations): the players who know of both powers, so may hear of it
 
     // A war report: each power still in the field, the cities and bases the human knows it holds, and the same at the
     // last report (-1 when there was none to compare with). Since: the turn of that last report, 0 for none.
@@ -299,6 +301,8 @@ public static class NewsDesk
             // The war report counts only what the human could know (Game.GatherNews); another power's technology is
             // told as an intelligence report, which the plan allows: it says what they have, not where anything is
             NewsKind.WarReport or NewsKind.TechnologyGained => true,
+            // A change of sides is world news between powers the human knows of: its own, or two it has met
+            NewsKind.WarDeclared or NewsKind.PactSigned or NewsKind.Betrayal => item.KnownTo?.Contains(humanId) == true,
             _ => item.SubjectId == humanId
         };
 
@@ -328,7 +332,9 @@ public static class NewsDesk
             if (headline == null) return;
             var story = NewsStory.Read(headline);
             bool must = topic == NewsCommentators.Topic.HydrogenBomb || topic == NewsCommentators.Topic.Space
-                        || topic == NewsCommentators.Topic.Reentry || topic == NewsCommentators.Topic.Interception;
+                        || topic == NewsCommentators.Topic.Reentry || topic == NewsCommentators.Topic.Interception
+                        || topic == NewsCommentators.Topic.WarDeclared || topic == NewsCommentators.Topic.PactSigned
+                        || topic == NewsCommentators.Topic.Betrayal;   // the plan: a change of sides always has a commentator
             if (topic.HasValue && (must || (comments < MostComments && random.Next(2) == 0)))
             {
                 story.Remark = NewsCommentators.Speak(topic.Value, random);
@@ -382,6 +388,9 @@ public static class NewsDesk
         NewsKind.SupplyCut => NewsCommentators.Topic.SupplyCut,
         NewsKind.TechnologyGained => NewsCommentators.Topic.Technology,
         NewsKind.LossesMilestone or NewsKind.KillsMilestone => NewsCommentators.Topic.Casualties,
+        NewsKind.WarDeclared => NewsCommentators.Topic.WarDeclared,
+        NewsKind.PactSigned => NewsCommentators.Topic.PactSigned,
+        NewsKind.Betrayal => NewsCommentators.Topic.Betrayal,
         _ => null
     };
 
@@ -616,6 +625,12 @@ public static class NewsDesk
                 return $"ENN casualty report: {subject} has now lost {item.Casualties} units in battle since the war began.";
             case NewsKind.KillsMilestone:
                 return $"ENN casualty report: {Possessive(subject)} forces have now destroyed {item.Casualties} enemy units in battle.";
+            case NewsKind.WarDeclared:
+                return $"{opener} {actor} has declared war on {subject}. Their forces may now attack each other.";
+            case NewsKind.PactSigned:
+                return $"{opener} {actor} and {subject} have signed a pact. Their forces will not attack each other, and they will share what they see.";
+            case NewsKind.Betrayal:
+                return $"ENN SPECIAL REPORT. {Capital(actor)} has broken the pact with {subject} and turned against a former ally.";
             default:
                 return null;
         }

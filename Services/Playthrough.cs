@@ -139,6 +139,11 @@ namespace EmpireGame
                     var standing = game.Players.Where(p => p.Structures.Any(s => s is City || s is Base)).ToList();
                     if (standing.Count <= 1)
                         result = $"RESULT: over in round {log.Round}. " + (standing.Count == 1 ? $"{standing[0].Name} holds the last cities." : "Nobody holds a city.");
+                    else if (Relations.OnlyAlliesRemain(game))   // the window ends the game here too (CheckForGameOver)
+                    {
+                        result = $"RESULT: over in round {log.Round}. Only allies remain: {string.Join(", ", standing.Select(p => p.Name))}.";
+                        log.Count("games ended with only allies left");
+                    }
                 }
             }
             catch (Exception ex)
@@ -149,12 +154,22 @@ namespace EmpireGame
             }
 
             log.Text.AppendLine(Standing(game, Math.Min(log.Round, mostRounds)));
+            log.Text.AppendLine("feelings at the end (row towards column): " + Feelings(game));
+            int alliances = 0;
+            for (int i = 0; i < game.Players.Count; i++)
+                for (int j = i + 1; j < game.Players.Count; j++)
+                    if (!game.Players[i].HasBeenEliminated && !game.Players[j].HasBeenEliminated && Relations.Allied(game.Players[i], game.Players[j])) alliances++;
+            if (alliances > 0) log.Count("alliances standing at the end", alliances);
             // Missile Defence is bought by the shared civic code, which nothing here sees: count it where it stands
             int shielded = game.Players.Sum(p => p.Structures.Count(s => s.HasMissileDefence));
             if (shielded > 0) log.Count("structures with Missile Defence at the end", shielded);
             log.Text.AppendLine(result ?? $"RESULT: not over after {mostRounds} rounds. " + Standing(game, mostRounds));
             return log;
         }
+
+        // Every directed feeling, "Hannibal: 34/12/-" style rows, so a game's diplomacy can be read after it
+        private static string Feelings(Game game) =>
+            string.Join(" | ", game.Players.Select(a => $"{a.Name}: " + string.Join("/", game.Players.Select(b => a == b ? "-" : Relations.Feeling(a, b).ToString()))));
 
         private static string Standing(Game game, int round) =>
             $"round {round,3}: " + string.Join(" | ", game.Players.Select(p =>
@@ -175,7 +190,8 @@ namespace EmpireGame
             if (human.HydrogenBombs <= 0) return;
             foreach (Bomber bomber in human.Units.OfType<Bomber>().Where(b => b.Position.X >= 0 && b.MovementPoints >= b.MaxMovementPoints).ToList())
             {
-                Structure target = game.Players.Where(p => p != human).SelectMany(p => p.Structures.Where(s => s is City || s is Base))
+                // A foe's only, as the AI's own choices are (Relations): the human seat plays by the AI's rules
+                Structure? target = game.Players.Where(p => p != human && Relations.Hostility(human, p) > 0).SelectMany(p => p.Structures.Where(s => s is City || s is Base))
                     .Where(s => Math.Max(Math.Abs(s.Position.X - bomber.Position.X), Math.Abs(s.Position.Y - bomber.Position.Y)) <= bomber.MaxMovementPoints)
                     .OrderByDescending(s => s.Life).FirstOrDefault();
                 if (target == null) continue;
@@ -241,6 +257,13 @@ namespace EmpireGame
             // Compose tells each pair of sides' battles with a winner as one headline
             log.Count("human battle headlines", told.Where(e => e.Kind == NewsKind.Battle && e.ActorId >= 0).Select(e => (e.ActorId, e.SubjectId)).Distinct().Count());
             foreach (NewsEvent e in told.Where(e => e.Kind >= NewsKind.WarReport)) log.Count($"ENN {e.Kind}");
+            // Feelings crossing 50, between any powers (an AI-only game has nobody whose fog of war should hide them)
+            log.Count("wars declared", game.News.Count(e => e.Kind == NewsKind.WarDeclared));
+            log.Count("pacts signed", game.News.Count(e => e.Kind == NewsKind.PactSigned));
+            log.Count("betrayals", game.News.Count(e => e.Kind == NewsKind.Betrayal));
+            foreach (NewsEvent e in game.News.Where(e => e.Kind is NewsKind.WarDeclared or NewsKind.PactSigned or NewsKind.Betrayal))
+                log.Messages.Add($"[round {log.Round}] (feelings) {e.Kind}: {game.Players.FirstOrDefault(p => p.PlayerId == e.ActorId)?.Name} / "
+                                 + $"{game.Players.FirstOrDefault(p => p.PlayerId == e.SubjectId)?.Name}");
             List<NewsStory> stories = NewsDesk.Compose(game, 0);
             if (told.Count == 0 && stories.Count == 1)
                 log.Count(stories[0].Remark != null ? "ENN quiet turn: a commentator" : "ENN quiet turn: a report from the numbers");
@@ -485,7 +508,13 @@ namespace EmpireGame
                     if (tile.Units.Count != tile.Units.Distinct().Count()) Flag("A tile lists the same unit twice", $"({x},{y})");
 
                     var ground = tile.Units.Where(u => !(u is Satellite) && !(u is AirUnit)).ToList();
-                    if (ground.Select(u => u.OwnerId).Distinct().Count() > 1)
+                    var tileOwners = ground.Select(u => u.OwnerId).Distinct().ToList();
+                    // Allies may share a square (Relations), but not a city or base
+                    bool allies = tileOwners.Count > 1 && tileOwners.All(a => tileOwners.All(b => a == b || Relations.Allied(game, a, b)));
+                    if (allies && tile.Structure != null && !(tile.Structure is Mine))
+                        Flag("Allied units share a city or base", $"({x},{y}): {tile.Structure.GetName()}");
+                    if (allies) log.Count("allied unit-squares shared (audits)");
+                    else if (tileOwners.Count > 1)
                     {
                         // Tell apart the cases a spy explains (it walks among the enemy) from the ones nothing explains
                         var owners = ground.GroupBy(u => u.OwnerId).ToList();
