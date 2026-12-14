@@ -6,7 +6,9 @@ namespace EmpireGame
     {
         public bool ReturnToMainMenu { get; private set; }
 
-        public GameOverWindow(GameStatistics stats)
+        /// <param name="subtitle">Said under the title instead of the usual line: the end by alliance (Relations) is a
+        /// shared victory, or a defeat in which the player was not beaten in the field.</param>
+        public GameOverWindow(GameStatistics stats, string? subtitle = null)
         {
             InitializeComponent();
 
@@ -16,6 +18,7 @@ namespace EmpireGame
                 GameOverTitle.Foreground = System.Windows.Media.Brushes.Gold;
                 GameOverSubtitle.Text = "Your empire reigns supreme!";
             }
+            if (subtitle != null) GameOverSubtitle.Text = subtitle;
 
             RankText.Text = stats.GetRank();
             ScoreText.Text = stats.CalculateScore().ToString("N0");

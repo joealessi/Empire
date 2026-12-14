@@ -437,7 +437,13 @@ namespace EmpireGame
             node["statistics"] = Plain(player.Statistics);
             node["stockpile"] = Counts(player.Stockpile);
             node["unitsLostTo"] = Counts(player.UnitsLostToPlayer);
-            node["aggression"] = Counts(player.AggressionLevelTowardsPlayer);
+            // Feelings towards each power (Relations), and a scenario's drift as "amount/every". A save from before
+            // feelings has an "aggression" revenge counter instead, which is not read: its powers load with no
+            // feelings, which count as hostile, as everyone was then.
+            node["feelings"] = Counts(player.Feelings);
+            var drift = new JsonObject();
+            foreach (var pair in player.Drift) drift[pair.Key.ToString()] = $"{pair.Value.Amount}/{pair.Value.Every}";
+            node["drift"] = drift;
             node["orbits"] = new JsonArray(player.DeployedOrbitTypes.OrderBy(o => o).Select(o => (JsonNode)o.ToString()).ToArray());
 
             var accumulators = new JsonObject();
@@ -692,7 +698,7 @@ namespace EmpireGame
             }
         }
 
-        private static void ReadCounts<TKey>(JsonNode node, IDictionary<TKey, int> into, Func<string, TKey> key)
+        private static void ReadCounts<TKey>(JsonNode? node, IDictionary<TKey, int> into, Func<string, TKey> key)
         {
             into.Clear();
             foreach (var pair in node?.AsObject() ?? new JsonObject())
@@ -710,7 +716,13 @@ namespace EmpireGame
 
             ReadCounts(node["stockpile"], player.Stockpile, Enum.Parse<ResourceType>);
             ReadCounts(node["unitsLostTo"], player.UnitsLostToPlayer, int.Parse);
-            ReadCounts(node["aggression"], player.AggressionLevelTowardsPlayer, int.Parse);
+            ReadCounts(node["feelings"], player.Feelings, int.Parse);
+            player.Drift.Clear();
+            foreach (var pair in node["drift"]?.AsObject() ?? new JsonObject())
+            {
+                string[] parts = ((string)pair.Value!).Split('/');
+                player.Drift[int.Parse(pair.Key)] = new FeelingDrift(int.Parse(parts[0]), int.Parse(parts[1]));
+            }
 
             player.DeployedOrbitTypes = new HashSet<OrbitType>(
                 (node["orbits"]?.AsArray() ?? new JsonArray()).Select(o => Enum.Parse<OrbitType>((string)o)));

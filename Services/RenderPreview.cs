@@ -67,6 +67,7 @@ namespace EmpireGame
             SaveNameUnitDialog(Path.Combine(folder, "name_unit_veteran.png"), new Army(), "Veteran", "1st Iron Battalion");
             SaveNameUnitDialog(Path.Combine(folder, "name_unit_elite.png"), new Tank { Designation = "The Fighting Parrots" }, "Elite", "The Fighting Parrots");
             SaveEconomyWindow(Path.Combine(folder, "economy_window.png"));
+            SaveDiplomacyWindow(Path.Combine(folder, "diplomacy_window.png"));
             SaveMainWindow(Path.Combine(folder, "window_structure.png"), showStructure: true);
             // A laptop screen: the city panel is taller than the column, and the turn controls must stay in view
             SaveMainWindow(Path.Combine(folder, "window_structure_short.png"), showStructure: true, windowWidth: 1366, windowHeight: 768);
@@ -280,6 +281,38 @@ namespace EmpireGame
         {
             Game game = EngineSelfTest.EconomySample();
             var window = new EconomyWindow(game, game.Players[0]);
+            var root = (System.Windows.FrameworkElement)window.Content;
+            root.Measure(new System.Windows.Size(window.Width - 16, double.PositiveInfinity));
+            var size = new System.Windows.Size(window.Width - 16, Math.Ceiling(root.DesiredSize.Height));
+            root.Arrange(new System.Windows.Rect(size));
+            root.UpdateLayout();
+            var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            var backdrop = new System.Windows.Media.DrawingVisual();
+            using (var context = backdrop.RenderOpen())
+                context.DrawRectangle(window.Background, null, new System.Windows.Rect(size));
+            target.Render(backdrop);
+            target.Render(root);
+            Save(target, path);
+            window.Close();
+        }
+
+        // The Diplomacy window for a five-power game with one of each standing: an ally, a power on the player's side
+        // that the player is not on, a bitter enemy, and a wary one allied with that enemy
+        private static void SaveDiplomacyWindow(string path)
+        {
+            var game = new Game(8, 8, 5, 0, 0, 0);
+            string[] names = { "Alessi", "Napoleon", "Cleopatra", "Genghis", "Hannibal" };
+            for (int i = 0; i < names.Length; i++) game.Players[i].Name = names[i];
+            Player you = game.Players[0];
+            void Feel(int a, int b, int feeling) => game.Players[a].Feelings[b] = feeling;
+            Feel(1, 0, 72); Feel(0, 1, 65);   // allied
+            Feel(2, 0, 55); Feel(0, 2, 30);   // on your side; you are not on theirs
+            Feel(3, 0, 8);  Feel(0, 3, 17);   // bitter enemies
+            Feel(4, 0, 38); Feel(0, 4, 44);   // wary
+            Feel(3, 4, 70); Feel(4, 3, 64);   // allied with each other
+            for (int i = 1; i < names.Length; i++) you.RecordContact(i);
+
+            var window = new DiplomacyWindow(game, you);
             var root = (System.Windows.FrameworkElement)window.Content;
             root.Measure(new System.Windows.Size(window.Width - 16, double.PositiveInfinity));
             var size = new System.Windows.Size(window.Width - 16, Math.Ceiling(root.DesiredSize.Height));

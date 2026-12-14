@@ -86,14 +86,16 @@ namespace EmpireGame
             int land = ai.Units.Count(u => u is Army || u is Tank || u is Artillery || u is AntiAircraft);
             if (game.TurnNumber < SpaceStartRound || land < Math.Max(1, structures) * 2) return null;
 
-            bool enemyOverhead = game.Players.Where(p => p.PlayerId != ai.PlayerId)
+            bool enemyOverhead = game.Players.Where(p => IsFoe(ai, p.PlayerId))
                 .SelectMany(p => game.SatellitesInOrbit(p)).Any(s => IsVisible(s.Position, ai));
             if (enemyOverhead && Have(typeof(ASATSatellite)) == 0 && canAfford(typeof(ASATSatellite)))
                 return new UnitProductionOrder(typeof(ASATSatellite), "ASAT Satellite");
 
             // A shield before its own satellites once someone could fire at it: an enemy with High Technology can build an
             // ICBM, and one that has fired has shown it will
-            bool threatened = game.Players.Any(p => p.PlayerId != ai.PlayerId && !p.HasBeenEliminated && (p.HasHighTechnology || p.ICBMsFired > 0));
+            // A power is a threat unless allied: one the AI feels friendly towards may not feel the same about it
+            bool threatened = game.Players.Any(p => p.PlayerId != ai.PlayerId && !Relations.Allied(ai, p) && !p.HasBeenEliminated
+                                                    && (p.HasHighTechnology || p.ICBMsFired > 0));
             if (threatened && Have(typeof(MissileDefenceSatellite)) == 0 && canAfford(typeof(MissileDefenceSatellite)))
                 return new UnitProductionOrder(typeof(MissileDefenceSatellite), "Missile Defence Satellite");
 
@@ -136,9 +138,10 @@ namespace EmpireGame
             return null;
         }
 
-        // Enemy cities and bases the AI knows of: it has seen the square at some time
+        // Enemy cities and bases the AI knows of: it has seen the square at some time. Only a foe's (IsFoe), so missiles,
+        // shuttle drops and the front never aim at a power the AI feels friendly towards.
         private List<Structure> KnownEnemyHoldings(Player ai) =>
-            game.Players.Where(p => p.PlayerId != ai.PlayerId).SelectMany(p => p.Structures)
+            game.Players.Where(p => IsFoe(ai, p.PlayerId)).SelectMany(p => p.Structures)
                 .Where(s => (s is City || s is Base) && ai.FogOfWar.TryGetValue(s.Position, out var seen) && seen != VisibilityLevel.Hidden)
                 .ToList();
 
@@ -215,11 +218,11 @@ namespace EmpireGame
         // ShouldCaptureStructure's measure, for the landing party's life against the defenders'
         private bool WouldLandAgainst(int party, int defenders, Player ai, int ownerId)
         {
-            int aggression = ai.GetAggressionTowardsPlayer(ownerId);
+            bool grudge = Relations.Hostility(game, ai.PlayerId, ownerId) >= Grudge;
             return playstyle switch
             {
                 AIPlaystyle.Aggressive => true,
-                AIPlaystyle.Balanced   => aggression > 0 ? party >= defenders * 0.7f : party >= defenders * 0.9f,
+                AIPlaystyle.Balanced   => grudge ? party >= defenders * 0.7f : party >= defenders * 0.9f,
                 AIPlaystyle.Defensive  => party >= defenders * 1.5f,
                 _                      => party >= defenders,
             };
@@ -299,7 +302,7 @@ namespace EmpireGame
             }
 
             // Geosynchronous: over the nearest enemy city or base it knows of, from its own first city or base; else the middle
-            var known = game.Players.Where(p => p.PlayerId != ai.PlayerId).SelectMany(p => p.Structures)
+            var known = game.Players.Where(p => IsFoe(ai, p.PlayerId)).SelectMany(p => p.Structures)
                 .Where(s => (s is City || s is Base) && !taken.Contains(s.Position)
                             && ai.FogOfWar.TryGetValue(s.Position, out var seen) && seen != VisibilityLevel.Hidden)
                 .ToList();
@@ -367,8 +370,9 @@ namespace EmpireGame
         /// anything of its own is inside the blast.</summary>
         internal double MissileValue(Player ai, Structure place)
         {
-            if (game.BlastZone(place.Position, Game.ICBMBlastRadius).Any(p =>
-                    game.Map.GetTile(p).Units.Any(u => u.OwnerId == ai.PlayerId && !(u is Satellite)) || game.Map.GetTile(p).Structure?.OwnerId == ai.PlayerId))
+            // Nothing of its own in the blast, nor anything of a power it feels friendly towards: a warhead does not
+            // choose whom it burns, and the AI never attacks a friend
+            if (game.OwnersIn(game.BlastZone(place.Position, Game.ICBMBlastRadius)).Any(owner => !IsFoe(ai, owner)))
                 return 0;
             double through = game.KnownMissileDefences(place.Position, ai).Aggregate(1.0, (left, d) => left * (1 - d.Chance));
             if (through < ICBMLeastChanceThrough) return 0;
@@ -385,13 +389,14 @@ namespace EmpireGame
             {
                 Tile tile = game.Map.GetTile(p);
                 bool seen = IsVisible(p, ai);
+                // A friend's pieces count against, as its own do: the AI never attacks a power it feels friendly towards
                 foreach (Unit unit in tile.Units.Where(u => !(u is Satellite) && u.Life > 0))
                 {
-                    if (unit.OwnerId == ai.PlayerId) score -= 5;
+                    if (!IsFoe(ai, unit.OwnerId)) score -= 5;
                     else if (seen && !game.IsHiddenFrom(unit, ai.PlayerId)) score += unit.Life <= Game.CrashDamage ? 3 : 1;
                 }
                 if (tile.Structure is Structure structure && structure.Life > 0)
-                    score += structure.OwnerId == ai.PlayerId ? -20 : seen ? 4 : 0;
+                    score += !IsFoe(ai, structure.OwnerId) ? -20 : seen ? 4 : 0;
             }
             return score;
         }

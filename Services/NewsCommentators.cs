@@ -37,7 +37,8 @@ public static class NewsCommentators
     {
         BattleLost, BattleWon, CityFallen, CityDestroyed, PowerEliminated, HydrogenBomb,
         SiegeDeclared, SiegeLifted, Deficit, Recovered, AircraftLost, QuietTurn, Space, Reentry, Interception,
-        WarReport, FirstContact, ShipSunk, SupplyCut, Technology, Casualties
+        WarReport, FirstContact, ShipSunk, SupplyCut, Technology, Casualties,
+        WarDeclared, PactSigned, Betrayal
     }
 
     public sealed class Commentator
@@ -125,6 +126,14 @@ public static class NewsCommentators
             {
                 "\"A mine with nowhere to send its output keeps digging all the same. The spoil heaps there will be growing.\""
             },
+            [Topic.WarDeclared] = new[]
+            {
+                "\"A new front means new trenches through good soil. That ground will carry the marks long after the war.\""
+            },
+            [Topic.PactSigned] = new[]
+            {
+                "\"Fewer battles between them means less fuel and fewer shells in the fields along that border. The land will notice first.\""
+            },
             [Topic.QuietTurn] = new[]
             {
                 "reports that timber and farm output in the border regions are down this season because of the fighting.",
@@ -208,6 +217,18 @@ public static class NewsCommentators
             {
                 "\"Every one of those numbers was a person. The total should weigh on everyone who reads it.\""
             },
+            [Topic.WarDeclared] = new[]
+            {
+                "\"A declaration of war reaches the border towns first. Families there will be deciding tonight whether to stay.\""
+            },
+            [Topic.PactSigned] = new[]
+            {
+                "\"A pact means fewer people caught between two armies. That is worth welcoming, however long it lasts.\""
+            },
+            [Topic.Betrayal] = new[]
+            {
+                "\"The people who lived under that pact had no say in breaking it. They are the ones who will pay for it.\""
+            },
             [Topic.QuietTurn] = new[]
             {
                 "reports that aid deliveries reached the border towns this week without incident.",
@@ -287,6 +308,10 @@ public static class NewsCommentators
             [Topic.Technology] = new[]
             {
                 "Sagen: \"Each advance opens possibilities that were closed before.\" Curie: \"It also tends to push rivals to catch up.\""
+            },
+            [Topic.PactSigned] = new[]
+            {
+                "Sagen: \"Allies share what their forces see.\" Curie: \"Two powers watching one map see a great deal more of it than either did alone.\""
             },
             [Topic.QuietTurn] = new[]
             {
@@ -389,6 +414,21 @@ public static class NewsCommentators
             [Topic.Technology] = new[]
             {
                 "\"New technology. Splendid. Their rivals will have it by next year.\""
+            },
+            [Topic.WarDeclared] = new[]
+            {
+                "\"A formal declaration. I gather the fighting got tired of waiting for the paperwork.\"",
+                "\"War declared. Somewhere a staff officer is unrolling a map he has had ready for months.\""
+            },
+            [Topic.PactSigned] = new[]
+            {
+                "\"A pact. Both sides will now spend a great deal of effort watching each other instead of the enemy.\"",
+                "\"Friends at last. I give it until one of them needs the other's coastline.\""
+            },
+            [Topic.Betrayal] = new[]
+            {
+                "\"Nobody is ever surprised by a betrayal, except whoever signed the pact.\"",
+                "\"The ink was barely dry. In my experience it never quite is.\""
             },
             [Topic.Casualties] = new[]
             {

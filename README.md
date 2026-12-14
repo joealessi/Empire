@@ -35,6 +35,9 @@ before you attack, and every outcome can be explained.
 - **Veterans and elites**: units that win fights gain experience and get better.
 - **AI opponents** with six personalities (Balanced, Aggressive, Defensive, Buildup, Naval, Aerial) and four
   difficulty levels.
+- **Feelings between powers**: every power feels something towards each other, from 0 to 100; from 50 up it is on
+  that power's side and will not attack it. A common enemy draws powers into alliances, which share what they see;
+  attacks, captures and nuclear strikes sour them. The Diplomacy window shows where you stand.
 - **ENN, the Enterprise News Network**: a television at the top left of the map that reports the war, with
   pixel portraits of whoever is speaking (the anchor, a commentator, or the science desk as a pair) and their
   words as captions. A scrolling ticker instead, if you prefer.
