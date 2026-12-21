@@ -100,6 +100,7 @@ namespace EmpireGame
             Section("An eliminated power leaves nothing behind", EliminatedPowerLeavesNothing);
             Section("A map seed gives the same map again", SeededMaps);
             Section("Feelings between powers", FeelingsBetweenPowers);
+            Section("Neutral countries", NeutralCountries);
             Section("Save and load", SaveRoundTrip);
 
             report.AppendLine();
@@ -5247,6 +5248,291 @@ namespace EmpireGame
             Check(r1.Players[1].Feelings.Values.All(x => x <= Relations.RandomHighest - Relations.PersonalityShift)
                   && r1.Players[2].Feelings.Values.All(x => x >= Relations.RandomLowest + Relations.PersonalityShift),
                   "an Aggressive power starts 10 cooler, a Defensive one 10 warmer");
+        }
+
+        // ───────────────────────── neutral countries (the plan's Part 2) ─────────────────────────
+
+        // A neutral country, Helvetia, beside a human (0) and a computer power (1) on open ground: its city Bern at (6,2)
+        // held by the given number of armies. The neutral is id 2, below 8, so a colour still taken by id would be the
+        // third player's green and the colour checks below would see it.
+        private static (Game Game, Player Neutral, City Bern) NeutralWorld(int armies = 1, int width = 12, int height = 6)
+        {
+            Game game = Plain(width, height);
+            AddCity(game, 0, 0, 0);
+            AddCity(game, 1, width - 1, height - 1);
+            Player neutral = game.AddNeutral("Helvetia");
+            City bern = game.AddNeutralCity(neutral, new TilePosition(6, 2), "Bern", armies);
+            foreach (Player p in game.Players) p.UpdateVision(game.Map);
+            return (game, neutral, bern);
+        }
+
+        private static void NeutralCountries()
+        {
+            // ── Made by AddNeutral, after the powers ──
+            var (game, neutral, bern) = NeutralWorld(armies: 5);
+            Check(neutral.PlayerId == 2 && game.Players[2] == neutral && neutral.IsNeutral && neutral.IsAI && neutral.Personality == null
+                  && ResourceRegistry.Currencies.All(r => neutral.GetResource(r) == 0),
+                  "a neutral is added after the powers, its id its place in the list, a computer player with no personality and no stores");
+            Check(bern.OwnerId == 2 && bern.GetName() == "Bern" && game.Map.GetTile(bern.Position).OwnerId == 2 && neutral.Structures.Contains(bern),
+                  "its city is on the map, its own, under the name given");
+            Check(game.Map.GetTile(bern.Position).Units.Count == Game.MaxUnitsPerTile && bern.Barracks.Count == 2
+                  && neutral.Units.Count == 5 && neutral.Units.All(u => u.HomeStructureId == bern.StructureId),
+                  "a garrison of five: three stand on the city's square, where they fight, and two are kept in the barracks");
+            Check(bern.GetDefenseBonus() > City.WallDefense, "and those kept inside add to the walls");
+            bool refused = false;
+            try { game.AddNeutralCity(neutral, new TilePosition(0, 0), "Zurich"); } catch (ArgumentException) { refused = true; }
+            Check(refused && neutral.Structures.Count == 1, "a neutral city is refused on a square already taken");
+
+            // ── It takes no turn ──
+            var seen = new List<int>();
+            game.CurrentPlayerIndex = 0;
+            int turn = game.TurnNumber;
+            for (int i = 0; i < 6; i++) { game.NextTurn(); seen.Add(game.CurrentPlayerIndex); }
+            Check(seen.SequenceEqual(new[] { 1, 0, 1, 0, 1, 0 }) && game.TurnNumber == turn + 3,
+                  "Game.NextTurn steps over a neutral at the end of the list: two seats a round, and the round still ends: " + string.Join(",", seen));
+            Game middle = Plain(8, 4);
+            middle.Players.Add(new Player(2, "Player 2", true) { Peers = middle.Players });
+            middle.Players[1].IsNeutral = true;
+            middle.CurrentPlayerIndex = 0;
+            middle.NextTurn();
+            Check(middle.CurrentPlayerIndex == 2 && middle.TurnNumber == 1, "and one in the middle of it");
+
+            // The window's loop (MainWindow's End Turn), with the AI's turns run in full: the neutral is never asked to play
+            var (looped, loopNeutral, _) = NeutralWorld();
+            var asked = new List<Player>();
+            var loopBrain = new AIController(looped);
+            for (int round = 0; round < 4; round++)
+            {
+                looped.NextTurn();
+                while (looped.CurrentPlayer.IsAI) { asked.Add(looped.CurrentPlayer); loopBrain.ExecuteAITurn(looped.CurrentPlayer); looped.NextTurn(); }
+            }
+            Check(asked.Count == 4 && !asked.Contains(loopNeutral), "the window's AI loop never reaches it");
+
+            // A caller that drives the seats itself and hands the neutral to the AI anyway: nothing happens
+            var (driven, drivenNeutral, _) = NeutralWorld();
+            Place(driven, new Army(), 1, 5, 2);
+            driven.Players[1].Feelings[2] = 0;
+            drivenNeutral.Feelings[1] = 0;
+            string before = GraphDump.Of(driven);
+            new AIController(driven).ExecuteAITurn(drivenNeutral);
+            Check(GraphDump.Of(driven) == before, "AIController.ExecuteAITurn does nothing for a neutral, hostile and beside an enemy as it is");
+
+            // ── No production, income, upkeep or growth; its cities heal ──
+            var (still, stillNeutral, stillBern) = NeutralWorld(armies: 3);
+            foreach (var (x, y) in new[] { (7, 1), (7, 3), (8, 1), (8, 2), (8, 3), (9, 2) })
+                Place(still, new Tank(), 2, x, y);   // homeless tanks: a power would pay upkeep for every one
+            stillBern.ProductionQueue.Enqueue(new UnitProductionOrder(typeof(Army), "Army"));
+            still.Map.GetTile(stillBern.Position).Resource = ResourceType.Gold;   // a city on gold is paid its yield
+            stillBern.Life = stillBern.MaxLife - 10;
+            stillBern.LastAttackedTurn = -10;
+            int units = stillNeutral.Units.Count;
+            double populace = stillBern.Population;
+            for (int i = 0; i < 6 * still.Players.Count(p => !p.IsNeutral); i++) still.NextTurn();
+            Check(ResourceRegistry.Currencies.All(r => stillNeutral.GetResource(r) == 0) && stillNeutral.UpkeepCredit.Values.All(v => v == 0),
+                  "six rounds on: a neutral has earned nothing and paid no upkeep");
+            Check(stillNeutral.Units.Count == units && stillBern.CurrentProductionProgress == 0 && stillBern.ProductionQueue.Count == 1
+                  && stillNeutral.Units.All(u => !u.IsUnpaid), "built nothing, and no unit went unpaid");
+            Check(stillBern.Population == populace, "and its populace has not grown");
+            Check(stillBern.Life > stillBern.MaxLife - 10, $"its city has healed ({stillBern.Life}/{stillBern.MaxLife})");
+
+            // ── It never attacks ──
+            // An Aggressive neutral with a tank beside the player's army, which it hates and which has one life left, through
+            // five rounds of the window's loop. Run first with the neutral flag off, as the computer power it would otherwise
+            // be: that one attacks, so the neutral's not attacking is the flag's doing, not a quiet board's.
+            (Game Game, Unit Victim, Player Neutral, City Bern) Calm(bool neutralFlag)
+            {
+                var (g, n, b) = NeutralWorld();
+                n.IsNeutral = neutralFlag;
+                n.Personality = new AIPersonality("Hammer", AIPlaystyle.Aggressive);
+                n.Feelings[0] = 0;
+                n.Feelings[1] = 0;
+                Place(g, new Tank(), 2, 5, 3);
+                var victim = Place(g, new Army(), 0, 5, 2);
+                victim.Life = 1;
+                g.Players[1].Feelings[0] = 60;   // the other computer power leaves the player's army alone
+                g.Players[1].Feelings[2] = 60;   // and the neutral
+                foreach (Player p in g.Players) p.Gold = 500;   // nobody's units lose life to unpaid upkeep
+                var brain = new AIController(g);
+                for (int round = 0; round < 5; round++)
+                {
+                    g.NextTurn();
+                    while (g.CurrentPlayer.IsAI) { brain.ExecuteAITurn(g.CurrentPlayer); g.NextTurn(); }
+                }
+                return (g, victim, n, b);
+            }
+            var control = Calm(neutralFlag: false);
+            Check(!control.Game.Players[0].Units.Contains(control.Victim) || control.Victim.Life < 1,
+                  "the same power, not neutral, attacks the player's weakened army beside it within five rounds");
+            var calm = Calm(neutralFlag: true);
+            Check(calm.Game.Players[0].Units.Contains(calm.Victim) && calm.Victim.Life == 1 && calm.Game.Players[1].Units.All(u => u.Life == u.MaxLife),
+                  "a neutral, Aggressive and hating both its neighbours, attacks neither in five rounds");
+            Check(calm.Neutral.Units.All(u => u.Position.Equals(calm.Bern.Position) || u.Position.Equals(new TilePosition(5, 3))), "and its units never move");
+
+            // ── The AI leaves it alone at 50 or more, and goes for it below ──
+            // An Aggressive AI's two tanks beside a neutral army in the open and a ruined, empty neutral city, as Part 1's
+            // front. Both are there for the taking, so that at 49 the AI acts every time: a garrison inside full walls was
+            // tried first and at 49 the AI went for it in only about half the runs, which proved nothing either way.
+            Game Border(int? feeling)
+            {
+                var (g, n, city) = NeutralWorld(armies: 0);
+                city.Life = 0;
+                Place(g, new Army(), 2, 4, 2);
+                Place(g, new Tank(), 1, 5, 2);
+                Place(g, new Tank(), 1, 5, 3);
+                g.Players[1].Personality = new AIPersonality("Hammer", AIPlaystyle.Aggressive);
+                g.Players[1].Feelings[0] = 60;   // the player is no target, so the neutral is the only one there could be
+                if (feeling is int f) g.Players[1].Feelings[n.PlayerId] = f;
+                foreach (Player p in g.Players) p.UpdateVision(g.Map);
+                g.CurrentPlayerIndex = 1;
+                new AIController(g).ExecuteAITurn(g.Players[1]);
+                return g;
+            }
+            bool Harmed(Game g) => g.Players[2].Units.Count < 1 || g.Players[2].Units.Any(u => u.Life < u.MaxLife) || g.Players[2].Structures.Count == 0;
+            Game left = Border(null);
+            Check(!left.Players[1].Feelings.ContainsKey(2) && Relations.Feeling(left.Players[1], left.Players[2]) == Relations.NeutralDefault
+                  && Relations.NeutralDefault == 50, "a feeling towards a neutral nothing has set is 50");
+            Check(!Harmed(left), "and at it an Aggressive AI beside a neutral's army and its ruined, empty city touches neither");
+            Check(!Harmed(Border(Relations.Friendly)), "nor when the feeling is set to 50");
+            Check(Harmed(Border(Relations.Friendly - 1)), "at 49 it attacks");
+            Check(!Relations.Allied(left.Players[1], left.Players[2]), "50 both ways is no alliance: a neutral is nobody's ally");
+            left.Players[1].Feelings[2] = 90; left.Players[2].Feelings[1] = 90;
+            Check(!Relations.Allied(left, 1, 2) && !Relations.Allied(left.Players[2], left.Players[1]), "not even at 90");
+
+            // ── It defends ──
+            // Its army on Bern's square hits back: of forty fights, some cost the attacker life
+            int hurt = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                var (fight, _, fightBern) = NeutralWorld();
+                var attacker = Place(fight, new Army(), 1, 5, 2);
+                fight.CalculateCombat(attacker, fight.Map.GetTile(fightBern.Position).Units[0], attacker.Position);
+                if (attacker.Life < attacker.MaxLife) hurt++;
+            }
+            Check(hurt > 0, $"a neutral's garrison fights back: {hurt} of 40 attacking armies were hurt");
+
+            // ── It can be taken: an ordinary capture, told as an occupation ──
+            var (taken, takenNeutral, takenBern) = NeutralWorld(armies: 0);
+            takenBern.Life = 0;
+            Place(taken, new Tank(), 1, 5, 2);
+            taken.Players[1].Personality = new AIPersonality("Hammer", AIPlaystyle.Aggressive);
+            taken.Players[1].Feelings[2] = 20;
+            foreach (Player p in taken.Players) p.UpdateVision(taken.Map);
+            taken.Players[0].RecordContact(1);   // the player has met the taker, and so may hear of its war on a neutral
+            taken.TurnNumber = 5;
+            taken.LastWarReportTurn = 5;
+            taken.GatherNews(1);   // the first gathering only takes stock
+            taken.News.Clear();
+            taken.CurrentPlayerIndex = 1;
+            new AIController(taken).ExecuteAITurn(taken.Players[1]);
+            Check(takenBern.OwnerId == 1 && taken.Players[1].Structures.Contains(takenBern) && !takenNeutral.Structures.Contains(takenBern),
+                  "a computer power that feels 20 towards a neutral takes its ruined, empty city");
+            taken.GatherNews(1);
+            Check(taken.News.Any(e => e.Kind == NewsKind.WarDeclared && e.SubjectId == 2 && e.KnownTo?.Contains(0) == true),
+                  "a war on a neutral is news to anyone who has met the other side: a neutral is known to all");
+            var told = Headlines(taken, 1);
+            Check(told.Any(h => h.Contains("Emperor Player 1 has occupied Bern, until now held by neutral Helvetia.")),
+                  "ENN reports it as an occupation: " + string.Join(" | ", told));
+            Check(told.Any(h => h.Contains("Emperor Player 1 has declared war on neutral Helvetia.")) && !told.Any(h => h.Contains("Emperor Helvetia")),
+                  "and the neutral's turning against the taker as a war on a neutral; a neutral is named without a title");
+            Check(!takenNeutral.HasBeenEliminated && !taken.IsPlayerEliminated(takenNeutral) && !told.Any(h => h.Contains("defeated")),
+                  "a neutral left with nothing is not eliminated, and there is no news of it");
+            taken.CheckForEliminatedPlayers();
+            Check(!takenNeutral.HasBeenEliminated, "CheckForEliminatedPlayers leaves it alone too");
+
+            // ── It doesn't count for game over ──
+            var (over, overNeutral, _) = NeutralWorld();
+            Player rival = over.Players[1];
+            foreach (Structure s in rival.Structures.ToList()) { over.Map.GetTile(s.Position).Structure = null!; rival.Structures.Remove(s); }
+            over.MarkEliminated(rival);
+            Check(over.AllRivalsEliminated(over.Players[0]) && overNeutral.Structures.Count > 0,
+                  "with every rival out, the player has won, though a neutral city still stands");
+            Check(!Relations.Holders(over).Contains(overNeutral) && !Relations.OnlyAlliesRemain(over),
+                  "a neutral holds nothing that counts, and is no ally to end the game with");
+            over.MarkEliminated(overNeutral);
+            Check(!overNeutral.HasBeenEliminated && overNeutral.Structures.Count > 0, "Game.MarkEliminated will not take a neutral out either");
+
+            // ── Drawn in grey, never in the colour of its place in the list ──
+            Check(MapRenderer.PlayerColor(game, 2) == MapRenderer.NeutralColor && MapRenderer.PlayerColor(2) != MapRenderer.NeutralColor
+                  && MapRenderer.Paint(game.Players, 2) == MapRenderer.NeutralPaint && MapRenderer.PlayerColor(game, 1) == MapRenderer.PlayerColor(1),
+                  "a neutral at id 2 is grey, not the third player's colour, and a power keeps its own");
+            Game crowded = new Game(10, 4, 9, 0, 0, 0);
+            Player ninth = crowded.AddNeutral("Thule");
+            bool threw = false;
+            try { threw = MapRenderer.PlayerColor(crowded, ninth.PlayerId) != MapRenderer.NeutralColor; } catch (IndexOutOfRangeException) { threw = true; }
+            Check(ninth.PlayerId == 9 && !threw, "a neutral past the end of the eight colours is grey too, and nothing reads past the table");
+            Check(MapRenderer.NeutralColor != System.Windows.Media.Color.FromRgb(140, 140, 140), "a neutral is not the mountains' grey");
+            {
+                for (int x = 0; x < game.Map.Width; x++)
+                    for (int y = 0; y < game.Map.Height; y++)
+                        game.Players[0].FogOfWar[new TilePosition(x, y)] = VisibilityLevel.Visible;
+                var minimap = new MapRenderer(game, 16, ArtStyle.Classic).RenderMinimap(game.Players[0]);
+                var pixels = new byte[minimap.BackBufferStride * minimap.PixelHeight];
+                minimap.CopyPixels(pixels, minimap.BackBufferStride, 0);
+                int at = bern.Position.Y * 2 * minimap.BackBufferStride + bern.Position.X * 2 * 4;
+                var shown = System.Windows.Media.Color.FromRgb(pixels[at + 2], pixels[at + 1], pixels[at]);
+                Check(shown == MapRenderer.NeutralColor, $"the renderer draws Bern grey on the minimap ({shown})");
+            }
+            if (PixelArt.Available)
+            {
+                uint[] Pixels(System.Windows.Media.Imaging.BitmapSource picture)
+                {
+                    var pixels = new uint[picture.PixelWidth * picture.PixelHeight];
+                    picture.CopyPixels(pixels, picture.PixelWidth * 4, 0);
+                    return pixels;
+                }
+                uint[] grey = Pixels(Needed(PixelArt.Unit("Army", MapRenderer.Paint(game.Players, 2)))), green = Pixels(Needed(PixelArt.Unit("Army", 2)));
+                Check(!grey.SequenceEqual(green), "and its pixel pieces are painted grey, not green");
+                // Its city's scene (the structure panel's picture): an empty city, so only the buildings and flag can differ
+                var (scene, sceneNeutral, sceneBern) = NeutralWorld(armies: 0);
+                uint[] asNeutral = Pixels(Needed(SceneComposer.Compose(scene, sceneBern, 0)));
+                sceneNeutral.IsNeutral = false;
+                uint[] asThird = Pixels(Needed(SceneComposer.Compose(scene, sceneBern, 0)));
+                Check(!asNeutral.SequenceEqual(asThird), "and its city's scene is painted grey, not in the third player's colour");
+            }
+
+            // ── Kept apart from the rest ──
+            var (quiet, quietNeutral, quietBern) = NeutralWorld();
+            var walker = Place(quiet, new Army(), 0, 5, 3);
+            quiet.Players[0].UpdateVision(quiet.Map);
+            Check(quiet.EnemiesInVision(walker, quiet.Players[0]).Count == 0, "a neutral's garrison is no reason for a route to stop: it never moves or attacks");
+            double price = Market.SellPrice(quiet, ResourceType.Steel);
+            Game bare = Plain(12, 6);
+            AddCity(bare, 0, 0, 0);
+            AddCity(bare, 1, 11, 5);
+            Check(Math.Abs(Market.SellPrice(bare, ResourceType.Steel) - price) < 1e-9, "the market does not count a neutral among those trading");
+            quiet.Players[0].Feelings[2] = 10; quiet.Players[1].Feelings[2] = 10;
+            quiet.TurnNumber = Relations.CommonEnemyEvery * 4;
+            Relations.RoundPassed(quiet);
+            Check(Relations.Feeling(quiet.Players[0], quiet.Players[1]) == Relations.Unset && Relations.Feeling(quiet.Players[1], quiet.Players[0]) == Relations.Unset
+                  && !quietNeutral.Feelings.Any(), "a neutral both powers dislike is no common enemy, and makes no friends itself");
+            Check(NewsDesk.Name(quiet, 2) == "Helvetia" && NewsDesk.Name(quiet, 1) == "Emperor Player 1", "ENN names a neutral without a title");
+            quiet.TurnNumber = 40;
+            quiet.GatherNews(0);
+            var report = quiet.News.FirstOrDefault(e => e.Kind == NewsKind.WarReport);
+            Check(report?.Standings != null && report.Standings.Count == 2 && report.Standings.All(s => s.PlayerId != 2), "the war report leaves neutrals out");
+            quiet.News.Clear();
+            walker.SetSentry();
+            quiet.CurrentPlayerIndex = 1;
+            quiet.NextTurn();   // the round's mechanics check the sentries
+            Check(walker.IsOnSentry, "a sentry beside a neutral's garrison does not wake for it");
+            Relations.Nuclear(quiet, 1, new[] { 0 });
+            Check(!quietNeutral.Feelings.ContainsKey(1) && !quiet.News.Any(e => e.Kind == NewsKind.WarDeclared && e.ActorId == 2),
+                  "a nuclear strike on someone else leaves a neutral unmoved: it does not turn on the firer");
+
+            // ── Saved and loaded ──
+            var (kept, keptNeutral, keptBern) = NeutralWorld(armies: 4);
+            kept.Players[1].Feelings[2] = 35;
+            keptBern.Life = keptBern.MaxLife - 7;
+            string dump = GraphDump.Of(kept);
+            SaveGame.Loaded loaded = SaveGame.FromJson(SaveGame.ToJson(kept, new GameSettings { MapSize = 12 }, new List<GameMessage>(), 24));
+            Player back = loaded.Game.Players[2];
+            Check(back.IsNeutral && back.Name == "Helvetia" && back.Structures.OfType<City>().Single().GetName() == "Bern"
+                  && back.Units.Count == 4 && Relations.Feeling(loaded.Game.Players[1], back) == 35,
+                  "a neutral survives a save and load: still neutral, its city, garrison and the feelings towards it");
+            Check(GraphDump.Of(loaded.Game) == dump, "and the whole game is the same after it");
+            loaded.Game.CurrentPlayerIndex = 1;
+            loaded.Game.NextTurn();
+            Check(loaded.Game.CurrentPlayerIndex == 0, "and a loaded game still steps over it");
         }
 
         private static void SaveRoundTrip()

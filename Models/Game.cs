@@ -247,7 +247,9 @@ public class Game
             if (!present.TryGetValue(at, out List<int>? owners)) present[at] = owners = new List<int>();
             if (!owners.Contains(owner)) owners.Add(owner);
         }
-        foreach (Player player in Players.Where(p => !p.HasBeenEliminated))
+        // Not a neutral's: it never goes out to meet anyone, and a scenario has a dozen and a half of them, each of which
+        // would make a story the first time anyone walked past. A war on one is still told to everyone (Relations.Tell).
+        foreach (Player player in Players.Where(p => !p.HasBeenEliminated && !p.IsNeutral))
         {
             foreach (Unit unit in player.Units)
                 if (unit.Position.X >= 0 && unit.Life > 0 && !(unit is Satellite) && !(unit is Spy) && !(unit is Submarine { IsSubmerged: true }))
@@ -304,7 +306,8 @@ public class Game
         }
 
         var standings = new List<(int PlayerId, int Cities, int Bases, int CitiesBefore, int BasesBefore)>();
-        foreach (Player player in Players.Where(p => !p.HasBeenEliminated))
+        // The powers at war only: a neutral country is not in the running, and its cities lost show as the taker's gains
+        foreach (Player player in Players.Where(p => !p.HasBeenEliminated && !p.IsNeutral))
         {
             int cities = player.Structures.Count(s => s is City), bases = player.Structures.Count(s => s is Base && Known(s));
             var (citiesBefore, basesBefore) = before.TryGetValue(player.PlayerId, out var was) ? was : (-1, -1);
@@ -356,6 +359,92 @@ public class Game
     // AI resource-income multiplier from the difficulty setting (1.0 = no advantage).
     public double AIIncomeMultiplier { get; set; } = 1.0;
 
+    // ===================== Neutral countries (the plan's Part 2) =====================
+
+    /// <summary>
+    /// Adds a neutral country (Player.IsNeutral) and returns it; a scenario gives it cities with AddNeutralCity. It
+    /// goes after every power, so its id is its place in Players, because much of the code finds a player as
+    /// Players[ownerId]. It is a computer player (IsAI): code that looks for the human takes the first player that
+    /// is not, and would take a neutral. It has no personality, no stores and no turn. Feelings towards it, and its
+    /// own, read 50 until something sets them (Relations.Feeling), so it is nobody's target unless a scenario says
+    /// so. Random games have no neutrals; Part 3's scenario importer is what calls this.
+    /// </summary>
+    public Player AddNeutral(string name)
+    {
+        var neutral = new Player(Players.Count, name, isAI: true, startingGold: 0) { IsNeutral = true };
+        neutral.Peers = Players;
+        Players.Add(neutral);
+        return neutral;
+    }
+
+    /// <summary>
+    /// Gives a neutral country a city, named <paramref name="name"/>, at <paramref name="at"/> (land with nothing on
+    /// it, or it throws), held by <paramref name="armies"/> armies (Garrison). A name of its own, not the commander-themed one
+    /// CreateStructure gives: a neutral has no commander, and a scenario names its cities after real ones.
+    /// </summary>
+    public City AddNeutralCity(Player neutral, TilePosition at, string name, int armies = 0)
+    {
+        Tile tile = Map.GetTile(at);
+        // Refused rather than stacked: a city put under someone's units would leave two powers on one square
+        if (tile == null || tile.Structure != null || tile.Units.Count > 0)
+            throw new ArgumentException($"({at.X},{at.Y}) is not an empty square for {neutral.Name}'s city {name}.", nameof(at));
+        var city = (City)CreateStructure(typeof(City), at, neutral.PlayerId);
+        city.CustomName = name;
+        neutral.Structures.Add(city);
+        tile.Structure = city;
+        tile.OwnerId = neutral.PlayerId;
+        for (int i = 0; i < armies; i++) Garrison(city, new Army());
+        return city;
+    }
+
+    /// <summary>
+    /// Puts a land unit into a city or base as part of its garrison, with that place as its home. It stands on the
+    /// structure's own square while there is room (MaxUnitsPerTile), because only a unit on the square fights: an
+    /// attacker has to beat it before it can touch the walls. Past that it is kept inside (barracks, or the motor pool
+    /// for a vehicle), where it adds to the walls (Structure.GetDefenseBonus) but is lost if the place falls
+    /// (ClearGarrisonOnCapture). Only land units, which is all a neutral's garrison needs; false, with nothing
+    /// placed, for anything else or when there is no room.
+    /// </summary>
+    public bool Garrison(Structure home, Unit unit)
+    {
+        if (!(unit is LandUnit) || !(home is City || home is Base)) return false;
+        Player owner = Players[home.OwnerId];
+        Tile tile = Map.GetTile(home.Position);
+        bool onSquare = tile.Units.Count(u => !(u is Satellite)) < MaxUnitsPerTile;
+        List<LandUnit> barracks = home is City city ? city.Barracks : ((Base)home).Barracks;
+        List<Unit> motorPool = home is City town ? town.MotorPool : ((Base)home).MotorPool;
+        int barracksRoom = home is City ? City.MAX_BARRACKS_CAPACITY : Base.MAX_BARRACKS_CAPACITY;
+        if (!onSquare && !IsMotorPoolUnit(unit) && barracks.Count >= barracksRoom) return false;
+
+        unit.UnitId = NextUnitId();
+        unit.OwnerId = owner.PlayerId;
+        unit.HomeStructureId = home.StructureId;
+        owner.Units.Add(unit);
+        if (onSquare)
+        {
+            unit.Position = home.Position;
+            tile.Units.Add(unit);
+        }
+        else
+        {
+            unit.Position = new TilePosition(-1, -1);   // stored units are off the map, as everywhere else
+            if (IsMotorPoolUnit(unit)) motorPool.Add(unit);
+            else barracks.Add((LandUnit)unit);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The game is won when every other power is out: every player but <paramref name="player"/> that is not neutral
+    /// is eliminated. A neutral never counts: it is never out (IsPlayerEliminated), and a neutral city left standing
+    /// must not keep a won war going. The window's CheckForGameOver asks this.
+    /// </summary>
+    public bool IsNeutralOwner(int ownerId) =>
+        Players.FirstOrDefault(p => p.PlayerId == ownerId)?.IsNeutral == true;
+
+    public bool AllRivalsEliminated(Player player) =>
+        Players.Where(p => p != player && !p.IsNeutral).All(p => IsPlayerEliminated(p));
+
     /// <summary>How many satellites have gone up this game, by anyone. The first gets an ENN special report.</summary>
     public int SatellitesLaunched { get; set; }
 
@@ -385,15 +474,22 @@ public class Game
 
     public void NextTurn()
     {
-        CurrentPlayerIndex++;
-        if (CurrentPlayerIndex >= Players.Count)
+        // A neutral takes no turn (Player.IsNeutral): it is stepped over here, the one place every turn loop (the
+        // window's AI loop, the playthrough) passes through, so none of them has to know about neutrals. A round still
+        // ends, and its mechanics run, once per wrap. A game of nothing but neutrals would never stop looking.
+        bool anyonePlays = Players.Any(p => !p.IsNeutral);
+        do
         {
-            CurrentPlayerIndex = 0;
-            TurnNumber++;
+            CurrentPlayerIndex++;
+            if (CurrentPlayerIndex >= Players.Count)
+            {
+                CurrentPlayerIndex = 0;
+                TurnNumber++;
 
-            // Process turn-based mechanics
-            ProcessTurnMechanics();
-        }
+                // Process turn-based mechanics
+                ProcessTurnMechanics();
+            }
+        } while (anyonePlays && CurrentPlayer.IsNeutral);
 
         // Update vision for current player
         CurrentPlayer.UpdateVision(Map);
@@ -1037,6 +1133,16 @@ public class Game
 
         foreach (var player in Players)
         {
+            // A neutral country only holds what it has: its cities heal and its dead are cleared, and that is all.
+            // No income, market, upkeep, production or populace growth (the plan), no fuel burnt and no orders run:
+            // its units never move.
+            if (player.IsNeutral)
+            {
+                RemoveDeadUnits(player);
+                ProcessStructureHealing(player);
+                continue;
+            }
+
             // Check sentry units BEFORE processing their turn
             CheckSentryUnits(player);
 
@@ -1462,8 +1568,9 @@ public class Game
             foreach (var tile in tilesInVision)
             {
                 // A submerged submarine nobody has detected wakes no one, nor does an ally (who may share the square)
+                // A neutral's garrison never moves or attacks: a sentry on a neutral border would otherwise wake every round
                 var enemyUnits = tile.Units.Where(u => u.OwnerId != player.PlayerId && !IsHiddenFrom(u, player.PlayerId)
-                                                      && !Relations.Allied(this, player.PlayerId, u.OwnerId)).ToList();
+                                                      && !Relations.Allied(this, player.PlayerId, u.OwnerId) && !IsNeutralOwner(u.OwnerId)).ToList();
                 if (enemyUnits.Count > 0 && Map.HasLineOfSight(unit.Position, tile.Position))
                 {
                     unit.WakeUp();
@@ -2699,6 +2806,7 @@ public class Game
                 if (other.OwnerId == owner.PlayerId || other is Satellite) continue;
                 if (other is Spy spy && !spy.IsRevealed) continue;
                 if (Relations.Allied(this, owner.PlayerId, other.OwnerId)) continue;   // an ally is no reason to stop
+                if (IsNeutralOwner(other.OwnerId)) continue;   // nor a neutral's garrison, which never moves or attacks
                 if (IsHiddenFrom(other, owner.PlayerId)) continue;
                 enemies.Add(other);
             }
@@ -4141,6 +4249,11 @@ public class Game
 
     public bool IsPlayerEliminated(Player player)
     {
+        // A neutral country is never out of the game: it takes no turn, so losing everything changes nothing, and it
+        // has no elimination news. Saying so here keeps every elimination path (CheckForEliminatedPlayers, the AI's
+        // battle results with their messages) and the window's game-over test away from neutrals at once.
+        if (player.IsNeutral) return false;
+
         // Every unit the player has, wherever it is: Units also holds what is aboard a ship or docked at an orbital
         // station (troops in a shuttle wait there off the map), so a power down to its troops in orbit is not out
         int unitsOnMap = player.Units.Count;
@@ -4298,6 +4411,7 @@ public class Game
     /// </summary>
     public void MarkEliminated(Player player)
     {
+        if (player.IsNeutral) return;   // never out (IsPlayerEliminated); a second guard for a caller that does not ask
         player.HasBeenEliminated = true;
         foreach (var mine in player.Structures.OfType<Mine>().ToList())
         {

@@ -326,6 +326,44 @@ red to green with a tick at 50, its standing, and whom it is allied with among p
 alliances standing at the end and squares allies shared, ends a game when only allies remain, writes the final
 feelings table into each game's file, and flags allies sharing a city.
 
+**Neutral countries** (`Player.IsNeutral`, the plan's Part 2; the user's decision: neutrals such as Spain or Sweden
+are "neutral cities" that sit on the map, defend themselves, never attack and can be captured, and take none of the 8
+colours). Random games have none; a scenario makes them (Part 3's importer) with `Game.AddNeutral(name)`, which appends
+the neutral after every power so its id is its place in `Players` (much of the code reads `Players[ownerId]`), as a
+computer player (`IsAI`: code that looks for the human takes the first that is not) with no personality or stores, and
+`Game.AddNeutralCity(neutral, at, name, armies)`, which names the city itself and garrisons it through `Game.Garrison`:
+land units stand on the city's square up to `MaxUnitsPerTile` (only those fight; an attacker must beat them before the
+walls) and the rest are kept inside, where they add to the walls and are lost with the city. *No turn*: `Game.NextTurn`
+steps over neutrals, still ending the round once per wrap, so the window's AI loop needs nothing;
+`AIController.ExecuteAITurn` returns at once for one as a second guard (after clearing `MovesThisTurn`); the
+playthrough, which calls `NextTurn` once a seat, counts seats without them, as must any loop that does the same. *Nothing else either*: in `ProcessTurnMechanics` a neutral only clears its dead
+and heals its cities (no income, market, upkeep, fuel, orders, production or populace growth). *Feelings*: towards a
+neutral, and its own, an unset feeling reads `Relations.NeutralDefault` (50) rather than `Unset`, so it is nobody's
+target until a scenario or a fight lowers it, and the AI's `IsFoe` already does the rest; the neutral's own 50 is why
+the first attack on it is a declaration of war. `Relations.Allied` is false with a neutral whatever the numbers (no
+shared sight, squares or pacts); neutrals take no part in the common enemy, as either side or the enemy, drift never
+moves a neutral's own feeling, and a nuclear strike on someone else leaves them unmoved. A neutral's units are no
+threat (`IsThreat`), wake no sentry and stop no route: they never move. *Never out, never counted*: `IsPlayerEliminated`
+is false for a neutral (so no elimination path or message reaches one; `MarkEliminated` refuses too), `Relations.Holders`
+leaves neutrals out, and the window's victory test is `Game.AllRivalsEliminated`, which ignores them. The market does not
+count them among those trading, the war report and first contact leave them out, and a war on one is news to anyone
+who has met the other side (`Relations.Tell`: a neutral is known to all). *ENN* names a neutral bare ("Helvetia"), tells
+taking its city as "Emperor X has occupied Bern, until now held by neutral Helvetia." and a war on it as one on a
+neutral that "does not strike back". *Colour* is decided by `IsNeutral`, never the id (a neutral at 6 or 7 would be cyan
+or pink): `MapRenderer.Paint(players, ownerId)` gives `NeutralPaint` (8, one past the table), for which `PlayerColor`
+gives `NeutralColor` (200 grey, lighter than the mountains' 140); the renderer, minimap, pixel pieces, city scenes,
+combat window, hover strip and the window's owner brushes all go through it (`MainWindow`'s two private copies of the
+colour table are gone). The window's hostile-act question names a neutral's neutrality, not an alliance ("Violate
+Neutrality"); the Diplomacy window gives neutrals no card and names them under its explanation. Saved by reflection.
+The AI's capture renames a taken city after its commander (`NextCityName`), so an occupied Oslo is renamed; ENN still
+says Oslo. Part 4 may want real names kept. The self-test's "Neutral countries" section checks all of the above, each
+check seen to fail against a mutation except two that only confirm the engine's own rules reach a neutral (a garrison
+kept inside adds to the walls; one on the square fights back); "never attacks" is run first with the flag off, and that
+power does attack; the playthrough's eighth game is the first again with four neutrals (two that
+every power feels 30 towards, two left at 50), audited for a neutral that takes a turn, moves, earns, builds or is
+marked out, or is harmed while every power felt 50 or more towards it, and counts neutral cities occupied and wars on
+neutrals. `--render-preview` writes `neutral_classic_32.png` and `neutral_pixel_32.png`.
+
 **Production**: a structure adds its points each round (Base 10, City 8, more with Industry); when the total reaches the item's `TotalCost` the unit is created and what is left over carries to the next queued item (`Game.LeftoverProduction`). With nothing queued the leftover is dropped, and capture resets a structure's progress to zero.
 
 **Piece rules** (all checked per unit type in `--self-test`; a new unit type fails the first movement check
@@ -710,8 +748,9 @@ player's file (the previews, the self-test) uses `new StartGameForm(choices, rem
 window, the human seat included (by the AI's decision code, plus the hydrogen bomb), and audits the entire game
 state after every player's turn: units, tiles, structures, storage, fuel, orders, stockpiles and message text.
 It writes `playthrough.txt` (each anomaly once, with its first round and count) and a file per game. Units of
-two allied powers on one square are counted, not flagged. The last
-two games repeat the first two with `Upkeep.Suspended`, to tell what upkeep changes. It runs the rules, not the
+two allied powers on one square are counted, not flagged. Games 6
+and 7 repeat the first two with `Upkeep.Suspended`, to tell what upkeep changes; game 8 is the first again with four
+neutral countries (Neutral countries, above). It runs the rules, not the
 window: the move, attack and capture code in `MainWindow` is not exercised. Fights are not seeded, so two runs
 differ. An anomaly is a question; check the code before treating it as a defect. Known and meant: an unrevealed
 spy shares tiles with enemy units and stands in enemy cities; a city or base at 0 life stays its owner's until a
@@ -731,7 +770,8 @@ that code. *Elimination:* every place that eliminates a player calls
 `Game.MarkEliminated` (`CheckForEliminatedPlayers`, run at the end of each computer turn, and the AI's battle results); never set
 `HasBeenEliminated` by hand. `IsPlayerEliminated` does not count mines, so a power whose last unit died with a
 remote mine left was marked out still owning it. An eliminated power's mines are abandoned: removed from the map
-and its list, which frees the resource for another power's miner. There is no neutral owner to give them to.
+and its list, which frees the resource for another power's miner. They are not given to a neutral country: a neutral
+takes nothing and is never eliminated itself.
 
 **Art styles: Classic and Pixel** (`Services/Art.cs`). Pixel is 16-pixel art from four CC0 Kenney packs in
 `Resources/Pixel` (Tiny Battle, Tiny Town, Pixel Shmup, Kenney Fonts), each folder with its License.txt; only the

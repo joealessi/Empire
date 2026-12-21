@@ -2430,7 +2430,7 @@ namespace EmpireGame
             _hintTile = new TilePosition(-1, -1);
         }
 
-        private void AddHint(string text, System.Windows.Media.Brush foreground = null, System.Windows.Media.Color? swatch = null, bool bold = false)
+        private void AddHint(string text, System.Windows.Media.Brush? foreground = null, System.Windows.Media.Color? swatch = null, bool bold = false)
         {
             if (TileHintContent.Children.Count > 0)
                 TileHintContent.Children.Add(new TextBlock
@@ -2521,11 +2521,11 @@ namespace EmpireGame
             if (tile.Structure != null)
             {
                 Structure s = tile.Structure;
-                AddHint($"{s.GetName()}  {s.Life}/{s.MaxLife}  ({OwnerName(s.OwnerId)})", null, MapRenderer.PlayerColor(s.OwnerId));
+                AddHint($"{s.GetName()}  {s.Life}/{s.MaxLife}  ({OwnerName(s.OwnerId)})", null, MapRenderer.PlayerColor(game, s.OwnerId));
             }
             else if (tile.OwnerId >= 0)
             {
-                AddHint($"{OwnerName(tile.OwnerId)}'s ground", null, MapRenderer.PlayerColor(tile.OwnerId));
+                AddHint($"{OwnerName(tile.OwnerId)}'s ground", null, MapRenderer.PlayerColor(game, tile.OwnerId));
             }
 
             List<Unit> units = tile.Units.Where(u => !(u is Satellite) && !game.IsHiddenFrom(u, human.PlayerId)).ToList();
@@ -2538,12 +2538,12 @@ namespace EmpireGame
                     : string.IsNullOrWhiteSpace(top.Designation) ? top.GetName() : $"{top.GetName()} \"{top.Designation}\"";
                 string more = units.Count > 1 ? $"  +{units.Count - 1} more" : "";
                 AddHint($"{name}{(top.IsElite ? " (elite)" : top.IsVeteran ? " (veteran)" : "")}  {top.Life}/{top.MaxLife}  ({OwnerName(top.OwnerId)}){more}",
-                    null, MapRenderer.PlayerColor(top.OwnerId));
+                    null, MapRenderer.PlayerColor(game, top.OwnerId));
             }
 
             foreach (Game.SupplyLineInfo line in game.SupplyLinesThrough(position, human))
                 AddHint($"{ResourceRegistry.Get(line.Mine.Resource).DisplayName} supply line{(line.Delivering ? "" : " (cut)")}",
-                    null, MapRenderer.PlayerColor(line.Mine.OwnerId));
+                    null, MapRenderer.PlayerColor(game, line.Mine.OwnerId));
 
             if (tile.Units.Any(u => u is Satellite))
                 AddHint("satellite overhead", muted);
@@ -2787,7 +2787,7 @@ namespace EmpireGame
                 }
                 else
                 {
-                    state.Lines.Add(($"{structure.GetName()}  {structure.Life}/{structure.MaxLife}  ({OwnerName(structure.OwnerId)})", MapRenderer.PlayerBrush(structure.OwnerId)));
+                    state.Lines.Add(($"{structure.GetName()}  {structure.Life}/{structure.MaxLife}  ({OwnerName(structure.OwnerId)})", MapRenderer.PlayerBrush(game, structure.OwnerId)));
                     if (HydrogenBombCheckbox.IsChecked == true)
                     {
                         state.Lines.Add(($"Hydrogen bomb: certain hit  \u00b7  {Game.HydrogenBombDamage} damage", good));
@@ -2808,7 +2808,7 @@ namespace EmpireGame
                 Unit top = foes[0];
                 string name = top is Spy spy && !spy.IsRevealed ? "Army" : top.GetName();
                 string more = foes.Count > 1 ? $"  +{foes.Count - 1} more" : "";
-                state.Lines.Add(($"{name}  {top.Life}/{top.MaxLife}  ({OwnerName(top.OwnerId)}){more}", MapRenderer.PlayerBrush(top.OwnerId)));
+                state.Lines.Add(($"{name}  {top.Life}/{top.MaxLife}  ({OwnerName(top.OwnerId)}){more}", MapRenderer.PlayerBrush(game, top.OwnerId)));
                 Game.CombatOdds odds = game.EstimateCombat(bomber, top, bomber.Position);
                 state.Lines.Add(($"Destroy it {odds.DefenderDestroyed:P0}  \u00b7  lose the bomber {odds.AttackerDestroyed + odds.BothDestroyed:P0}",
                     odds.DefenderDestroyed >= odds.AttackerDestroyed + odds.BothDestroyed ? good : warn));
@@ -3357,7 +3357,8 @@ namespace EmpireGame
         {
             // Pixel style: the piece in its owner's colours, its 16 pixels enlarged as blocks
             Art.ApplyScaling(UnitIconBrush);
-            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unit, unit.GetType().Name, 0) is BitmapSource piece)
+            if (Art.IsPixel && PixelArt.Available
+                && PixelArt.Unit(unit.GetType().Name, MapRenderer.Paint(game.Players, unit.OwnerId), 0, unit.CurrentFacing()) is BitmapSource piece)
             {
                 UnitIconBrush.ImageSource = piece;
                 return;
@@ -3432,28 +3433,9 @@ namespace EmpireGame
                 System.Diagnostics.Debug.WriteLine($"Failed to load unit icon: {ex.Message}");
             }
 
-            // Set player color border
-            Color[] playerColors = new Color[]
-            {
-                Color.FromRgb(0, 120, 255), // Player 0 - Blue
-                Color.FromRgb(255, 60, 60), // Player 1 - Red
-                Color.FromRgb(60, 255, 60), // Player 2 - Green
-                Color.FromRgb(255, 255, 60), // Player 3 - Yellow
-                Color.FromRgb(255, 140, 0), // Player 4 - Orange
-                Color.FromRgb(160, 60, 255), // Player 5 - Purple
-                Color.FromRgb(0, 255, 255), // Player 6 - Cyan
-                Color.FromRgb(255, 180, 200) // Player 7 - Pink
-            };
-
-            int playerId = unit.OwnerId;
-            if (playerId >= 0 && playerId < playerColors.Length)
-            {
-                UnitIconBorder.BorderBrush = new SolidColorBrush(playerColors[playerId]);
-            }
-            else
-            {
-                UnitIconBorder.BorderBrush = System.Windows.Media.Brushes.Gray;
-            }
+            // Set player color border: the map's own colours, so a neutral's unit is grey (MapRenderer.Paint). This was a
+            // copy of the table, by id, and would have shown a neutral at 6 or 7 in cyan or pink.
+            UnitIconBorder.BorderBrush = GetPlayerBrush(unit.OwnerId);
         }
 
         private void SelectStructure(Structure structure)
@@ -4723,7 +4705,7 @@ namespace EmpireGame
             if (tile.OwnerId >= 0 && tile.OwnerId < game.Players.Count)
             {
                 Player owner = game.Players[tile.OwnerId];
-                TileOwnerText.Text = $"Controlled by: {owner.Name}";
+                TileOwnerText.Text = owner.IsNeutral ? $"Controlled by: {owner.Name} (neutral)" : $"Controlled by: {owner.Name}";
                 TileOwnerText.Foreground = GetPlayerBrush(tile.OwnerId);
                 TileOwnerText.Visibility = Visibility.Visible;
             }
@@ -4797,26 +4779,9 @@ namespace EmpireGame
             };
         }
 
-        private System.Windows.Media.Brush GetPlayerBrush(int playerId)
-        {
-            Color[] playerColors = new Color[]
-            {
-                Color.FromRgb(0, 120, 255),      // Player 0 - Blue
-                Color.FromRgb(255, 60, 60),      // Player 1 - Red
-                Color.FromRgb(60, 255, 60),      // Player 2 - Green
-                Color.FromRgb(255, 255, 60),     // Player 3 - Yellow
-                Color.FromRgb(255, 140, 0),      // Player 4 - Orange
-                Color.FromRgb(160, 60, 255),     // Player 5 - Purple
-                Color.FromRgb(0, 255, 255),      // Player 6 - Cyan
-                Color.FromRgb(255, 180, 200)     // Player 7 - Pink
-            };
-
-            if (playerId < 0 || playerId >= playerColors.Length)
-                return System.Windows.Media.Brushes.Gray;
-
-            Color color = playerColors[playerId];
-            return new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B));
-        }
+        // The owner's colour as the map draws it (a neutral's grey included); it was a second copy of the table, by id
+        private System.Windows.Media.Brush GetPlayerBrush(int playerId) =>
+            playerId < 0 ? System.Windows.Media.Brushes.Gray : MapRenderer.PlayerBrush(game, playerId);
 
 
         private async void MoveUnit(Unit unit, TilePosition destination)
@@ -4859,7 +4824,7 @@ namespace EmpireGame
                 if (game.UnloadFromTransport(carrying, passenger, destination))
                 {
                     AddMessage($"{passenger.GetName()} landed at ({destination.X},{destination.Y}).", MessageType.Movement);
-                    Effects.CapturePulse(destination, MapRenderer.PlayerColor(unit.OwnerId));
+                    Effects.CapturePulse(destination, MapRenderer.PlayerColor(game, unit.OwnerId));
                     AfterCargoChange(carrying);
                 }
                 else
@@ -4981,7 +4946,7 @@ namespace EmpireGame
                     int minesGained = game.TransferConnectedMines(cap, capOldOwner, game.CurrentPlayer);
                     string mineMsg = minesGained > 0 ? $" ({minesGained} connected mine(s) also transferred)" : "";
                     AddMessage($"🏰 You captured {cap.GetName()}!{mineMsg}", MessageType.Success);
-                    Effects.CapturePulse(destination, MapRenderer.PlayerColor(unit.OwnerId));
+                    Effects.CapturePulse(destination, MapRenderer.PlayerColor(game, unit.OwnerId));
                 }
                 else
                 {
@@ -5199,7 +5164,7 @@ namespace EmpireGame
                                 int minesGained2 = game.TransferConnectedMines(capturedStructure, oldOwner, game.CurrentPlayer);
                                 string mineMsg2 = minesGained2 > 0 ? $" ({minesGained2} connected mine(s) also transferred)" : "";
                                 AddMessage($"🏆 You captured and renamed it {capturedStructure.GetName()}!{mineMsg2}", MessageType.Success);
-                                Effects.CapturePulse(destination, MapRenderer.PlayerColor(unit.OwnerId));
+                                Effects.CapturePulse(destination, MapRenderer.PlayerColor(game, unit.OwnerId));
                             }
                         }
                         else
@@ -5435,7 +5400,7 @@ namespace EmpireGame
                 int minesGained3 = game.TransferConnectedMines(capturedStructure, oldOwner, game.CurrentPlayer);
                 string mineMsg3 = minesGained3 > 0 ? $" ({minesGained3} connected mine(s) also transferred)" : "";
                 AddMessage($"🏰 You captured and renamed it {capturedStructure.GetName()}!{mineMsg3}", MessageType.Success);
-                Effects.CapturePulse(destination, MapRenderer.PlayerColor(unit.OwnerId));
+                Effects.CapturePulse(destination, MapRenderer.PlayerColor(game, unit.OwnerId));
             }
 
             SelectUnit(unit);
@@ -8078,9 +8043,10 @@ namespace EmpireGame
             {
                 ShowGameOver(false);
             }
-            else if (game.Players.Where(p => p.IsAI).All(p => game.IsPlayerEliminated(p)))
+            else if (game.AllRivalsEliminated(humanPlayer))
             {
-                // Every AI opponent is eliminated — the human wins
+                // Every AI opponent is eliminated — the human wins. Neutral countries do not count: a neutral city left
+                // standing does not keep a won war going (Game.AllRivalsEliminated)
                 ShowGameOver(true);
             }
             else if (Relations.OnlyAlliesRemain(game))
@@ -8512,9 +8478,15 @@ namespace EmpireGame
                 .Where(id => id != me && game.Players.Any(p => p.PlayerId == id) && Relations.IsFriendly(game, id, me)).ToList();
             if (friends.Count == 0) return true;
             string names = string.Join(" and ", friends.Select(id => NewsDesk.Name(game, id)));
-            if (!MessageDialog.Confirm(this, $"{act}\n\nThis ends your alliance with {names}. "
-                                           + $"{(friends.Count == 1 ? "That power" : "Those powers")} will treat you as an enemy from now on. Go ahead?",
-                                       "Break Alliance"))
+            // A neutral country is nobody's ally (Relations.Allied), so "ends your alliance" would be wrong of one: the
+            // act ends its neutrality towards the player instead. It still never strikes back.
+            bool allNeutral = friends.All(id => game.IsNeutralOwner(id));
+            string question = allNeutral
+                ? $"{act}\n\n{names} {(friends.Count == 1 ? "is" : "are")} neutral. This is an act of war: "
+                  + $"{(friends.Count == 1 ? "it" : "they")} will treat you as an enemy from now on, though a neutral country never attacks. Go ahead?"
+                : $"{act}\n\nThis ends your alliance with {names}. "
+                  + $"{(friends.Count == 1 ? "That power" : "Those powers")} will treat you as an enemy from now on. Go ahead?";
+            if (!MessageDialog.Confirm(this, question, allNeutral ? "Violate Neutrality" : "Break Alliance"))
                 return false;
             foreach (int id in friends) Relations.Betray(game, me, id);
             ShowNews();   // the betrayal is a special report: it leads, before the attack's own news

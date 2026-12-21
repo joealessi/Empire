@@ -25,6 +25,15 @@ public class Player
 
     public bool HasBeenEliminated { get; set; }
 
+    /// <summary>
+    /// A neutral country (the plan's Part 2; the user's decision: neutrals are "neutral cities" that sit on the map,
+    /// defend themselves, never attack and can be captured). It takes no turn, builds and earns nothing, pays no
+    /// upkeep, is allied with nobody, never wins and never counts towards the end of the game; it is drawn in grey
+    /// (MapRenderer.NeutralColor), not in one of the eight colours. Made by Game.AddNeutral, which a scenario uses;
+    /// random games have none. A plain property, so the save keeps it by reflection.
+    /// </summary>
+    public bool IsNeutral { get; set; }
+
     // Player-wide military upgrades (bought with populace at a city/base).
     public int ArmyHealthBonus { get; set; }
     public int TankHealthBonus { get; set; }

@@ -65,9 +65,20 @@ public static class Relations
 
     // ───────────────────────── reading ─────────────────────────
 
-    /// <summary>A's feeling towards B. A power feels 100 towards itself.</summary>
+    /// <summary>A's feeling towards B. A power feels 100 towards itself. Between a neutral country and anyone, a
+    /// feeling nothing has set is <see cref="NeutralDefault"/>, not <see cref="Unset"/>.</summary>
     public static int Feeling(Player a, Player b) =>
-        a == b ? Highest : a.Feelings.TryGetValue(b.PlayerId, out int feeling) ? feeling : Unset;
+        a == b ? Highest : a.Feelings.TryGetValue(b.PlayerId, out int feeling) ? feeling
+        : a.IsNeutral || b.IsNeutral ? NeutralDefault : Unset;
+
+    /// <summary>
+    /// The feeling towards a neutral country, and its own towards anyone, until a scenario sets it (the plan's Part 2):
+    /// 50, on the line, so a neutral is nobody's target and the AI goes for one only when a scenario puts its feeling
+    /// below 50 or a fight has. It is the default in <see cref="Feeling(Player, Player)"/>, not a number written in
+    /// when a neutral is made, so a power added later, or a save, cannot miss it. The neutral's own 50 is what makes
+    /// the first attack on it a declaration of war (ENN) and what makes the window ask the player first.
+    /// </summary>
+    public const int NeutralDefault = Friendly;
 
     public static int Feeling(Game game, int a, int b)
     {
@@ -81,10 +92,17 @@ public static class Relations
 
     public static bool IsFriendly(Game game, int a, int b) => Feeling(game, a, b) >= Friendly;
 
-    /// <summary>Both ways at least 50: an alliance. Allies share sight and may share a square.</summary>
-    public static bool Allied(Player a, Player b) => a != b && IsFriendly(a, b) && IsFriendly(b, a);
+    /// <summary>Both ways at least 50: an alliance. Allies share sight and may share a square. A neutral country is
+    /// nobody's ally, whatever the numbers say: a scenario's "Sweden at 60 towards Germany" must not hand Germany
+    /// Sweden's sight, a share of its squares, a pact in the news or a part in an allies' victory.</summary>
+    public static bool Allied(Player a, Player b) => a != b && !a.IsNeutral && !b.IsNeutral && IsFriendly(a, b) && IsFriendly(b, a);
 
-    public static bool Allied(Game game, int a, int b) => a != b && IsFriendly(game, a, b) && IsFriendly(game, b, a);
+    public static bool Allied(Game game, int a, int b)
+    {
+        if (a == b) return false;
+        Player? from = Find(game, a), to = Find(game, b);
+        return from != null && to != null ? Allied(from, to) : IsFriendly(game, a, b) && IsFriendly(game, b, a);
+    }
 
     /// <summary>How hostile A is towards B: 0 when friendly, rising to 1 at a feeling of 0. The AI's target choices
     /// weigh by it where they used to weigh by the revenge counter.</summary>
@@ -134,14 +152,16 @@ public static class Relations
 
     // A change of sides is world news, but only between powers the player knows of: their own, or two they have met
     // (Player.HasContacted), which is who could know there was anything to break. NewsDesk.Reportable reads KnownTo.
+    // A neutral country is known to everyone (it sits on the map from the start, and first contact leaves neutrals
+    // out), so a war on one is news to anyone who has met the other side.
     private static void Tell(Game? game, NewsKind kind, Player actor, Player subject)
     {
         if (game == null) return;
+        bool Met(Player p, Player other) => other.IsNeutral || p.HasContacted(other.PlayerId);
         game.Report(new NewsEvent
         {
             Kind = kind, ActorId = actor.PlayerId, SubjectId = subject.PlayerId,
-            KnownTo = game.Players.Where(p => p == actor || p == subject
-                                              || (p.HasContacted(actor.PlayerId) && p.HasContacted(subject.PlayerId)))
+            KnownTo = game.Players.Where(p => p == actor || p == subject || (Met(p, actor) && Met(p, subject)))
                           .Select(p => p.PlayerId).ToList()
         });
     }
@@ -167,7 +187,9 @@ public static class Relations
     {
         if (Find(game, firerId) is not Player firer) return;
         var targets = new HashSet<int>(targetIds.Where(id => id != firerId));
-        foreach (Player other in game.Players.Where(p => p != firer && !p.HasBeenEliminated).ToList())
+        // A neutral country that was not struck looks on and does nothing: its turning hostile would be its own
+        // declaration of war, and would drop the firer's feeling back to 20 and make it a target
+        foreach (Player other in game.Players.Where(p => p != firer && !p.HasBeenEliminated && (!p.IsNeutral || targets.Contains(p.PlayerId))).ToList())
             Adjust(game, other, firer, targets.Contains(other.PlayerId) ? -NuclearTargetFall : -NuclearWitnessFall,
                    targets.Contains(other.PlayerId) ? Cause.NuclearStrike : Cause.NuclearOutrage);
     }
@@ -191,12 +213,15 @@ public static class Relations
         var live = game.Players.Where(p => !p.HasBeenEliminated).ToList();
         if (game.TurnNumber % CommonEnemyEvery == 0)
         {
+            // Neutral countries take no part: a neutral makes no friends, and one that threatens nobody is no common
+            // enemy to draw two powers together
+            var powers = live.Where(p => !p.IsNeutral).ToList();
             var warming = new List<(Player A, Player B)>();
-            for (int i = 0; i < live.Count; i++)
-                for (int j = i + 1; j < live.Count; j++)
+            for (int i = 0; i < powers.Count; i++)
+                for (int j = i + 1; j < powers.Count; j++)
                 {
-                    Player a = live[i], b = live[j];
-                    if (live.Any(c => c != a && c != b && Feeling(a, c) < CommonEnemyBelow && Feeling(b, c) < CommonEnemyBelow))
+                    Player a = powers[i], b = powers[j];
+                    if (powers.Any(c => c != a && c != b && Feeling(a, c) < CommonEnemyBelow && Feeling(b, c) < CommonEnemyBelow))
                         warming.Add((a, b));
                 }
             foreach (var (a, b) in warming)
@@ -206,7 +231,8 @@ public static class Relations
             }
         }
 
-        foreach (Player a in live)
+        // A scenario's drift moves a power's feeling towards a neutral too, but never a neutral's own: it does not act
+        foreach (Player a in live.Where(p => !p.IsNeutral))
             foreach (var (towards, drift) in a.Drift.ToList())
                 if (drift.Every > 0 && game.TurnNumber % drift.Every == 0 && live.FirstOrDefault(p => p.PlayerId == towards) is Player b)
                     Adjust(game, a, b, drift.Amount, Cause.Drift);
@@ -235,9 +261,10 @@ public static class Relations
 
     // ───────────────────────── the end of the game ─────────────────────────
 
-    /// <summary>The powers still holding a city or base.</summary>
+    /// <summary>The powers still holding a city or base. Not a neutral country: it never wins and never counts towards
+    /// the end of the game, so neutral cities left standing cannot keep a war of allies going.</summary>
     public static List<Player> Holders(Game game) =>
-        game.Players.Where(p => !p.HasBeenEliminated && p.Structures.Any(s => s is City || s is Base)).ToList();
+        game.Players.Where(p => !p.HasBeenEliminated && !p.IsNeutral && p.Structures.Any(s => s is City || s is Base)).ToList();
 
     /// <summary>
     /// True when at least two powers still hold cities or bases and every one of them is allied with every other: there

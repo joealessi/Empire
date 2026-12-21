@@ -75,8 +75,8 @@ namespace EmpireGame
         {
             if (structure == null || structure is Mine || !PixelArt.Available) return null;
             var canvas = new uint[Width * Height];
-            int owner = structure.OwnerId;
-            Player? player = game.Players.FirstOrDefault(p => p.PlayerId == owner);
+            Player? player = game.Players.FirstOrDefault(p => p.PlayerId == structure.OwnerId);
+            int owner = MapRenderer.Paint(game.Players, structure.OwnerId);   // the colour it is painted in: a neutral's grey
             bool isCity = structure is City;
             Base? asBase = structure as Base;
             bool water = !isCity && asBase != null && asBase.HasShipyard;
@@ -140,13 +140,13 @@ namespace EmpireGame
             {
                 Unit unit = present[i];
                 int unitFrame = unit.IsSleeping || unit.IsOnSentry ? 0 : frame + i;   // out of step, so they do not bob as one
-                Paste(canvas, Width, PixelArt.Unit(unit, unit.GetType().Name, unitFrame), landSlots[i].x * Tile, landSlots[i].y * Tile);
+                Paste(canvas, Width, PixelArt.Unit(unit.GetType().Name, MapRenderer.Paint(game.Players, unit.OwnerId), unitFrame, unit.CurrentFacing()), landSlots[i].x * Tile, landSlots[i].y * Tile);
             }
             if (water && asBase != null)
             {
                 var ships = asBase.Shipyard.Cast<Unit>().ToList();
                 for (int i = 0; i < ships.Count && i < 4; i++)
-                    Paste(canvas, Width, PixelArt.Unit(ships[i], ships[i].GetType().Name, frame + i), (6 + i % 2) * Tile, (2 + i / 2) * Tile);
+                    Paste(canvas, Width, PixelArt.Unit(ships[i].GetType().Name, MapRenderer.Paint(game.Players, ships[i].OwnerId), frame + i, ships[i].CurrentFacing()), (6 + i % 2) * Tile, (2 + i / 2) * Tile);
             }
 
             // Damage and siege

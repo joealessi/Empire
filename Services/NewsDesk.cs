@@ -252,14 +252,17 @@ public static class NewsDesk
 
     /// <summary>
     /// How ENN names a power: "Emperor Alessi", the player and the computer's powers alike, as the user asked.
-    /// "Emperor Commander" for a player who kept the default name, as the welcome says it.
+    /// "Emperor Commander" for a player who kept the default name, as the welcome says it. A neutral country is its
+    /// name alone ("Norway"): it has no ruler in the game, and needs no title.
     /// </summary>
     public static string Name(Game game, int playerId)
     {
         Player player = game.Players.FirstOrDefault(p => p.PlayerId == playerId);
         if (player == null) return "an unknown power";
-        return $"Emperor {player.Name}";
+        return player.IsNeutral ? player.Name : $"Emperor {player.Name}";
     }
+
+    private static bool IsNeutral(Game game, int playerId) => game.Players.FirstOrDefault(p => p.PlayerId == playerId)?.IsNeutral == true;
 
     private static string Possessive(string name) => name.EndsWith("s", StringComparison.Ordinal) ? name + "'" : name + "'s";
 
@@ -533,7 +536,10 @@ public static class NewsDesk
         switch (item.Kind)
         {
             case NewsKind.StructureCaptured:
-                return $"{opener} {item.Place} has fallen. {Capital(actor)} has taken it from {subject}.";
+                // Taking a neutral's city is an occupation, the user's own example: "Germany has occupied Oslo"
+                return IsNeutral(game, item.SubjectId)
+                    ? $"{opener} {actor} has occupied {item.Place}, until now held by neutral {subject}."
+                    : $"{opener} {item.Place} has fallen. {Capital(actor)} has taken it from {subject}.";
             case NewsKind.StructureDestroyed:
                 return $"{opener} {item.Place}, held by {subject}, has been destroyed.";
             case NewsKind.PlayerEliminated:
@@ -626,7 +632,10 @@ public static class NewsDesk
             case NewsKind.KillsMilestone:
                 return $"ENN casualty report: {Possessive(subject)} forces have now destroyed {item.Casualties} enemy units in battle.";
             case NewsKind.WarDeclared:
-                return $"{opener} {actor} has declared war on {subject}. Their forces may now attack each other.";
+                // A neutral never attacks, so "may now attack each other" would be untrue of a war on one
+                return IsNeutral(game, item.SubjectId)
+                    ? $"{opener} {actor} has declared war on neutral {subject}. {subject} will defend itself, but a neutral country does not strike back."
+                    : $"{opener} {actor} has declared war on {subject}. Their forces may now attack each other.";
             case NewsKind.PactSigned:
                 return $"{opener} {actor} and {subject} have signed a pact. Their forces will not attack each other, and they will share what they see.";
             case NewsKind.Betrayal:
