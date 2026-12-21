@@ -38,6 +38,7 @@ namespace EmpireGame
 
             SavePixelPreviews(folder);
             SaveRoadPreviews(folder);
+            SaveNeutralPreviews(folder);
 
             SaveCombatWindow(Path.Combine(folder, "combat_window.png"));
             SaveCombatWindow(Path.Combine(folder, "combat_window_focus.png"), withFocus: true);
@@ -121,6 +122,23 @@ namespace EmpireGame
             if (!PixelArt.Available) return;
             foreach (int tileSize in new[] { 16, 32, 64 })
                 Save(new MapRenderer(game, tileSize, ArtStyle.Pixel).RenderMap(game.Players[0]), Path.Combine(folder, $"roads_pixel_{tileSize}.png"));
+        }
+
+        /// <summary>
+        /// A neutral country's city (the plan's Part 2) on the sample map, in both styles: neutral_classic_32.png and
+        /// neutral_pixel_32.png: Bern garrisoned (the army on top shows, as on any held city), Geneva empty. The neutral is the fourth player, id 3, which would be yellow if colour still went by
+        /// id; it must come out grey (MapRenderer.NeutralColor), city, ring and garrison alike. Separate stills, built
+        /// on a fresh sample game, so map_*.png stay comparable with earlier runs.
+        /// </summary>
+        private static void SaveNeutralPreviews(string folder)
+        {
+            Game game = BuildSampleGame();
+            Player neutral = game.AddNeutral("Helvetia");
+            game.AddNeutralCity(neutral, new TilePosition(16, 10), "Bern", armies: 2);   // between red's tank and green's city
+            game.AddNeutralCity(neutral, new TilePosition(20, 12), "Geneva");   // ungarrisoned, so the building itself shows
+            Save(new MapRenderer(game, 32, ArtStyle.Classic).RenderMap(game.Players[0]), Path.Combine(folder, "neutral_classic_32.png"));
+            if (PixelArt.Available)
+                Save(new MapRenderer(game, 32, ArtStyle.Pixel).RenderMap(game.Players[0]), Path.Combine(folder, "neutral_pixel_32.png"));
         }
 
         /// <summary>

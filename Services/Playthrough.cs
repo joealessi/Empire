@@ -40,6 +40,9 @@ namespace EmpireGame
             public readonly List<string> Messages = new List<string>();
             public readonly Dictionary<string, int> Tally = new Dictionary<string, int>();
             public readonly Dictionary<Unit, (TilePosition At, string When)> LastSeen = new Dictionary<Unit, (TilePosition, string)>();
+            // Each neutral's life (its cities' and units') and whether every power felt 50 or more towards it, as of the
+            // last round: harm done to one nobody was hostile to is the AI breaking the feelings rule
+            public readonly Dictionary<Player, (int Life, bool Safe)> NeutralLastRound = new Dictionary<Player, (int, bool)>();
             public int Round;
 
             public void Count(string what, int by = 1) => Tally[what] = (Tally.TryGetValue(what, out int n) ? n : 0) + by;
@@ -56,17 +59,20 @@ namespace EmpireGame
         {
             Directory.CreateDirectory(folder);
             var summary = new StringBuilder();
-            // The last two repeat the first two with upkeep switched off, to tell what
-            // upkeep changed about how a game goes from what was already so.
-            var cases = new (MapType Map, int Size, int Opponents, int Seed, Difficulty Level, bool NoUpkeep)[]
+            // Games 6 and 7 repeat the first two with upkeep switched off, to tell what
+            // upkeep changed about how a game goes from what was already so. Game 8 is the
+            // first again with neutral countries added (AddSampleNeutrals): random games have
+            // none, so this is the one place a whole game is played with them.
+            var cases = new (MapType Map, int Size, int Opponents, int Seed, Difficulty Level, bool NoUpkeep, int Neutrals)[]
             {
-                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, false),
-                (MapType.Pangea, 50, 3, 1002, Difficulty.Normal, false),
-                (MapType.Islands, 50, 2, 1003, Difficulty.Hard, false),
-                (MapType.Archipelago, 50, 2, 1004, Difficulty.Normal, false),
-                (MapType.PeninsulaAndIslands, 75, 4, 1005, Difficulty.Easy, false),
-                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, true),
-                (MapType.Pangea, 50, 3, 1002, Difficulty.Normal, true),
+                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, false, 0),
+                (MapType.Pangea, 50, 3, 1002, Difficulty.Normal, false, 0),
+                (MapType.Islands, 50, 2, 1003, Difficulty.Hard, false, 0),
+                (MapType.Archipelago, 50, 2, 1004, Difficulty.Normal, false, 0),
+                (MapType.PeninsulaAndIslands, 75, 4, 1005, Difficulty.Easy, false, 0),
+                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, true, 0),
+                (MapType.Pangea, 50, 3, 1002, Difficulty.Normal, true, 0),
+                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, false, 4),
             };
 
             int number = 0;
@@ -80,12 +86,13 @@ namespace EmpireGame
                 };
                 Upkeep.Suspended = one.NoUpkeep;
                 GameLog log;
-                try { log = Play(settings, 400); }
+                try { log = Play(settings, 400, one.Neutrals); }
                 finally { Upkeep.Suspended = false; }
                 File.WriteAllText(Path.Combine(folder, $"game{number}_{one.Map}.txt"), log.Text.ToString());
                 File.WriteAllLines(Path.Combine(folder, $"game{number}_{one.Map}_messages.txt"), log.Messages);
 
-                summary.AppendLine($"GAME {number}: {one.Map} {one.Size}x{one.Size}, {one.Opponents} opponents, {one.Level}, seed {one.Seed}{(one.NoUpkeep ? "  ** UPKEEP OFF **" : "")}");
+                summary.AppendLine($"GAME {number}: {one.Map} {one.Size}x{one.Size}, {one.Opponents} opponents, {one.Level}, seed {one.Seed}{(one.NoUpkeep ? "  ** UPKEEP OFF **" : "")}"
+                                   + (one.Neutrals > 0 ? $"  ** {one.Neutrals} NEUTRALS **" : ""));
                 summary.AppendLine("  " + string.Join("  ", log.Tally.OrderBy(t => t.Key).Select(t => $"{t.Key}: {t.Value}")));
                 summary.AppendLine(log.Text.ToString().Split('\n').LastOrDefault(l => l.StartsWith("RESULT")) ?? "RESULT: (none)");
                 if (log.Findings.Count == 0) summary.AppendLine("  no anomalies");
@@ -96,10 +103,12 @@ namespace EmpireGame
             File.WriteAllText(Path.Combine(folder, "playthrough.txt"), summary.ToString());
         }
 
-        private static GameLog Play(GameSettings settings, int mostRounds)
+        private static GameLog Play(GameSettings settings, int mostRounds, int neutrals = 0)
         {
             var log = new GameLog();
             Game game = new MainWindow(settings).PreviewGame;
+            if (neutrals > 0) AddSampleNeutrals(game, neutrals, log);
+            var neutralStart = game.Players.Where(p => p.IsNeutral).SelectMany(p => p.Units).ToDictionary(u => u, u => u.Position);
             Player human = game.Players[0];
             human.Personality ??= new AIPersonality(settings.CommanderName, AIPlaystyle.Balanced);
             var brain = new AIController(game);
@@ -116,10 +125,13 @@ namespace EmpireGame
                 for (log.Round = 1; log.Round <= mostRounds && result == null; log.Round++)
                 {
                     // One full round: every seat in turn. NextTurn runs the round's mechanics
-                    // when it wraps back to the first seat.
-                    for (int seat = 0; seat < game.Players.Count; seat++)
+                    // when it wraps back to the first seat. A neutral has no seat: NextTurn steps
+                    // over it, so counting it would play part of the next round as well.
+                    int seats = game.Players.Count(p => !p.IsNeutral);
+                    for (int seat = 0; seat < seats; seat++)
                     {
                         Player player = game.CurrentPlayer;
+                        if (player.IsNeutral) log.Flag("A neutral country was given a turn", player.Name);
                         bool alive = player.Structures.Count > 0 || player.Units.Count > 0;
                         if (alive)
                         {
@@ -136,7 +148,9 @@ namespace EmpireGame
 
                     if (log.Round % 10 == 0) log.Text.AppendLine(Standing(game, log.Round));
 
-                    var standing = game.Players.Where(p => p.Structures.Any(s => s is City || s is Base)).ToList();
+                    AuditNeutrals(game, log, neutralStart);
+                    // A neutral city left standing does not keep a won war going
+                    var standing = game.Players.Where(p => !p.IsNeutral && p.Structures.Any(s => s is City || s is Base)).ToList();
                     if (standing.Count <= 1)
                         result = $"RESULT: over in round {log.Round}. " + (standing.Count == 1 ? $"{standing[0].Name} holds the last cities." : "Nobody holds a city.");
                     else if (Relations.OnlyAlliesRemain(game))   // the window ends the game here too (CheckForGameOver)
@@ -176,6 +190,71 @@ namespace EmpireGame
                 $"{p.Name}: {p.Structures.Count(s => s is City)}c {p.Structures.Count(s => s is Base)}b {p.Structures.Count(s => s is Mine)}m, " +
                 $"{p.Units.Count}u, gold {p.Gold} steel {p.Steel} oil {p.Oil}{(p.HasMarket ? " M" : "")}{(p.HasHighways ? " RH" : p.HasRoads ? " R" : "")}{(p.InDeficit ? " DEFICIT" : "")}{(p.HasBeenEliminated ? " (out)" : "")}"))
             + " || market: " + string.Join(", ", Market.Traded.Select(r => $"{Market.Name(r)} {game.MarketStock(r)} @ {Market.SellPrice(game, r):0.00}"));
+
+        // ───────────────────────── neutral countries ─────────────────────────
+
+        private static readonly string[] NeutralNames = { "Helvetia", "Lusitania", "Batavia", "Nordmark", "Dalmatia", "Thule" };
+
+        // Game 8's neutral countries, until Part 3's scenarios make real ones: each a city with two armies on free land
+        // at least 6 squares from every other city and base (so no start is crowded), the squares taken in a fixed order
+        // so a seed gives the same placing. Every power's feeling towards the first half is lowered to 30, making them
+        // targets; the rest keep the default 50 and must be left alone for the whole game.
+        private static void AddSampleNeutrals(Game game, int count, GameLog log)
+        {
+            var land = new[] { TerrainType.Land, TerrainType.Plains, TerrainType.Forest, TerrainType.Hills };
+            var taken = game.Players.SelectMany(p => p.Structures).Where(s => s is City || s is Base).Select(s => s.Position).ToList();
+            int Gap(TilePosition at) => taken.Count == 0 ? int.MaxValue : taken.Min(t => Math.Max(Math.Abs(t.X - at.X), Math.Abs(t.Y - at.Y)));
+            var powers = game.Players.Where(p => !p.IsNeutral).ToList();
+            for (int i = 0; i < count; i++)
+            {
+                // The nearest free square to the existing cities that keeps the gap: a neutral beside the war, not lost
+                // in a corner nobody reaches
+                TilePosition? spot = null;
+                int best = int.MaxValue;
+                for (int y = 1; y < game.Map.Height - 1; y++)
+                    for (int x = 1; x < game.Map.Width - 1; x++)
+                    {
+                        var at = new TilePosition(x, y);
+                        Tile tile = game.Map.GetTile(at);
+                        if (Array.IndexOf(land, tile.Terrain) < 0 || tile.Structure != null || tile.Units.Count > 0) continue;
+                        int gap = Gap(at);
+                        if (gap >= 6 && gap < best) { best = gap; spot = at; }
+                    }
+                if (spot == null) break;
+                Player neutral = game.AddNeutral(NeutralNames[i % NeutralNames.Length]);
+                game.AddNeutralCity(neutral, spot.Value, neutral.Name + " City", armies: 2);
+                taken.Add(spot.Value);
+                bool target = i < (count + 1) / 2;
+                if (target)
+                    foreach (Player power in powers) power.Feelings[neutral.PlayerId] = 30;
+                log.Text.AppendLine($"Neutral {neutral.Name}: a city at ({spot.Value.X},{spot.Value.Y}) with 2 armies; "
+                                    + (target ? "every power feels 30 towards it (a target)." : "feelings left at the default 50 (to be left alone)."));
+            }
+        }
+
+        // What a neutral must never do: take a turn (checked in the seat loop), move, attack, earn, build or be marked out;
+        // and what must never be done to one: harm while every power felt 50 or more towards it.
+        private static void AuditNeutrals(Game game, GameLog log, Dictionary<Unit, TilePosition> start)
+        {
+            void Flag(string kind, string detail) => log.Flag(kind, $"round {log.Round}: {detail}");
+            foreach (Player neutral in game.Players.Where(p => p.IsNeutral))
+            {
+                foreach (Unit unit in neutral.Units)
+                {
+                    if (!start.TryGetValue(unit, out TilePosition was)) Flag("A neutral country has a unit it did not start with", $"{neutral.Name}'s {unit.GetName()}");
+                    else if (!was.Equals(unit.Position)) Flag("A neutral country's unit moved", $"{neutral.Name}'s {unit.GetName()} from ({was.X},{was.Y}) to {Where(unit)}");
+                }
+                foreach (ResourceType resource in ResourceRegistry.Currencies)
+                    if (neutral.GetResource(resource) != 0) Flag("A neutral country earned or was given resources", $"{neutral.Name}: {resource} {neutral.GetResource(resource)}");
+                if (neutral.HasBeenEliminated) Flag("A neutral country was marked eliminated", neutral.Name);
+
+                int life = neutral.Structures.Sum(s => s.Life) + neutral.Units.Sum(u => u.Life);
+                bool safe = game.Players.Where(p => !p.IsNeutral && !p.HasBeenEliminated).All(p => Relations.IsFriendly(p, neutral));
+                if (log.NeutralLastRound.TryGetValue(neutral, out var last) && last.Safe && life < last.Life)
+                    Flag("A neutral country every power felt 50 or more towards was harmed", $"{neutral.Name}: life {last.Life} to {life}");
+                log.NeutralLastRound[neutral] = (life, safe);
+            }
+        }
 
         // ───────────────────────── the human seat ─────────────────────────
 
@@ -254,6 +333,19 @@ namespace EmpireGame
             log.Count("cities/bases destroyed", told.Count(e => e.Kind == NewsKind.StructureDestroyed));
             log.Count("powers eliminated", told.Count(e => e.Kind == NewsKind.PlayerEliminated));
             log.Count("human deficits", told.Count(e => e.Kind == NewsKind.Deficit));
+            // Neutral countries (game 8): their cities taken, and wars declared on them. Counted only when there are
+            // any, so the games without neutrals keep their summary lines as they were
+            int occupied = told.Count(e => e.Kind == NewsKind.StructureCaptured && game.IsNeutralOwner(e.SubjectId));
+            if (occupied > 0) log.Count("neutral cities occupied", occupied);
+            int neutralWars = game.News.Count(e => e.Kind == NewsKind.WarDeclared && game.IsNeutralOwner(e.SubjectId));
+            if (neutralWars > 0) log.Count("wars declared on neutrals", neutralWars);
+            // A war on a neutral every power felt 50 or more towards at the last round's audit: something struck it (a
+            // missed strike, a blast's edge) that the life-based audit below cannot see
+            foreach (NewsEvent e in game.News.Where(e => e.Kind == NewsKind.WarDeclared && game.IsNeutralOwner(e.SubjectId)))
+                if (game.Players.FirstOrDefault(p => p.PlayerId == e.SubjectId) is Player struck
+                    && log.NeutralLastRound.TryGetValue(struck, out var last) && last.Safe)
+                    log.Flag("War was declared on a neutral country every power felt 50 or more towards",
+                             $"round {log.Round}: {game.Players.FirstOrDefault(p => p.PlayerId == e.ActorId)?.Name} on {struck.Name}");
             // Compose tells each pair of sides' battles with a winner as one headline
             log.Count("human battle headlines", told.Where(e => e.Kind == NewsKind.Battle && e.ActorId >= 0).Select(e => (e.ActorId, e.SubjectId)).Distinct().Count());
             foreach (NewsEvent e in told.Where(e => e.Kind >= NewsKind.WarReport)) log.Count($"ENN {e.Kind}");
@@ -486,7 +578,7 @@ namespace EmpireGame
                 bool hasAnything = player.Structures.Count > 0 || player.Units.Count > 0;
                 if (player.HasBeenEliminated && hasAnything)
                     Flag("A player marked eliminated still has units or structures", $"{player.Name}: {player.Structures.Count} structures, {player.Units.Count} units");
-                if (player.IsAI && !player.HasBeenEliminated && !hasAnything && game.TurnNumber > 3)
+                if (player.IsAI && !player.IsNeutral && !player.HasBeenEliminated && !hasAnything && game.TurnNumber > 3)   // a neutral is never out
                     Flag("A computer player with nothing left is not marked eliminated", player.Name);
             }
 

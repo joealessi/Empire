@@ -147,7 +147,7 @@ namespace EmpireGame
             // would smear the pixels) and scaled as blocks
             Art.ApplyScaling(imageControl);
             var facing = facesLeft ? new Facing(true, Heading.Left) : new Facing(false, Heading.Right);
-            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unit.GetType().Name, unit.OwnerId, 0, facing) is BitmapSource piece)
+            if (Art.IsPixel && PixelArt.Available && PixelArt.Unit(unit.GetType().Name, MapRenderer.Paint(players, unit.OwnerId), 0, facing) is BitmapSource piece)
             {
                 imageControl.Source = piece;
                 imageControl.Width = imageControl.Height = 5 * Art.PixelSource;
@@ -197,7 +197,7 @@ namespace EmpireGame
 
         private Color GetPlayerColor(int playerId)
         {
-            Color color = MapRenderer.PlayerColor(playerId);
+            Color color = MapRenderer.PlayerColor(players, playerId);   // a neutral's grey, not the colour of its place in the list
             return color == Colors.Gray ? Colors.White : color;
         }
 

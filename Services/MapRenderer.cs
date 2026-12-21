@@ -547,7 +547,7 @@ namespace EmpireGame
                     // ...and the satellite stays visible as a small icon in the corner
                     if (stackCount > 0 && overhead != null)
                     {
-                        BitmapSource satellite = Pixel && PixelArt.Unit(overhead.GetType().Name, overhead.OwnerId) is BitmapSource pixelSatellite
+                        BitmapSource satellite = Pixel && PixelArt.Unit(overhead.GetType().Name, Paint(overhead.OwnerId)) is BitmapSource pixelSatellite
                             ? pixelSatellite
                             : ClassicSatelliteSprite((Satellite)overhead);
                         int small = Pixel ? Math.Max(8, tileSize / 2) : Math.Max(6, tileSize * 2 / 5);
@@ -709,7 +709,7 @@ namespace EmpireGame
             Color playerColor = GetPlayerColor(structure.OwnerId);
 
             // Pixel style: the building in its owner's colours fills the tile, with no ring
-            if (Pixel && PixelArt.Structure(isMine ? "Mine" : structureType, structure.OwnerId) is BitmapSource building)
+            if (Pixel && PixelArt.Structure(isMine ? "Mine" : structureType, Paint(structure.OwnerId)) is BitmapSource building)
             {
                 RenderSprite(pBackBuffer, stride, building, tileX * tileSize, tileY * tileSize, tileSize, tileSize);
                 DrawStructureDamage(pBackBuffer, stride, tileX, tileY, structure);
@@ -836,7 +836,7 @@ namespace EmpireGame
 
             // Pixel style: the piece in its owner's colours fills the tile, in the current idle frame
             // (a sleeping or sentried unit holds still), with a gold chevron for a veteran
-            if (Pixel && PixelArt.Unit(unit, GetUnitTypeName(unit, currentPlayer), IdleFrame(unit)) is BitmapSource piece)
+            if (Pixel && PixelArt.Unit(GetUnitTypeName(unit, currentPlayer), Paint(unit.OwnerId), IdleFrame(unit), unit.CurrentFacing()) is BitmapSource piece)
             {
                 RenderSprite(pBackBuffer, stride, piece, tileX * tileSize, tileY * tileSize, tileSize, tileSize);
                 if (unit.IsVeteran)
@@ -1031,7 +1031,7 @@ namespace EmpireGame
         {
             ownerColor = GetPlayerColor(unit.OwnerId);
 
-            if (Pixel && PixelArt.Unit(GetUnitTypeName(unit, viewer), unit.OwnerId, IdleFrame(unit), facing ?? unit.CurrentFacing()) is BitmapSource piece)
+            if (Pixel && PixelArt.Unit(GetUnitTypeName(unit, viewer), Paint(unit.OwnerId), IdleFrame(unit), facing ?? unit.CurrentFacing()) is BitmapSource piece)
             {
                 ringed = false;
                 return sprites.Get(piece, tileSize, tileSize).Image;
@@ -1108,8 +1108,40 @@ namespace EmpireGame
 
         public static Brush PlayerBrush(int playerId) => new SolidColorBrush(PlayerColor(playerId));
 
+        public static Brush PlayerBrush(Game? game, int playerId) => new SolidColorBrush(PlayerColor(game, playerId));
+
         public static Color PlayerColor(int playerId) =>
-            playerId < 0 || playerId >= PlayerColors.Length ? Colors.Gray : PlayerColors[playerId];
+            playerId == NeutralPaint ? NeutralColor
+            : playerId < 0 || playerId >= PlayerColors.Length ? Colors.Gray : PlayerColors[playerId];
+
+        /// <summary>
+        /// A neutral country's grey (the plan's Part 2): a neutral takes none of the eight colours. Lighter than
+        /// MountainColor (140) and the highway's grey (150), so a neutral city on the minimap does not read as a
+        /// mountain, and a pixel piece toned to it (PixelArt.Tone) is still clearly grey.
+        /// </summary>
+        public static readonly Color NeutralColor = Color.FromRgb(200, 200, 200);
+
+        /// <summary>The owner number a neutral is painted as: one past the eight colours, where PlayerColor gives
+        /// NeutralColor. Not -1: GetIconSource turns a negative owner into player 0's blue.</summary>
+        public static int NeutralPaint => PlayerColors.Length;
+
+        /// <summary>
+        /// The owner number to colour by: the owner's own id, or NeutralPaint for a neutral country. A neutral's id is
+        /// its place in the player list, after the powers, so a neutral at 6 or 7 would otherwise come out cyan or pink;
+        /// colour is decided by IsNeutral, never by the id. Every colour and picture taken by owner goes through this
+        /// (PlayerColor with a game, the renderer's GetPlayerColor and Paint, the combat window, the scene).
+        /// </summary>
+        public static int Paint(IReadOnlyList<Player>? players, int ownerId)
+        {
+            if (players == null || ownerId < 0) return ownerId;
+            Player? owner = ownerId < players.Count && players[ownerId].PlayerId == ownerId ? players[ownerId]
+                          : players.FirstOrDefault(p => p.PlayerId == ownerId);
+            return owner?.IsNeutral == true ? NeutralPaint : ownerId;
+        }
+
+        public static Color PlayerColor(IReadOnlyList<Player>? players, int playerId) => PlayerColor(Paint(players, playerId));
+
+        public static Color PlayerColor(Game? game, int playerId) => PlayerColor(game?.Players, playerId);
 
         private string GetUnitTypeName(Unit unit, Player currentPlayer)
         {
@@ -1445,13 +1477,10 @@ namespace EmpireGame
             };
         }
 
-        private Color GetPlayerColor(int playerId)
-        {
-            if (playerId < 0 || playerId >= PlayerColors.Length)
-                return Colors.Gray;
+        private Color GetPlayerColor(int playerId) => PlayerColor(game, playerId);
 
-            return PlayerColors[playerId];
-        }
+        // The owner number a pixel picture is coloured by (a neutral's grey, see Paint)
+        private int Paint(int ownerId) => Paint(game.Players, ownerId);
 
         private int GetAttackRange(Unit unit)
         {

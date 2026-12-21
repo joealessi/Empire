@@ -81,9 +81,10 @@ namespace EmpireGame
             IsFoe(ai, u.OwnerId) && !game.IsHiddenFrom(u, ai.PlayerId) && !(u is Satellite) && !(u is Spy sp && !sp.IsRevealed);
 
         // A unit near the AI's holdings that could be a threat: anyone's but an ally's. A power the AI feels friendly
-        // towards may not feel the same, so only an alliance puts it out of mind.
+        // towards may not feel the same, so only an alliance puts it out of mind. A neutral's never is: it never moves
+        // or attacks, and counted, a neutral border would keep defenders home and every site beside it "unsafe".
         private bool IsThreat(Unit u, Player ai) =>
-            u.OwnerId != ai.PlayerId && !Relations.Allied(game, ai.PlayerId, u.OwnerId)
+            u.OwnerId != ai.PlayerId && !Relations.Allied(game, ai.PlayerId, u.OwnerId) && !game.IsNeutralOwner(u.OwnerId)
             && !game.IsHiddenFrom(u, ai.PlayerId) && !(u is Satellite) && !(u is Spy sp && !sp.IsRevealed);
 
         public void ExecuteAITurn(Player aiPlayer, Action<string, MessageType> onMessage = null)
@@ -91,6 +92,9 @@ namespace EmpireGame
             messageCallback = onMessage;
             MovesThisTurn.Clear();
             blockerHunters.Clear();
+            // A neutral country takes no turn. Game.NextTurn already steps over it; this is the second guard, for a
+            // caller that drives the seats itself (after the clear, so a replay never shows the last power's moves again)
+            if (aiPlayer.IsNeutral) return;
             if (aiPlayer.Personality != null) playstyle = aiPlayer.Personality.Playstyle;
 
             SurveyLandmasses(aiPlayer);

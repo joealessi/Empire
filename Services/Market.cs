@@ -68,7 +68,9 @@ public static class Market
 
     public static bool IsTraded(ResourceType resource) => Array.IndexOf(Traded, resource) >= 0;
 
-    private static int Trading(Game game) => Math.Max(1, game.Players.Count(p => p.Structures.Count > 0 || p.Units.Count > 0));
+    // A neutral country neither trades nor holds stores: counted, a scenario's dozen and a half of them would make
+    // every resource look scarce and every price high
+    private static int Trading(Game game) => Math.Max(1, game.Players.Count(p => !p.IsNeutral && (p.Structures.Count > 0 || p.Units.Count > 0)));
 
     /// <summary>What exists and is unspent, per player still in the game: stockpiles and the market's own stock.</summary>
     public static double Supply(Game game, ResourceType resource) =>

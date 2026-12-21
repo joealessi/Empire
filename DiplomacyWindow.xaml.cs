@@ -31,7 +31,14 @@ namespace EmpireGame
                              + "Two powers on each other's side are allies: they share what they see. You may attack anyone, but "
                              + "attacking a power that is on your side ends the alliance.";
 
-            foreach (Player other in game.Players.Where(p => p != player))
+            // Neutral countries get no card: they take no side and are nobody's ally, so a card's feelings and standing
+            // would say nothing true of them. They are named once, under the explanation, so the player knows they exist.
+            var neutrals = game.Players.Where(p => p.IsNeutral).ToList();
+            if (neutrals.Count > 0)
+                Explanation.Text += $" Neutral countries ({string.Join(", ", neutrals.Select(p => p.Name))}) take no side and never attack; "
+                                  + "attacking one is an act of war, and their cities can be taken.";
+
+            foreach (Player other in game.Players.Where(p => p != player && !p.IsNeutral))
                 CardsPanel.Children.Add(MakeCard(game, player, other));
         }
 
