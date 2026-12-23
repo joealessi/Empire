@@ -46,7 +46,9 @@ before you attack, and every outcome can be explained.
   powers with their leaders, titles and colours, fixed or random starting positions, cities, bases, mines, units,
   upgrades, stores, neutral countries and the feelings between them all. Choose one with the Scenario button on the
   New Game form, and pick the power you play. `Scenarios/Example.scene` is a commented example to copy, and
-  [docs/Scenario-Format.md](docs/Scenario-Format.md) describes every keyword. A mistake in a file is reported with
+  [docs/Scenario-Format.md](docs/Scenario-Format.md) describes every keyword. `Scenarios/WWII-Europe-1939.scene` is
+  ready to play: Europe in September 1939, as Germany, Italy, the United Kingdom, France, the USSR or Poland, with
+  sixteen neutral countries on the map. A mistake in a file is reported with
   its line number and what to write instead.
 - Seeded map generation (five map types), save and load, and click-and-drag map panning with a minimap.
 
@@ -75,7 +77,7 @@ one writes its output to the folder you give it:
 |---|---|
 | `--self-test <folder>` | Checks hundreds of engine rules on small hand-built maps. Exits with 0 only if every check passes. |
 | `--render-preview <folder>` | Saves still pictures of the map, the windows and the icons, so you can check drawing changes without playing. |
-| `--playthrough <folder>` | Plays nine whole games with no window, the last on the example scenario, and audits the game state after every turn. |
+| `--playthrough <folder>` | Plays ten whole games with no window, the last two on the example scenario and WWII Europe, and audits the game state after every turn. |
 | `--measure-starts <folder>` | Measures how far apart players start across many generated maps. |
 
 ```powershell

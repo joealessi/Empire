@@ -66,6 +66,10 @@ namespace EmpireGame
             SaveStartForm(Path.Combine(folder, "start_form_scenario.png"),
                           new StartChoices { Scenario = Path.Combine(ScenarioFile.Folder, "Example.scene"), ScenarioPower = "Borsk Union" });
             SaveScenarioPreviews(folder);
+            // The WWII Europe scenario (Part 4): six powers and an accented leader and title in the list
+            SaveStartForm(Path.Combine(folder, "start_form_wwii.png"),
+                          new StartChoices { Scenario = Path.Combine(ScenarioFile.Folder, ScenarioFile.WwiiEurope), ScenarioPower = "Poland" });
+            SaveWwiiPreviews(folder);
             SaveSplash(Path.Combine(folder, "splash.png"));
             SaveMarketWindow(Path.Combine(folder, "market_window.png"));
             // The promotion question: a unit with no name yet (a suggestion offered), and one renamed at Elite
@@ -149,6 +153,42 @@ namespace EmpireGame
                 Save(new MapRenderer(game, 32, ArtStyle.Pixel).RenderMap(game.Players[0]), Path.Combine(folder, "scenario_example_pixel_32.png"));
             foreach (Player other in game.Players.Skip(1)) game.Players[0].RecordContact(other.PlayerId);
             SaveDiplomacyWindow(Path.Combine(folder, "scenario_diplomacy.png"), game);
+        }
+
+        /// <summary>
+        /// The whole of the WWII Europe scenario (the plan's Part 4), all of it revealed, in both styles, to judge by eye
+        /// whether it looks like Europe: scenario_wwii_classic_16.png and scenario_wwii_pixel_16.png (1920 x 1280, which
+        /// fits a screen); the same at 32 for its cities and armies; and Germany's Diplomacy window, where Daladier's and
+        /// Mościcki's names have letters outside plain ASCII (scenario_wwii_diplomacy.png, and _pixel for that font).
+        /// </summary>
+        private static void SaveWwiiPreviews(string folder)
+        {
+            var (scenario, errors) = ScenarioFile.Load(Path.Combine(ScenarioFile.Folder, ScenarioFile.WwiiEurope));
+            if (scenario == null)
+            {
+                File.WriteAllLines(Path.Combine(folder, "scenario_wwii_errors.txt"), errors.Select(e => e.ToString()));
+                return;
+            }
+            Game game = ScenarioBuilder.Build(scenario, new GameSettings { ScenarioPower = "Germany", Seed = 11 });
+            RevealAll(game, 0);
+            foreach (int tileSize in new[] { 16, 32 })
+            {
+                Save(new MapRenderer(game, tileSize, ArtStyle.Classic).RenderMap(game.Players[0]), Path.Combine(folder, $"scenario_wwii_classic_{tileSize}.png"));
+                if (PixelArt.Available)
+                    Save(new MapRenderer(game, tileSize, ArtStyle.Pixel).RenderMap(game.Players[0]), Path.Combine(folder, $"scenario_wwii_pixel_{tileSize}.png"));
+            }
+            foreach (Player other in game.Players.Skip(1)) game.Players[0].RecordContact(other.PlayerId);
+            SaveDiplomacyWindow(Path.Combine(folder, "scenario_wwii_diplomacy.png"), game);
+            if (!PixelArt.Available) return;
+            ArtStyle before = Art.Current;
+            Art.Current = ArtStyle.Pixel;   // the pixel font has its own letters: are the accented ones there?
+            try
+            {
+                SaveDiplomacyWindow(Path.Combine(folder, "scenario_wwii_diplomacy_pixel.png"), game);
+                SaveStartForm(Path.Combine(folder, "start_form_wwii_pixel.png"),
+                              new StartChoices { Scenario = Path.Combine(ScenarioFile.Folder, ScenarioFile.WwiiEurope), ScenarioPower = "Poland", ArtStyle = (int)ArtStyle.Pixel });
+            }
+            finally { Art.Current = before; }
         }
 
         /// <summary>
@@ -440,6 +480,9 @@ namespace EmpireGame
             var size = new System.Windows.Size(window.Width - 16, window.Height - 39);
             root.Measure(size);
             root.Arrange(new System.Windows.Rect(size));
+            root.UpdateLayout();
+            // The scenario's list scrolls to the chosen power through the dispatcher, which nothing else runs here
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
             root.UpdateLayout();
 
             var target = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);

@@ -1,0 +1,414 @@
+# The European Theater of the Second World War, September 1939.
+#
+# Made by tools/make_wwii_europe.py from hand-written coastlines, and playable and editable like any scenario
+# (docs/Scenario-Format.md has the rules). A lasting correction belongs in that script: it will not overwrite this
+# file once it has been edited by hand, unless it is told to with --force, and then the edits here are lost.
+#
+# The map runs from 11 W to 49 E and from 71 N to 35 N. A square is half a degree of longitude by 0.45 of a degree
+# of latitude, so Europe looks a little wide, more so in the north:
+#     x = (longitude + 11) / 0.5          y = (71 - latitude) / 0.45          (rounded down)
+# Straits narrower than a square are drawn one square wide, so that ships can pass and armies cannot walk across.
+# Coal is not in the game: the coalfields and ore fields are steel.
+
+scenario: The European Theater, September 1939
+description: Germany has invaded Poland, and Britain and France have declared war.
+description: Italy waits, and the Soviet Union keeps an uneasy pact with Berlin.
+description: Sixteen neutral countries hope to stay out of it. Play any of the six powers.
+size: 120 x 80
+turn-limit: 0                       # no limit: play until only one side is left
+
+legend: ~ sea  . plains  , land  f forest  h hills  ^ mountains
+
+# The number after each row is its y; the ruler gives x.
+#  0         10        20        30        40        50        60        70        80        90        100       110       
+map:
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,,,..,ff,,.,,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~  # 0
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,,,,,..,,,f,,,,,fff~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~  # 1
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,,,h.,f,,..,,,...,,,,,,,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~  # 2
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~f,..hhh^.ff,,,,,,,...ffff,,,,,,,..~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~  # 3
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,ff,,hh^h^h....,,,,,,,.fffffff,.....,,,.,,~~~~~~~~~~~~~~~~~~~~~~~~~  # 4
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,,,fff,h^^^hh....,,,,,,,,,..ff,,.,,,,,,,,,,,,,.,~~~~~~~~~~~,,~~~~~~~~~  # 5
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,~~ffff^h^fhffff..,fff,,ffffffff...,,,,h,,,,,,,,,,,.~~~~~~~~ff,.,~~~~~~  # 6
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,,fh^^hfffffff,,,fff,,,f,fffff,,,,,,,,hhh,,,,,,,,,..,~~~~~f...~~~~~~,  # 7
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~f,,h^^hf.ff,ff.,,,f,fff...,fff,,,,,,,,,,,,,,,,.,,,,..,~~~~~~....~~~~,,  # 8
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~..,h^hhf,ffff,...,,ffff,,..,fff,,,,,,,f~~~...,,,,,,...,,~~~~~,,,.f,,,.,  # 9
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~f..,^,h,f,ffff,.....ffffff.,,ffff,,,.,ffff~~~~.,,ffffffffffffff,ffff,f.f  # 10
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,f,h^h,,,,,ffff.ffffffff,,,.f,.f,,,,,,,ffff,~~~~~~~~~~~fffffffffffffffff,  # 11
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ffh^h,,ff,,ffffffff~~~~~~,,,f...,,,,,,,fff,,,~~~~~~~~~~.ffffff,fffffffff,  # 12
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~fffh^hf,fff,fff.ffff~~~~~~~,,fff.,,,,f,,,.,,,ff~~~,,~~~~~,fffffffffffffffff  # 13
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ff,,hhh,,,,ffffffff,,~~~~~~~,,,fff,,,,,.f,,..,,,,~~~~,,ffff,,ffff,,fffffff,,f  # 14
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~fff,,^^h,,,fffffffff,~~~~~~,,,,,ffff,ffff,,,.,,,,,.,,~~,fff,,,fffff,,,ffff,,,f  # 15
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,fffffh^^,,,..fffffffff~~~~~f..f,,ffff.,ffff,,,,,,f.,,,.f,,,ff,,ffffff,,.ffff.,,f  # 16
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~fffffhh^h^h,,fff.,,f,ff~~~~~ffffffffffff..,,,,,,,f,ff.f,,.fffffffff,ff,,,,.ffff.,,,  # 17
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~fffffhh^^^hf,,,fff..,f,~~~~~~~ffffffffffff..,,,,,,,ffffff,,ffffff,fffffff,,fffffff,,f  # 18
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~fff,fhh^h^hhf,,,,fff..,,~~~~~~~~ffffffffffff.,,,ff,,,ffffff~,ffffff,ffffff,,,,.ffff,,,f  # 19
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ffff.h^^^hhf...,ffff,..,,~~~~~~~~,,ffffffffff,,,,ffffff.,,,~~~ff.,ffffffffff,f..f,,,,,..  # 20
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~fffffh^hhf.f...fff..,...~~~~~~~~~,,,fffffffff,,,ffff~~,,,,,f~~,..,ffffffffff.fff,,,,,,.,  # 21
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~fffff^hfff.....,,ff.,....~~~~~~~~,,,ffffffff.,,,ffff~~~f,,,,,,...ffffffffff..,,,,,,,,f,,  # 22
+  ~~~~~~~~~~~~~~~~~~~,~~~~~~~~~~~~...h^^hffff,fff,,,.....fff~~~~~~~~,ffffffff~~~~~ff,f~~~ff,,,,,.f.ffff,,fffffffff,,,,fff,  # 23
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~...f^hfffffffff,,,.....,ffff~~~~~~~~~~~~~~~~~~~~~~,ffffff,,,,,...ffff,,,ffffffff,,,,ffff  # 24
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~...fhfffff,fffff,,,,,,,,f,ff~~~~~~~~~~~~fffffff,,,,,ffff.,,,,,.,f,fff,,ff,,,f.ff,,.,ffff  # 25
+  ~~~~~~~~~~~~~~~,~~~~~~~~~~~~~~~~~,,,,,....~~fff,~,,,,,,fff~~~~~~~~~~~f,ffffffffff,,fffffff,fffff,,,f...,,,,,f,,,,fffffff  # 26
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,,,,,,,~~~~ffff~,,fff..~~~~~~~~~~,,~~ffff,,ffff.,ffffffffffffff,ff,ff,,,,,ff,,,,fffffff  # 27
+  ~~~~~~~~~,~,,,.~~~~~~~~~~~~~~~~~~~~,,,~~~~~~~ff,,,,,,,..~~~~~~~~~~.~~~~fffffffff.,ffffffhffffffffffffffff,.,ff,,,ffff,ff  # 28
+  ~~~~~~~~,~~,,,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,,ff,,,,,,.~~~,~~~~~~~~~~~fffffff,,fff,,fffhfffffffffffffffff,,,,,,fffff,,,  # 29
+  ~~~~~~~~~~,h^hfff.~~~~~~~~~~~~~~~~~~~~~~~ff~~~,ff,,,,,,~~~,,~~~~~fff~~ffffffff,fff...,fhhfffff.ff.ffffffffff..fffffff,..  # 30
+  ~~~~~~~~~~,h^^h,,,~~~~~~~~~~~~~~~~~~~~.,,,f~~~~f,,,,.,,~~~~~~~~~f,....,fffff.,,,..f..,fhffff,,,,.....fff,,,,..,,,..,,,..  # 31
+  ~~~~~~~~~~,,h..,,~~~~~~~~~~~~~~~~~~~~~.,,,,~~~~~,,,...~~~~~~~~~~f,,..,,fffff....,,,ffffffff.,,,,,....,ffff,,,,.,,,...,,,  # 32
+  ~~~~~~~~~~,~...,,~~~~~~~~~~~~~~~~~~~~~.,,,,~~~.~,,,~~~~~~~~~~~~~,,,,,,,fff,f....,ffffffffff,,,,,,,...,fffff,...,,,,...,,  # 33
+  ~~~~~~~~~~~~,hhhh..~~~~~~~~~~~~~~~~~~~.....,,,,~,,~~~~~~~~~~~~~~,,.,,,,ff.f.,...,ffffffff,,,,,.,,,...,fffff....,,,,,....  # 34
+  ~~~~~,,,,.~~....,..~~~~~~~~~~~~~~~~~~~~.....,,~~~~~~~~~~~~~~~~,,,,..,,,ffffff..,,f,ff,,,,,,,ff.,,,.,,,ff,f,....,,,,,...,  # 35
+  ~~~~~,.,,,.~~~~ffh.,~~~~~~~~~~~~~~~~~~~~..~~~~~~~~~~~~~..,,~~,,f,,...,,,,ffff,.,,f,ff,.,,,,,fff.,,,,,ff.f.,,,,,..,,,...,  # 36
+  ~~..,...,.~~~~~~,h.,,~~~~~~~~~~~~~~~~~~~....~...,.~~.........f.f..,,..f,,,ff,,,,fffff,,,,,,,.ff,,,,,,,.,f,,f.,,,.,,,.,,,  # 37
+  ~~........~~~~~~,h,...~~~~~~~~~~~~~~~~~.........,.............,,,,,,..,,,,ff,,,,ffff.,f,fff,..,,f,,ff..,fffff,,,,h,,,,,,  # 38
+  ~~~f,...,,~~~,,,..h..f.~~~~~~~~~~.fff...........,....ff..........,f,,.,,,,fff,,,fff,,,,,,,f,,,,,,,.f,,.,,f,,,,,f,h,,,,,,  # 39
+  ~~~,,..,,,~~~,h,........~~~~~~~....ff...........,,,.......,,,...f,,,,,...,,,,,,,fff,,,.,,ff,,,hh,fff,,,,,,,,,,,,,h,,.,,,  # 40
+  ~~,,f,.,,~~~~,h,...,.....~~~~~~..................,,.........,ffff.....,,,,,,,,,fffff,,.,,,,,,..h,ffff,.,,,,,,,,,,h,,,,,,  # 41
+  ~~,,,f.~~~~~.,hh...,..,.~~~~~~........,....h......,,,........ffff.....,,,,,,...fffffff,,,,,,...fhffffff.,,,,,,.,,h,,,,,,  # 42
+  ~~~~~~~~~~~~~~~,...,....~~~~~,.............h........,...,.....fff.....,,....ff.fffffff,.....,,,,..ff.,,,......,..h......  # 43
+  ~~~~~~~~~~~~~,,,...,,f,f~~,,,,,,,,,,.,,,..fh,,,...,hhhff...,,,..,,,,.,,,,.............,...f,,,,...ff,,,,,...f.,.....,...  # 44
+  ~~~~~~~~~~~~f,,,,.~~~~~~~......,ff,,,,,,.ffh,..hhhhh,hhfff.,,,,f,,,,f,,,...f..........fff.,,,.....,...,,......,.........  # 45
+  ~~~~~~~~~~~~~~~~~~~~~~~~......,,hhhh,,...,f,,...,,,,,,fh....,,,,,,,,.,,,..,f..............,.......,...,..,,...,......f,,  # 46
+  ~~~~~~~~~~~~~~~~~~~~~~f........,,,,,,,..,,,,,,.,,,,,,,,,...,,hhhh,,,,,,,........f..............ff.,...,...,...,......ff.  # 47
+  ~~~~~~~~~~~~~~~~~~,,..,...,,,....,,,...,,,,..,,hh..,,,,,,,.,h^^^^h^hhh..ff.....,,,,,,,.,,......ff.,...,f......,,....,...  # 48
+  ~~~~~~~~~~~~~~~~~~,,......,,,..,,,.,,,...,,..,,,,h..,,,,,,,,,hh,h,h^^^hfff..............,.........,...,.f.............,.  # 49
+  ~~~~~~~~~~~~~,,,,,,,.......,,..,,...hfh...f...,,,,.....,,ff,.,,..,,fh^hhff,.............,........,hhh.,.....,.....,...,,  # 50
+  ~~~~~~~~~~~~~~,,,,,,...........,f,,hffhf.fff...,h,h,,....ffff...,.ff,,h^hf.......f................,....f..............,,  # 51
+  ~~~~~~~~~~~~~~~~~,,,...........f,,,h.,f,,ffh,hhh^^^h,,.,..ffff....ff,,h^^h.,,.....f.,..........f..,....................,  # 52
+  ~~~~~~~~~~~~~~~~~~,,,,,,,,,,,,,,,,hh.ff,hhh^^^^h^hh,,,...........fff.f,,^^h.........,.....f..ff..~~~..................,.  # 53
+  ~~~~~~~~~~~~~~~~~~~,,,,,f,,,,,,,,hh.hhh^^h^hhhhhh,,,.,,.....f.ff..ffffffhhhf.....ff.,...,.fff~~~~~......,,,.......,,.ff.  # 54
+  ~~~~~~~~~~~~~~~~~~~,,,..f..,,,,,,..hh^^^..h,,,,,,,,,,,,....ff.f...ffhhhhh^hf......f~~~~~,...~~~~~~..............,,,...~~  # 55
+  ~~~~~~~~~~~~~~~~~~~,,,.....hh....,h^^h,h.......,,,,,,,,,,ffff,,,.,,h^h^^^^h.......~~~~~~....~~~~~.......f.......,,,..~~~  # 56
+  ~~~~~~~~~~~~~~~~~~~~,,.,,...h....,,^h.......,..~~,,,hh.,ffff..,,.,,,hh,,hh.f.....~~~~~~~~..,,,,~,...................~~~~  # 57
+  ~~~~~~~~~~~~~~~~~~~,..,,,,,.hh,..,,^h..hhh..,..~~~~~^^^hffff.......,,,.....f.,,,~~~~~~~~~.hh~~~~~.....,...,...,.....~~~~  # 58
+  ~~~~~~~~~~~~~~~~~~~,.,,,,,,h.....,,h...~~hhhh,,~~~~~hh^hfhf,,....,,,,,....ff...~~~~~~~~~~~~~~~~~~~~,,,hh,,.,,,,,,,,,~~~~  # 59
+  ~~~~~~~~~~~~~~~~~~~,,,,,,,,,......,,.~~~~~..hhhf~~~~~~h^^^,,,,.h,,,,h,...fff...~~~~~~~~~~~~~~~~~~~~~~h^^h,h,.,,f...,,~~~  # 60
+  ~~~~~,,,,hh,h^h.,,,,hhhh,,,,,,,~,,,~~~~~~~~.,,hhh~~~~~~hh^^h,,.h,,,h^hhhhhh,,,~~~~~~~~~~~~~~~~~~~~~~~~.h^^h^hhhh.,,,,~~~  # 61
+  ~~~~.,,,,^^^^h.,,,fh^^^^h,,,~~~~~~~~~~~~~~~,,,,h^h~~~~~~~hhh^,.,h,,,^^^h^^^h.,~~~~~~~~~~~~~~~~~~~~~~~~~~hhhh^^^^hhh,,~~~  # 62
+  ~~~~.,,,,hhhh.,,,,ffhhhh^^,f~~~~~~~~~~~fh~~~,,,,^^,~~~~~~~~hh^.,h,.,hhhhhhh...~~~~~~~~~~~~~~~~~~~~~~~~~~~,,..h.h^^^,h,~~  # 63
+  ~~~~..,,,,..,....hfff,.hhh,f~~~~~~~~~~~.h~~~~~,,h^h,,~~~~~~~,h,,hh.,,^^h......~~~~~~~~~~,..,~~~~~~~~~~~~~,,....,hh^^hh,~  # 64
+  ~~~~..,,,,.......hh,,,,,,,,~~~~~~~~~~~~~~~~~~~~,,,hh,,~~~~~~~,.,,h.,,h^^h,....,~~~~~~~.,,..,,,,~~~~~~~~~~,,,.,ff,,hh^^h,  # 65
+  ~~~~~.f,,,...hhhh.h,,,,,,~~~~~~~~~~~~~~~~~~~~~~~~~.hh,,,~~~~~..h,,.,,,hh,,...,,,~..,ff.f,...,,,,.,~~~~~hhh,ff,,,,,,,h,,.  # 66
+  ~~~~.,,,.,hhhh...f,h,,,~~~~~~~~~~~~~~~,,,~~~~~~~~~~,hh,,.,~~~,h^h,,,,,~~~~.~~~~~~..,,..f.....,,,,h^^^^h^^^hff,,,,,,,,,,.  # 67
+  ~~~~.,,,.h,......fff,,,~~~~~~~~~~~~~~~~.h~~~~~~~~~~~,hh.~,,~~,h^^h,,~,~~~~~~,,...,,...hhhhhh..,,,,hh,hf,hhfhhhh.hh,..,,,  # 68
+  ~~~~.,,,,.,......fff,,~~~~~f,~~~~~~~~~~,h~~~~~~~~~~~~,h~~~~~~~,h^h,,~~~~~~..,,.,,,.hhh,,,,,,hhh,,,,ffff.fff^^^^h^^.,,f,,  # 69
+  ~~~~,..,,,,,.,,,..f,,.~~~~~~~~~~~~~~~~~,.~~~~~~~~~~~~~h,~~~~~~~.h..,~~~~~~~.,,,,,....,,,,,,,.,,,,,,,.fffff,hhhh,hh.,,,,,  # 70
+  ~~~,...,,,..,,...,,,,.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~..~~~~~~~~.,,,,~~~~~~,,,,,,...f,,,,,,,.,,,,hhh..hhh,,,f,ff,,.,,,,,  # 71
+  ~~~~..,...hhhhh,.,,,,.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~.~~~~~~~~~.,,,..~~~~~,,,,,..f.ff,......hhhh^^^^^h^^h,,,,ff...,,,,,  # 72
+  ~~~~.,,,,,,,,,,..,,,.~~~~~~~~~~~~~~~~~~~~~~~~~~,,hhh.~~~~~~~~~~~.,h,..~~~~~~,,f,,,h,..,,.hhhh^^^^hhhhh,h^^^h.,,,..,,,,,,  # 73
+  ~~~~,,,,,,,,,,hhh,,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~...,~~~~~~~~~~~~~.h,.~~~~~~~,,,,,h^hhh,hh^^h^hhhhhf.,..,hhh,f.h^h,,,,,..  # 74
+  ~~~~~~~,,,,,,h^^^,~~~~~~~~~~~~~~~~~~~~,,..,,~~~~~~.f~~~~~~~~~~~~~,h,~~~~~~~~~,,,,,h^^^h^^^hhh.,,,,,,.,,,,,,,,,.h^,,,,,,,  # 75
+  ~~~~~~~~~,,,,~~~~~~~~~~~~...,...,,,...,,..,~~~~~~~~~~~~~~~~~~~~~~~~,~~~~~~~~~~~,,,.~~hhhhh.~~~,,,,,,.,,,,,.,,,.h^^h,,,,,  # 76
+  ~~~~~~~~~~~~~~~~~~~~~~~,hhhhhhhhhhhhhhh...,~~~~~~~,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,,~~~~~,,,,,,,,,,.,,,f,,,hhh,,,,,  # 77
+  ~~~~~~~~~~.,~~~~~~~~hhhhh,..,....,,,,,,....~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~,,,,.,,,,..,,,f,,,,.^h.,,f  # 78
+  ~~~~~~~~~~,,hhhhh~h,,,,,,,,,,,,,,,,,,,,,,,,,~~~~~~~~~~~~~~~~~~~~~~~~~,hhh,,~~~~~~~~~~~~,,.~~~~,,,..,,,,,.,,,,,,,..^..,,,  # 79
+
+# Deposits nobody is digging yet, most of them in neutral countries: anyone with a Miner may.
+resource steel 62,7 Kiruna
+resource steel 51,23 Bergslagen
+resource steel 16,61 Bilbao
+resource steel 66,59 Bor, Serbia
+resource steel 86,66 Zonguldak
+resource steel 95,42 Kursk
+resource steel 83,3 Petsamo nickel
+resource steel 38,78 Ouenza, Algeria
+resource oil 74,57 Ploiesti
+resource oil 72,57 Moreni
+resource oil 56,54 Nagykanizsa
+resource oil 76,26 Estonian oil shale
+resource oil 102,58 Maikop
+resource oil 113,61 Grozny
+resource oil 110,78 Kirkuk
+resource uranium 47,45 Joachimsthal
+resource uranium 69,62 Buhovo
+resource uranium 12,45 South Terras, Cornwall
+
+# Strong, central, and at war on two sides from the first round.
+power Germany
+  leader: Adolf Hitler
+  title: Führer
+  colour: orange
+  ai: Aggressive
+  stores: gold 60, steel 40, oil 60
+  upgrades: Roads                              # the autobahns
+  city Berlin 48,41 capital with Industry
+  city Hamburg 42,38
+  city Cologne 35,44 with Industry
+  city Munich 45,50
+  city Vienna 54,50
+  city Prague 50,46
+  city Breslau 56,44
+  city Königsberg 63,36
+  base Kiel 42,37 shipyard
+  base Wilhelmshaven 39,38 shipyard
+  base Saarbrücken 36,48 with Fortify          # the West Wall
+  mine steel 36,43 Ruhr
+  mine steel 58,45 Upper Silesia
+  mine steel 48,44 Saxony
+  mine oil 46,43 Leuna synthetic oil
+  mine oil 55,49 Zistersdorf
+  units at 56,38: 2 tank, army                 # XIX Corps (Guderian) in Pomerania
+  units at 54,40: 2 army, artillery            # Fourth Army
+  units at 63,37: 2 army, tank                 # Third Army in East Prussia
+  units at 55,43: 3 army                       # Eighth Army
+  units at 58,44: 2 tank, army                 # Tenth Army, the main blow at Warsaw
+  units at 59,47: army, tank, artillery        # Fourteenth Army, towards Krakow
+  units at 37,47: 2 army                       # First Army on the Saar
+  units at 37,49: 2 army                       # Seventh Army on the upper Rhine
+  units at 34,43: 2 army                       # Army Group C's northern wing
+  units in Berlin: 2 army, 2 fighter           # the reserve, and Luftflotte 1
+  units in Breslau: 2 bomber, fighter          # Luftflotte 4 and its Stukas
+  units in Königsberg: bomber
+  units in Cologne: 2 army, 2 fighter          # Luftflotte 2
+  units in Kiel: battleship, destroyer         # Schleswig-Holstein's squadron in the Baltic
+  units in Wilhelmshaven: battleship, 2 submarine # the pocket battleships and U-boats
+  units at 7,26: submarine                     # a U-boat already at sea, west of Scotland
+  units at 46,36: transport
+
+# Germany's partner, uneasy with Britain and France. Albania has been Italian since April.
+power Italy
+  leader: Benito Mussolini
+  title: Duce
+  colour: green
+  ai: Naval
+  stores: gold 40, steel 25, oil 40
+  city Rome 47,64 capital
+  city Milan 40,56 with Industry
+  city Naples 51,67
+  city Venice 46,56
+  city Palermo 48,73
+  city Tirana 61,66
+  base Taranto 56,67 shipyard
+  base La Spezia 41,59 shipyard
+  base Cagliari 40,70
+  mine steel 37,56 Cogne
+  mine steel 47,62 Terni
+  mine oil 62,67 Devoll, Albania
+  units at 37,58: 3 army                       # First and Fourth Armies on the French border
+  units at 48,55: 2 army, artillery            # Second Army facing Yugoslavia
+  units at 62,68: 2 army, tank                 # the troops in Albania
+  units in Rome: 2 army, tank, fighter
+  units in Milan: 2 fighter, bomber            # the Regia Aeronautica
+  units in Palermo: 2 army, bomber
+  units in Taranto: 2 battleship, destroyer    # the battle fleet
+  units in La Spezia: 2 submarine, destroyer
+  units at 59,71: destroyer, submarine         # in the Ionian Sea
+  units at 59,65: transport                    # supplying Albania
+
+# The strongest fleet, a small army, and bases at both ends of the Mediterranean.
+power United Kingdom
+  leader: Neville Chamberlain
+  title: Prime Minister
+  colour: red
+  ai: Naval
+  stores: gold 80, steel 30, oil 90
+  city London 21,43 capital with Industry, Watchtower # radar on the coast
+  city Birmingham 18,41 with Industry
+  city Liverpool 16,38
+  city Newcastle 18,35
+  city Glasgow 13,33
+  city Belfast 10,36
+  base Scapa Flow 15,26 shipyard
+  base Portsmouth 19,44 shipyard
+  base Gibraltar 11,76 shipyard
+  base Malta 50,77 shipyard with Fortify
+  mine steel 19,39 Midlands
+  mine steel 15,42 South Wales
+  mine oil 15,33 West Lothian shale oil
+  units at 27,45: 2 army, tank                 # the British Expeditionary Force, on the Belgian border
+  units at London: 2 army
+  units in London: army, tank, 3 fighter       # Fighter Command
+  units in Birmingham: 2 army, 2 bomber        # Bomber Command
+  units in Newcastle: fighter, army
+  units in Glasgow: army
+  units in Scapa Flow: 2 battleship, destroyer # the Home Fleet
+  units in Portsmouth: 2 destroyer, transport
+  units at 13,26: carrier, destroyer           # HMS Ark Royal, hunting U-boats
+  units at 27,40: destroyer                    # the North Sea convoys
+  units in Gibraltar: battleship, destroyer    # Force H's forerunners
+  units at Malta: army, artillery              # the island's garrison
+  units in Malta: submarine, destroyer, army   # the Mediterranean Fleet
+
+# A large army behind the Maginot Line, a modern fleet, and North Africa.
+power France
+  leader: Édouard Daladier
+  title: Premier
+  colour: blue
+  ai: Defensive
+  stores: gold 60, steel 30, oil 50
+  city Paris 26,49 capital with Industry
+  city Lille 28,45
+  city Lyon 31,56
+  city Marseille 32,61
+  city Bordeaux 20,58
+  city Algiers 28,76
+  city Tunis 42,76
+  base Metz 34,48 with Fortify                 # the Maginot Line
+  base Brest 13,50 shipyard
+  base Toulon 33,61 shipyard
+  mine steel 33,48 Lorraine
+  mine steel 30,53 Le Creusot
+  mine oil 37,48 Pechelbronn
+  units at Metz: 2 army, artillery             # Third Army in the Maginot forts
+  units at 36,50: 2 army, artillery            # Fifth Army in Alsace
+  units at 32,47: 2 army, tank                 # Second Army before Sedan
+  units at 26,45: 2 army, tank                 # Seventh Army in Flanders
+  units at 34,57: 2 army                       # the Army of the Alps
+  units in Paris: 2 army, tank, 2 fighter      # the general reserve
+  units in Lyon: fighter, bomber               # the Armee de l'Air
+  units in Marseille: army
+  units in Algiers: 2 army
+  units in Tunis: 2 army
+  units in Brest: battleship, destroyer        # the Force de Raid
+  units in Toulon: battleship, destroyer, submarine
+
+# Vast and slow to move. Bound to Germany by a pact that wears thin (see the feelings below).
+power USSR
+  leader: Joseph Stalin
+  title: General Secretary
+  colour: yellow
+  ai: Buildup
+  stores: gold 30, steel 30, oil 40
+  city Moscow 97,33 capital with Industry
+  city Leningrad 82,24 with Industry
+  city Kiev 83,45
+  city Minsk 77,38
+  city Smolensk 86,36
+  city Kharkov 94,46
+  city Odessa 83,54
+  city Rostov 101,52
+  city Stalingrad 111,49
+  city Gorky 110,32
+  city Tbilisi 111,65
+  city Baku 119,68                             # really 49.9 E, just off the map; drawn on its edge
+  base Kronstadt 81,23 shipyard
+  base Sevastopol 89,58 shipyard
+  mine steel 98,50 Donbas
+  mine steel 88,51 Krivoy Rog
+  mine steel 97,37 Tula
+  mine oil 118,68 Baku oilfield
+  mine oil 111,61 Grozny West
+  units at 75,38: 2 army, tank                 # the Belorussian Front
+  units at 77,36: 2 army, artillery
+  units at 75,46: 2 army, tank                 # the Ukrainian Front
+  units at 77,48: 2 army, artillery
+  units at 80,21: 2 army                       # the Leningrad district, facing Finland
+  units in Moscow: 3 army, tank, 2 fighter, bomber
+  units in Leningrad: 2 army, artillery, fighter
+  units in Kiev: 2 army, tank, fighter, bomber
+  units in Tbilisi: 2 army
+  units in Kronstadt: battleship, submarine    # the Baltic Fleet
+  units in Sevastopol: battleship, destroyer, submarine # the Black Sea Fleet
+
+# Attacked from three sides, with allies who are far away. The hardest power to play.
+power Poland
+  leader: Ignacy Mościcki
+  title: President
+  colour: pink
+  ai: Defensive
+  stores: gold 40, steel 20, oil 15
+  city Warsaw 64,41 capital with Industry, Fortify
+  city Kraków 61,46
+  city Łódź 60,42
+  city Poznań 55,41
+  city Lwów 70,46
+  city Wilno 72,36
+  base Gdynia 58,36 shipyard
+  mine steel 60,45 Katowice
+  mine oil 68,48 Boryslaw
+  units at Warsaw: 2 army, artillery           # the Prusy reserve
+  units at Poznań: 3 army                      # the Poznan Army
+  units at 59,39: 2 army                       # the Pomorze Army in the Corridor
+  units at 63,39: 2 army, artillery            # the Modlin Army
+  units at Łódź: 2 army, artillery             # the Lodz Army
+  units at Kraków: 2 army, tank                # the Krakow Army
+  units in Warsaw: 2 army, tank, 2 fighter     # the Pursuit Brigade
+  units in Kraków: army
+  units in Łódź: army
+  units in Lwów: 2 army
+  units in Wilno: army
+  units in Gdynia: army, destroyer, submarine
+
+# The neutral countries: grey, they defend their cities, never attack, and can be taken.
+neutral Spain
+  city Madrid 14,68 garrison 3 army, artillery
+neutral Portugal
+  city Lisbon 3,71 garrison 2 army
+neutral Ireland
+  city Dublin 9,39 garrison 2 army
+neutral Switzerland
+  city Bern 36,53 garrison 3 army, artillery
+neutral Sweden
+  city Stockholm 58,25 garrison 3 army, artillery
+neutral Norway
+  city Oslo 43,24 garrison 2 army
+neutral Denmark
+  city Copenhagen 46,33 garrison army
+neutral Low Countries
+  city Amsterdam 31,41 garrison 2 army
+  city Brussels 30,44 garrison 2 army, artillery
+neutral Finland
+  city Helsinki 71,23 garrison 3 army, artillery
+neutral Baltic States
+  city Tallinn 72,25 garrison army
+  city Riga 70,31 garrison army
+  city Kaunas 69,35 garrison army
+neutral Romania
+  city Bucharest 74,58 garrison 3 army, artillery
+neutral Hungary
+  city Budapest 60,52 garrison 2 army, tank
+neutral Yugoslavia
+  city Belgrade 62,58 garrison 3 army
+neutral Greece
+  city Athens 69,73 garrison 3 army
+neutral Bulgaria
+  city Sofia 68,62 garrison 2 army
+neutral Turkey
+  city Ankara 87,68 garrison 3 army, artillery
+
+# From 50 up a power is on the other's side and will not attack it; below 50 it is hostile, the more so nearer 0.
+feelings:
+  # Germany invades Poland
+  Germany <-> Poland 5
+
+  # Britain and France honour their guarantee, and declare war on the 3rd of September
+  United Kingdom -> Germany 20
+  France -> Germany 20
+  Germany -> United Kingdom 25
+  Germany -> France 25
+  United Kingdom <-> France 90
+  United Kingdom <-> Poland 90
+  France <-> Poland 90
+
+  # The Axis; Italy is not yet in the war, but it is no friend of the Allies, and below 50 is hostile
+  Germany <-> Italy 80
+  Italy <-> United Kingdom 45
+  Italy <-> France 45
+
+  # The pact of the 23rd of August: 5 above the line, and wearing thin. While Poland fights on, the enemy they share
+  # draws them together again by 1 every 3 rounds, so a drift slower than that would never break it. As it is, Germany
+  # turns on the USSR about 30 rounds in, sooner if Poland is out of the war early. The Soviet side cools more slowly,
+  # so that it is Germany that breaks the pact.
+  Germany -> USSR 55 drift -1/2
+  USSR -> Germany 55 drift -1/3
+  USSR <-> Poland 25
+
+  # Wary, not at each other's throats. Kept well above 30: two powers both below 30 towards a third grow friendlier, and
+  # Germany and the USSR must not find a second common enemy in the west.
+  USSR <-> United Kingdom 40
+  USSR <-> France 40
+
+  # The neutral countries a power means to take: below 50, the computer may attack them. Any neutral not named here
+  # is left at 50 and nobody attacks it unasked.
+  Germany -> Norway 40
+  Germany -> Denmark 35
+  Germany -> Low Countries 35
+  Germany -> Yugoslavia 45
+  Germany -> Switzerland 60
+  Germany -> Sweden 60
+  USSR -> Finland 40
+  USSR -> Baltic States 40
+  Italy -> Greece 45
+
+  default 40                        # the pairs not listed: Italy with Poland and with the USSR
+# written by tools/make_wwii_europe.py 2a306f6c8fc126c6

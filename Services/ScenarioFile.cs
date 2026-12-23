@@ -199,6 +199,10 @@ namespace EmpireGame
         /// <summary>The shipped scenarios, beside the exe (Empire.csproj copies the Scenarios folder, as it does Resources).</summary>
         public static string Folder => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Scenarios");
 
+        /// <summary>The shipped WWII Europe scenario's file (the plan's Part 4), for the playthrough, the previews and the
+        /// self-test. Made by tools/make_wwii_europe.py.</summary>
+        public const string WwiiEurope = "WWII-Europe-1939.scene";
+
         /// <summary>The letters a map uses when the file has no "legend:" line.</summary>
         public const string DefaultLegend = "~ sea  . plains  , land  f forest  h hills  ^ mountains";
 

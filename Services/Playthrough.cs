@@ -38,6 +38,8 @@ namespace EmpireGame
             public readonly StringBuilder Text = new StringBuilder();
             public readonly Dictionary<string, Finding> Findings = new Dictionary<string, Finding>();
             public readonly List<string> Messages = new List<string>();
+            /// <summary>A scenario game's history, by country: wars, pacts and betrayals, and places changing hands.</summary>
+            public readonly List<string> Chronicle = new List<string>();
             public readonly Dictionary<string, int> Tally = new Dictionary<string, int>();
             public readonly Dictionary<Unit, (TilePosition At, string When)> LastSeen = new Dictionary<Unit, (TilePosition, string)>();
             // Each neutral's life (its cities' and units') and whether every power felt 50 or more towards it, as of the
@@ -65,7 +67,10 @@ namespace EmpireGame
             // none, so this is the one place a whole game is played with them. Game 9 is the
             // shipped Example.scene (the plan's Part 3), every power played by the computer:
             // the one whole game on a map that is not square, with fixed holdings, units kept
-            // in cities from the start, granted upgrades and kept city names.
+            // in cities from the start, granted upgrades and kept city names. Game 10 is the shipped
+            // WWII Europe scenario (Part 4) for 200 rounds: the largest map and the most units any game
+            // here has, sixteen neutrals, and a pact set to wear out, so it also says who went to war
+            // with whom, which places changed hands and how long a round takes.
             var cases = new (MapType Map, int Size, int Opponents, int Seed, Difficulty Level, bool NoUpkeep, int Neutrals, string? Scenario)[]
             {
                 (MapType.Continents, 50, 3, 1001, Difficulty.Normal, false, 0, null),
@@ -77,6 +82,7 @@ namespace EmpireGame
                 (MapType.Pangea, 50, 3, 1002, Difficulty.Normal, true, 0, null),
                 (MapType.Continents, 50, 3, 1001, Difficulty.Normal, false, 4, null),
                 (MapType.Continents, 0, 0, 1009, Difficulty.Normal, false, 0, "Example.scene"),
+                (MapType.Continents, 0, 0, 1010, Difficulty.Normal, false, 0, ScenarioFile.WwiiEurope),
             };
 
             int number = 0;
@@ -91,7 +97,7 @@ namespace EmpireGame
                 };
                 Upkeep.Suspended = one.NoUpkeep;
                 GameLog log;
-                try { log = Play(settings, 400, one.Neutrals); }
+                try { log = Play(settings, one.Scenario == ScenarioFile.WwiiEurope ? 200 : 400, one.Neutrals); }
                 finally { Upkeep.Suspended = false; }
                 string kind = one.Scenario == null ? one.Map.ToString() : "Scenario";
                 File.WriteAllText(Path.Combine(folder, $"game{number}_{kind}.txt"), log.Text.ToString());
@@ -103,6 +109,7 @@ namespace EmpireGame
                       + (one.Neutrals > 0 ? $"  ** {one.Neutrals} NEUTRALS **" : ""));
                 summary.AppendLine("  " + string.Join("  ", log.Tally.OrderBy(t => t.Key).Select(t => $"{t.Key}: {t.Value}")));
                 summary.AppendLine(log.Text.ToString().Split('\n').LastOrDefault(l => l.StartsWith("RESULT")) ?? "RESULT: (none)");
+                foreach (string line in log.Chronicle) summary.AppendLine("  " + line);
                 if (log.Findings.Count == 0) summary.AppendLine("  no anomalies");
                 foreach (Finding finding in log.Findings.Values.OrderBy(f => f.FirstRound))
                     summary.AppendLine($"  [{finding.Count,5}x, first round {finding.FirstRound,3}] {finding.Text}\n           e.g. {finding.Example}");
@@ -132,6 +139,12 @@ namespace EmpireGame
             var scenarioPlaces = game.KeepCityNames
                 ? game.Players.SelectMany(p => p.Structures).Where(s => s is City || s is Base).ToDictionary(s => s, s => (Name: s.GetName(), Owner: s.OwnerId))
                 : null;
+            var holder = scenarioPlaces?.ToDictionary(pair => pair.Key, pair => pair.Value.Owner);
+            if (scenarioPlaces != null)
+                foreach (Player p in game.Players.Where(p => !p.IsNeutral)) log.Text.AppendLine(Books(game, p));
+            var thinking = new System.Diagnostics.Stopwatch();
+            double slowest = 0;
+            int slowestRound = 0;
 
             string result = null;
             try
@@ -142,6 +155,7 @@ namespace EmpireGame
                     // when it wraps back to the first seat. A neutral has no seat: NextTurn steps
                     // over it, so counting it would play part of the next round as well.
                     int seats = game.Players.Count(p => !p.IsNeutral);
+                    double before = thinking.Elapsed.TotalMilliseconds;
                     for (int seat = 0; seat < seats; seat++)
                     {
                         Player player = game.CurrentPlayer;
@@ -150,13 +164,21 @@ namespace EmpireGame
                         if (alive)
                         {
                             if (!player.IsAI) HumanOnly(game, player, log, random);
+                            thinking.Start();
                             brain.ExecuteAITurn(player);
+                            thinking.Stop();
                             if (!player.IsAI) RunOrders(game, log);
                         }
                         Drain(game, log, player);
                         Audit(game, log, $"after {player.Name}'s turn");
+                        // After every turn, not every round: a place can fall and be retaken within one
+                        if (holder != null) ChronicleCaptures(game, log, holder);
+                        thinking.Start();
                         game.NextTurn();
+                        thinking.Stop();
                     }
+                    double took = thinking.Elapsed.TotalMilliseconds - before;   // the turns themselves, not this audit
+                    if (took > slowest) (slowest, slowestRound) = (took, log.Round);
                     Drain(game, log, human);
                     Audit(game, log, "after the round's mechanics");
 
@@ -198,9 +220,42 @@ namespace EmpireGame
             int shielded = game.Players.Sum(p => p.Structures.Count(s => s.HasMissileDefence));
             if (shielded > 0) log.Count("structures with Missile Defence at the end", shielded);
             if (scenarioPlaces != null)
+            {
+                int played = Math.Min(log.Round, mostRounds);
+                string time = $"time: {thinking.Elapsed.TotalMilliseconds / Math.Max(1, played):0} ms a round for every power's turn, the slowest {slowest:0} ms in round {slowestRound}";
+                log.Text.AppendLine(time);
+                log.Chronicle.Add(time);
                 log.Count("scenario cities and bases in other hands at the end", scenarioPlaces.Count(pair => pair.Key.OwnerId != pair.Value.Owner));
+            }
             log.Text.AppendLine(result ?? $"RESULT: not over after {mostRounds} rounds. " + Standing(game, mostRounds));
             return log;
+        }
+
+        // A power's books on the first round of a scenario: what it earns and what its army costs, so an author can see an
+        // order of battle its cities cannot keep
+        private static string Books(Game game, Player player)
+        {
+            Upkeep.Report bill = Upkeep.Assess(player);
+            var income = player.GetResourceIncome(game.Map);
+            double Of(ResourceType type) => income.TryGetValue(type, out double amount) ? amount : 0;
+            return $"{player.Country} at the start: {player.Units.Count} units; gold +{Of(ResourceType.Gold):0.#} -{bill.Gold:0.#} (has {player.Gold}), "
+                 + $"oil +{Of(ResourceType.Oil):0.#} -{bill.Oil:0.#} (has {player.Oil}), steel +{Of(ResourceType.Steel):0.#}, "
+                 + $"mines not connected: {player.Structures.OfType<Mine>().Count(m => !m.IsConnected)}";
+        }
+
+        // Which of a scenario's cities and bases have changed hands since the last turn
+        private static void ChronicleCaptures(Game game, GameLog log, Dictionary<Structure, int> holder)
+        {
+            string Country(int id) => game.Players.FirstOrDefault(p => p.PlayerId == id)?.Country is { Length: > 0 } country ? country : game.Players.FirstOrDefault(p => p.PlayerId == id)?.Name ?? "nobody";
+            foreach (Structure place in holder.Keys.ToList())
+            {
+                int was = holder[place];
+                if (place.OwnerId == was) continue;
+                bool neutral = game.IsNeutralOwner(was);
+                log.Chronicle.Add($"round {log.Round,3}: {Country(place.OwnerId)} takes {place.GetName()} from {(neutral ? "neutral " : "")}{Country(was)}");
+                if (neutral) log.Count("neutral places taken, by anyone");
+                holder[place] = place.OwnerId;
+            }
         }
 
         // Every directed feeling, "Hannibal: 34/12/-" style rows, so a game's diplomacy can be read after it
@@ -375,6 +430,18 @@ namespace EmpireGame
             log.Count("wars declared", game.News.Count(e => e.Kind == NewsKind.WarDeclared));
             log.Count("pacts signed", game.News.Count(e => e.Kind == NewsKind.PactSigned));
             log.Count("betrayals", game.News.Count(e => e.Kind == NewsKind.Betrayal));
+            if (game.KeepCityNames)
+                foreach (NewsEvent e in game.News.Where(e => e.Kind is NewsKind.WarDeclared or NewsKind.PactSigned or NewsKind.Betrayal or NewsKind.PlayerEliminated))
+                {
+                    string Side(int id) => game.Players.FirstOrDefault(p => p.PlayerId == id) is not Player p ? "nobody" : p.Country.Length > 0 ? p.Country : p.Name;
+                    log.Chronicle.Add($"round {log.Round,3}: " + e.Kind switch
+                    {
+                        NewsKind.WarDeclared => $"{Side(e.ActorId)} declares war on {Side(e.SubjectId)}",
+                        NewsKind.PactSigned => $"{Side(e.ActorId)} and {Side(e.SubjectId)} sign a pact",
+                        NewsKind.Betrayal => $"{Side(e.ActorId)} breaks its pact with {Side(e.SubjectId)}",
+                        _ => $"{Side(e.SubjectId)} is out of the war"
+                    });
+                }
             foreach (NewsEvent e in game.News.Where(e => e.Kind is NewsKind.WarDeclared or NewsKind.PactSigned or NewsKind.Betrayal))
                 log.Messages.Add($"[round {log.Round}] (feelings) {e.Kind}: {game.Players.FirstOrDefault(p => p.PlayerId == e.ActorId)?.Name} / "
                                  + $"{game.Players.FirstOrDefault(p => p.PlayerId == e.SubjectId)?.Name}");
@@ -632,7 +699,10 @@ namespace EmpireGame
                     {
                         // Tell apart the cases a spy explains (it walks among the enemy) from the ones nothing explains
                         var owners = ground.GroupBy(u => u.OwnerId).ToList();
-                        bool spyExplains = owners.Count(g => g.Any(u => !(u is Spy))) <= 1;
+                        // Two allies may share a square, and a third power's spy may walk in among them (the WWII game's
+                        // Soviet spy between a German army and Italian guns)
+                        var openly = owners.Where(g => g.Any(u => !(u is Spy))).Select(g => g.Key).ToList();
+                        bool spyExplains = openly.All(a => openly.All(b => a == b || Relations.Allied(game, a, b)));
                         string who = string.Join(", ", ground.Select(u => $"{u.GetName()} of player {u.OwnerId}"));
                         Flag(spyExplains ? "A spy shares a tile with another player's units (is that meant?)"
                                          : "Units of two players, neither side all spies, stand on one tile", $"({x},{y}): {who}");
