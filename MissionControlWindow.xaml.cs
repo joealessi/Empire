@@ -106,8 +106,8 @@ namespace EmpireGame
             var icon = new Image
             {
                 Width = 40, Height = 40, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Top,
-                Source = Art.IsPixel && PixelArt.Unit(satellite.GetType().Name, satellite.OwnerId) is BitmapSource pixel
-                    ? pixel : MapRenderer.GetIconSource(satellite.GetType().Name, false, satellite.OwnerId)
+                Source = Art.IsPixel && PixelArt.Unit(satellite.GetType().Name, MapRenderer.Paint(game.Players, satellite.OwnerId)) is BitmapSource pixel
+                    ? pixel : MapRenderer.GetIconSource(satellite.GetType().Name, false, MapRenderer.Paint(game.Players, satellite.OwnerId))
             };
             Art.ApplyScaling(icon);
             grid.Children.Add(icon);

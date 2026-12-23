@@ -22,6 +22,11 @@ namespace EmpireGame
         // through from the choices the form opened with; otherwise every new game would save it back to the default
         private readonly bool ennTelevision;
 
+        // The scenario chosen with the Scenario button (the plan's Part 3), or null for a random map. scenarioPath is set
+        // even when the file has errors, so the form can show them; scenario is set only when it can be played.
+        private string? scenarioPath;
+        private Scenario? scenario;
+
         /// <summary>The form as the player left it last time (StartChoices), or with the defaults.</summary>
         public StartGameForm() : this(StartChoices.Load(), StartChoices.DefaultPath)
         {
@@ -117,6 +122,10 @@ namespace EmpireGame
             }
             UpdateAIPersonalityVisibility();
             UpdateAIPersonalityAvailability();
+
+            // The scenario last played, if its file is still there; a file that has gone leaves a random map
+            if (!string.IsNullOrWhiteSpace(choices.Scenario) && System.IO.File.Exists(choices.Scenario))
+                LoadScenario(choices.Scenario, choices.ScenarioPower);
         }
 
         /// <summary>What the controls show now, as it would be remembered.</summary>
@@ -141,8 +150,141 @@ namespace EmpireGame
                 EnnTelevision = ennTelevision,
                 // Every place, shown or not, so raising the number of opponents next time brings back who was there
                 Opponent = aiPersonalityComboBoxes
-                    .Select(combo => ((combo.SelectedItem as ComboBoxItem)?.Tag as AIPersonality)?.Name).ToList()
+                    .Select(combo => ((combo.SelectedItem as ComboBoxItem)?.Tag as AIPersonality)?.Name).ToList(),
+                Scenario = scenarioPath,
+                ScenarioPower = scenarioPath == null ? null : ChosenPower
             };
+        }
+
+        // ───────────────────────── scenarios ─────────────────────────
+
+        /// <summary>The power picked in the list, by its name in the file.</summary>
+        internal string? ChosenPower => (PowerList.SelectedItem as ListBoxItem)?.Tag as string;
+
+        /// <summary>The errors in the scenario last chosen, each with its line; empty when it can be played.</summary>
+        internal List<ScenarioError> ScenarioErrors { get; private set; } = new List<ScenarioError>();
+
+        private void ScenarioButton_Click(object sender, RoutedEventArgs e)
+        {
+            // The shipped scenarios first (Scenarios beside the exe), or wherever the last one came from
+            string? folder = scenarioPath != null ? System.IO.Path.GetDirectoryName(scenarioPath) : ScenarioFile.Folder;
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Choose a Scenario",
+                Filter = ScenarioFile.FileFilter,
+                InitialDirectory = System.IO.Directory.Exists(folder) ? folder : AppDomain.CurrentDomain.BaseDirectory
+            };
+            if (dialog.ShowDialog(this) == true)
+                LoadScenario(dialog.FileName, null);
+        }
+
+        private void RandomMapButton_Click(object sender, RoutedEventArgs e) => ClearScenario();
+
+        /// <summary>
+        /// Reads a scenario file and shows it: its name, its description and its powers to play as, or every error in it
+        /// with its line. Separate from the Scenario button so the preview stills and the self-test can show one without
+        /// a file dialog. While a scenario is shown, the choices it makes for itself (the map, the opponents, the
+        /// commander's name and stores) are greyed out; difficulty, zoom, animation and art style still apply. The seed
+        /// stays open only when the file starts a power at random, because then it decides where.
+        /// </summary>
+        internal void LoadScenario(string path, string? power)
+        {
+            scenarioPath = path;
+            var (loaded, errors) = ScenarioFile.Load(path);
+            scenario = loaded;
+            ScenarioErrors = errors;
+
+            ScenarioPanel.Visibility = Visibility.Visible;
+            AIPersonalitiesPanel.Visibility = Visibility.Collapsed;
+            foreach (Control control in new Control[] { CommanderNameTextBox, MapTypeCombo, MapSizeCombo, ResourcesCombo, OpponentsCombo,
+                                                         StartingGoldTextBox, StartingSteelTextBox, StartingOilTextBox })
+                Available(control, false);
+            bool seeded = loaded != null && loaded.Powers.Any(p => p.RandomStart);
+            Available(SeedTextBox, seeded);
+            SeedHintText.Text = seeded ? "for the random starts" : "the map is the file's";
+
+            PowerList.Items.Clear();
+            ScenarioErrorList.Items.Clear();
+            if (loaded == null)
+            {
+                ScenarioTitleText.Text = System.IO.Path.GetFileName(path);
+                ScenarioDescriptionText.Text = $"{errors.Count} problem{(errors.Count == 1 ? "" : "s")} found in this file.";
+                foreach (ScenarioError error in errors)
+                    ScenarioErrorList.Items.Add(new ListBoxItem { Content = new TextBlock { Text = error.ToString(), TextWrapping = TextWrapping.Wrap } });
+                ScenarioErrorsLabel.Visibility = ScenarioErrorList.Visibility = Visibility.Visible;
+                PlayAsLabel.Visibility = PowerList.Visibility = Visibility.Collapsed;
+                StartButton.IsEnabled = false;
+                return;
+            }
+
+            ScenarioErrorsLabel.Visibility = ScenarioErrorList.Visibility = Visibility.Collapsed;
+            PlayAsLabel.Visibility = PowerList.Visibility = Visibility.Visible;
+            StartButton.IsEnabled = true;
+            ScenarioTitleText.Text = loaded.Name;
+            ScenarioDescriptionText.Text = loaded.Description;
+            Dictionary<ScenarioPower, int> colours = loaded.Colours();
+            foreach (ScenarioPower each in loaded.Powers)
+                PowerList.Items.Add(PowerRow(loaded, each, colours[each]));
+            ScenarioPower chosen = loaded.Power(power) ?? loaded.Powers[0];
+            PowerList.SelectedIndex = loaded.Powers.IndexOf(chosen);
+        }
+
+        // A power to play as: its colour and country, its leader with their title and how the computer plays it, and
+        // whose side it starts on (both feelings 50 or more: an alliance, as the Diplomacy window will show it)
+        private static ListBoxItem PowerRow(Scenario loaded, ScenarioPower power, int colour)
+        {
+            string leader = string.Join(" ", new[] { power.Title, power.Leader }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            var allies = loaded.Powers.Where(o => o != power && loaded.Feeling(power.Name, o.Name) >= Relations.Friendly
+                                                  && loaded.Feeling(o.Name, power.Name) >= Relations.Friendly).Select(o => o.Name).ToList();
+            string details = string.Join(" · ", new[]
+            {
+                leader.Length > 0 ? leader : null,
+                power.Style.ToString(),
+                power.RandomStart ? "starts at random" : null
+            }.Where(s => s != null));
+
+            var text = new StackPanel();
+            text.Children.Add(new TextBlock { Text = power.Name, FontSize = 14, FontWeight = FontWeights.Bold, Foreground = System.Windows.Media.Brushes.White });
+            text.Children.Add(new TextBlock { Text = details, FontSize = 12, Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC8, 0xD3, 0xE2)), TextWrapping = TextWrapping.Wrap });
+            text.Children.Add(new TextBlock
+            {
+                Text = allies.Count > 0 ? "Allied with " + string.Join(", ", allies) : "No allies at the start",
+                FontSize = 12, Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xAA, 0xB6, 0xC6)), TextWrapping = TextWrapping.Wrap
+            });
+            var row = new Grid { Margin = new Thickness(2, 3, 2, 3) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.Children.Add(new Border
+            {
+                Width = 14, Height = 14, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 3, 10, 0), VerticalAlignment = VerticalAlignment.Top,
+                Background = new System.Windows.Media.SolidColorBrush(MapRenderer.PlayerColor(colour))
+            });
+            Grid.SetColumn(text, 1);
+            row.Children.Add(text);
+            return new ListBoxItem { Content = row, Tag = power.Name };
+        }
+
+        // The theme draws a disabled box the same as an enabled one, so a choice the scenario makes for itself is faded too
+        private static void Available(Control control, bool on)
+        {
+            control.IsEnabled = on;
+            control.Opacity = on ? 1 : 0.4;
+        }
+
+        /// <summary>Back to a random map: the scenario is forgotten and the form's own choices come back.</summary>
+        internal void ClearScenario()
+        {
+            scenarioPath = null;
+            scenario = null;
+            ScenarioErrors = new List<ScenarioError>();
+            ScenarioPanel.Visibility = Visibility.Collapsed;
+            AIPersonalitiesPanel.Visibility = Visibility.Visible;
+            foreach (Control control in new Control[] { CommanderNameTextBox, MapTypeCombo, MapSizeCombo, ResourcesCombo, OpponentsCombo,
+                                                         StartingGoldTextBox, StartingSteelTextBox, StartingOilTextBox, SeedTextBox })
+                Available(control, true);
+            SeedHintText.Text = "blank for a random map";
+            StartButton.IsEnabled = true;
+            UpdateAIPersonalityVisibility();
         }
 
         private ArtStyle ChosenArtStyle => Art.FromNumber(ArtStyleCombo.SelectedIndex);
@@ -375,6 +517,12 @@ namespace EmpireGame
 
         private void StartButton_Click(object sender, RoutedEventArgs e)
         {
+            if (scenarioPath != null)
+            {
+                StartScenario();
+                return;
+            }
+
             // Validate commander name
             if (string.IsNullOrWhiteSpace(CommanderNameTextBox.Text))
             {
@@ -437,6 +585,34 @@ namespace EmpireGame
             DialogResult = true;
             Close();
         }
+        // A scenario game: the file decides the map, the powers and their stores, so only what still applies is read from
+        // the form, and the commander's name and stores (greyed out) are not checked
+        private void StartScenario()
+        {
+            if (scenario == null) return;   // a file with errors: the button is greyed out, this is only a guard
+            int seed = 0;
+            string seedText = SeedTextBox.Text.Trim();
+            if (SeedTextBox.IsEnabled && seedText.Length > 0 && (!int.TryParse(seedText, out seed) || seed <= 0))
+            {
+                MessageBox.Show("The map seed must be a whole number from 1 to 2147483647, or blank for a random one.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            Settings = new GameSettings
+            {
+                ScenarioPath = scenarioPath,
+                ScenarioPower = ChosenPower ?? scenario.Powers[0].Name,
+                Difficulty = (Difficulty)DifficultyCombo.SelectedIndex,
+                InitialTileSize = TagOf(TileSizeCombo, new StartChoices().TileSize),
+                AnimationDelay = TagOf(AnimationSpeedCombo, new StartChoices().AnimationDelay),
+                Seed = SeedTextBox.IsEnabled ? seed : 0
+            };
+            Art.Current = ChosenArtStyle;
+            if (choicesPath != null)
+                CurrentChoices().Save(choicesPath);
+            DialogResult = true;
+            Close();
+        }
+
         private void LoadSavedButton_Click(object sender, RoutedEventArgs e)
         {
             var dialog = new Microsoft.Win32.OpenFileDialog

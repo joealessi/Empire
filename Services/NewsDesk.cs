@@ -244,22 +244,29 @@ public static class NewsDesk
         return bases == 0 ? c : cities == 0 ? b : $"{c} and {b}";
     }
 
-    /// <summary>The first thing on the ticker in a new game.</summary>
-    public static string Welcome(string commanderName) =>
-        $"Welcome Emperor {(string.IsNullOrWhiteSpace(commanderName) ? "Commander" : commanderName.Trim())}, your future is in your hands. This is ENN.";
+    /// <summary>The first thing on the ticker in a new game. A scenario's power is welcomed by its own title
+    /// ("Welcome Prime Minister Neville Chamberlain"), or by name alone when the file gives it none.</summary>
+    public static string Welcome(string commanderName, string title = "Emperor")
+    {
+        string name = string.IsNullOrWhiteSpace(commanderName) ? "Commander" : commanderName.Trim();
+        return $"Welcome {(string.IsNullOrWhiteSpace(title) ? name : $"{title.Trim()} {name}")}, your future is in your hands. This is ENN.";
+    }
 
     private static string Pick(string[] lines, Random random) => lines[random.Next(lines.Length)];
 
     /// <summary>
     /// How ENN names a power: "Emperor Alessi", the player and the computer's powers alike, as the user asked.
-    /// "Emperor Commander" for a player who kept the default name, as the welcome says it. A neutral country is its
-    /// name alone ("Norway"): it has no ruler in the game, and needs no title.
+    /// "Emperor Commander" for a player who kept the default name, as the welcome says it. A scenario's power goes by
+    /// its own title instead (Player.Title, the plan's Part 3: "Fuhrer Adolf Hitler"), or by its name alone when the
+    /// file gave it no leader and no title. A neutral country is its name alone ("Norway"): it has no ruler in the
+    /// game, and needs no title.
     /// </summary>
     public static string Name(Game game, int playerId)
     {
         Player player = game.Players.FirstOrDefault(p => p.PlayerId == playerId);
         if (player == null) return "an unknown power";
-        return player.IsNeutral ? player.Name : $"Emperor {player.Name}";
+        if (player.IsNeutral || string.IsNullOrWhiteSpace(player.Title)) return player.Name;
+        return $"{player.Title} {player.Name}";
     }
 
     private static bool IsNeutral(Game game, int playerId) => game.Players.FirstOrDefault(p => p.PlayerId == playerId)?.IsNeutral == true;

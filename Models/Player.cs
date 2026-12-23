@@ -34,6 +34,27 @@ public class Player
     /// </summary>
     public bool IsNeutral { get; set; }
 
+    /// <summary>
+    /// What ENN calls this power's ruler, before its name (NewsDesk.Name): "Emperor" in every random game, as the user
+    /// asked, and whatever a scenario's "title:" line says (the plan's Part 3: historical leaders with real titles, so
+    /// "Prime Minister Neville Chamberlain"). Empty for a scenario power with neither leader nor title, which ENN names
+    /// by its country alone. A plain string, so the save keeps it by reflection; a save from before titles has none in
+    /// it and keeps this default.
+    /// </summary>
+    public string Title { get; set; } = "Emperor";
+
+    /// <summary>The country a scenario power is ("United Kingdom"), when <see cref="Name"/> is its leader's; empty in a
+    /// random game, where a power is only its commander. The Diplomacy window and the start form show it.</summary>
+    public string Country { get; set; } = "";
+
+    /// <summary>
+    /// Which of the eight colours this power is drawn in (MapRenderer.Paint), or -1 for the colour of its place in the
+    /// list, as random games have always done. A scenario sets it from its "colour:" line, because the human's choice
+    /// of power moves that power to place 0: without this the power a file calls red would be blue whenever the human
+    /// took it. An int, not an int?, because the save keeps only plain values by reflection.
+    /// </summary>
+    public int Colour { get; set; } = -1;
+
     // Player-wide military upgrades (bought with populace at a city/base).
     public int ArmyHealthBonus { get; set; }
     public int TankHealthBonus { get; set; }

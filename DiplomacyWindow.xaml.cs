@@ -81,11 +81,14 @@ namespace EmpireGame
             heading.Children.Add(new Border
             {
                 Width = 14, Height = 14, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 8, 0),
-                Background = new SolidColorBrush(MapRenderer.PlayerColor(other.PlayerId)), VerticalAlignment = VerticalAlignment.Center
+                Background = new SolidColorBrush(MapRenderer.PlayerColor(game, other.PlayerId)), VerticalAlignment = VerticalAlignment.Center
             });
             heading.Children.Add(new TextBlock
             {
-                Text = NewsDesk.Name(game, other.PlayerId), FontSize = 15, FontWeight = FontWeights.Bold,
+                // A scenario power's country before its leader ("Germany: Fuhrer Adolf Hitler"); a random game's powers have
+                // no country, only a commander
+                Text = string.IsNullOrWhiteSpace(other.Country) ? NewsDesk.Name(game, other.PlayerId) : $"{other.Country}: {NewsDesk.Name(game, other.PlayerId)}",
+                FontSize = 15, FontWeight = FontWeights.Bold,
                 Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center
             });
             if (other.HasBeenEliminated)

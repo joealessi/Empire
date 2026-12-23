@@ -61,8 +61,9 @@ public static class Economy
         return ResourceRegistry.Currencies.Select(r => accounts[r]).ToList();
     }
 
-    // "AntiAircraft" -> "Anti-Aircraft", "PatrolBoat" -> "Patrol Boat"
-    private static string Name(string typeName) => typeName switch
+    // "AntiAircraft" -> "Anti-Aircraft", "PatrolBoat" -> "Patrol Boat". A scenario file names units the same way
+    // (ScenarioFile), so the names a player reads in the game are the ones an author writes.
+    internal static string Name(string typeName) => typeName switch
     {
         "AntiAircraft" => "Anti-Aircraft",
         "OrbitingSatellite" => "Orbiting Satellite",

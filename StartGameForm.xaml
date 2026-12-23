@@ -173,7 +173,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBox x:Name="SeedTextBox" Text="" FontSize="12" Padding="3"
                                              ToolTip="A number that fixes the map: the same seed, map type, size and opponents give the same map. Leave blank for a random one."/>
-                                    <TextBlock Grid.Column="1" Text="blank for a random map" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                    <TextBlock x:Name="SeedHintText" Grid.Column="1" Text="blank for a random map" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0"/>
                                 </Grid>
                             </StackPanel>
 
@@ -190,6 +190,25 @@
                                     <ComboBoxItem>6 Opponents</ComboBoxItem>
                                     <ComboBoxItem>7 Opponents</ComboBoxItem>
                                 </ComboBox>
+
+                                <!-- A scenario (the plan's Part 3): shown in place of the opponents once a .scene file is chosen. Its
+                                     powers are listed to choose from; the one chosen is the player's, the rest the computer's -->
+                                <StackPanel x:Name="ScenarioPanel" Visibility="Collapsed" Margin="0,0,0,14">
+                                    <TextBlock x:Name="ScenarioTitleText" FontSize="15" FontWeight="Bold" Foreground="#FFB454" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="ScenarioDescriptionText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,10"/>
+                                    <TextBlock x:Name="PlayAsLabel" Text="Play as" Style="{StaticResource Label}"/>
+                                    <ListBox x:Name="PowerList" MaxHeight="230" Margin="0,0,0,8" Background="#1A2336" BorderBrush="#33FFFFFF"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                                    <TextBlock x:Name="ScenarioErrorsLabel" Visibility="Collapsed" Foreground="#FF8A7A" FontSize="13" FontWeight="SemiBold"
+                                               TextWrapping="Wrap" Margin="0,0,0,4"
+                                               Text="This file cannot be played until these are fixed. Edit it in any text editor and choose it again."/>
+                                    <ListBox x:Name="ScenarioErrorList" Visibility="Collapsed" MaxHeight="230" Margin="0,0,0,8" Background="#1A2336"
+                                             BorderBrush="#55FF8A7A" Foreground="#FFC8C0" FontSize="12"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                                    <Button x:Name="RandomMapButton" Content="Back to a random map" HorizontalAlignment="Left" Padding="12,4"
+                                            Background="#2B3A52" Foreground="White" BorderThickness="0" Cursor="Hand" Click="RandomMapButton_Click"
+                                            ToolTip="Forget the scenario and set up a random map with the choices on the left"/>
+                                </StackPanel>
 
                                 <!-- One row per opponent place; rows past the number of opponents are hidden whole -->
                                 <StackPanel x:Name="AIPersonalitiesPanel" Margin="0,0,0,14">
@@ -326,18 +345,24 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="0.75*"/>
+                            <ColumnDefinition Width="12"/>
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="12"/>
-                            <ColumnDefinition Width="0.7*"/>
+                            <ColumnDefinition Width="0.6*"/>
                         </Grid.ColumnDefinitions>
                         <Button x:Name="StartButton" Grid.Column="0" Content="START GAME" Height="44" Padding="0"
                                 FontSize="15" FontWeight="Bold" Click="StartButton_Click"
                                 Background="#00D4FF" Foreground="Black" BorderThickness="0" Cursor="Hand" IsDefault="True"/>
-                        <Button x:Name="LoadSavedButton" Grid.Column="2" Content="LOAD SAVED GAME" Height="44" Padding="0"
+                        <Button x:Name="ScenarioButton" Grid.Column="2" Content="SCENARIO..." Height="44" Padding="0"
+                                FontSize="15" FontWeight="Bold" Click="ScenarioButton_Click"
+                                Background="#2B3A52" Foreground="White" BorderThickness="0" Cursor="Hand"
+                                ToolTip="Play a scenario: a map, powers and leaders set out in a .scene file"/>
+                        <Button x:Name="LoadSavedButton" Grid.Column="4" Content="LOAD SAVED GAME" Height="44" Padding="0"
                                 FontSize="15" FontWeight="Bold" Click="LoadSavedButton_Click"
                                 Background="#2B3A52" Foreground="White" BorderThickness="0" Cursor="Hand"
                                 ToolTip="Carry on a game saved earlier instead of starting a new one"/>
-                        <Button x:Name="CancelButton" Grid.Column="4" Content="CANCEL" Height="44" Padding="0"
+                        <Button x:Name="CancelButton" Grid.Column="6" Content="CANCEL" Height="44" Padding="0"
                                 FontSize="15" FontWeight="Bold" Click="CancelButton_Click"
                                 Background="#444" Foreground="White" BorderThickness="0" Cursor="Hand" IsCancel="True"/>
                     </Grid>

@@ -62,17 +62,21 @@ namespace EmpireGame
             // Games 6 and 7 repeat the first two with upkeep switched off, to tell what
             // upkeep changed about how a game goes from what was already so. Game 8 is the
             // first again with neutral countries added (AddSampleNeutrals): random games have
-            // none, so this is the one place a whole game is played with them.
-            var cases = new (MapType Map, int Size, int Opponents, int Seed, Difficulty Level, bool NoUpkeep, int Neutrals)[]
+            // none, so this is the one place a whole game is played with them. Game 9 is the
+            // shipped Example.scene (the plan's Part 3), every power played by the computer:
+            // the one whole game on a map that is not square, with fixed holdings, units kept
+            // in cities from the start, granted upgrades and kept city names.
+            var cases = new (MapType Map, int Size, int Opponents, int Seed, Difficulty Level, bool NoUpkeep, int Neutrals, string? Scenario)[]
             {
-                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, false, 0),
-                (MapType.Pangea, 50, 3, 1002, Difficulty.Normal, false, 0),
-                (MapType.Islands, 50, 2, 1003, Difficulty.Hard, false, 0),
-                (MapType.Archipelago, 50, 2, 1004, Difficulty.Normal, false, 0),
-                (MapType.PeninsulaAndIslands, 75, 4, 1005, Difficulty.Easy, false, 0),
-                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, true, 0),
-                (MapType.Pangea, 50, 3, 1002, Difficulty.Normal, true, 0),
-                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, false, 4),
+                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, false, 0, null),
+                (MapType.Pangea, 50, 3, 1002, Difficulty.Normal, false, 0, null),
+                (MapType.Islands, 50, 2, 1003, Difficulty.Hard, false, 0, null),
+                (MapType.Archipelago, 50, 2, 1004, Difficulty.Normal, false, 0, null),
+                (MapType.PeninsulaAndIslands, 75, 4, 1005, Difficulty.Easy, false, 0, null),
+                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, true, 0, null),
+                (MapType.Pangea, 50, 3, 1002, Difficulty.Normal, true, 0, null),
+                (MapType.Continents, 50, 3, 1001, Difficulty.Normal, false, 4, null),
+                (MapType.Continents, 0, 0, 1009, Difficulty.Normal, false, 0, "Example.scene"),
             };
 
             int number = 0;
@@ -82,17 +86,21 @@ namespace EmpireGame
                 var settings = new GameSettings
                 {
                     CommanderName = "Hannibal", MapType = one.Map, MapSize = one.Size, NumberOfOpponents = one.Opponents,
-                    Seed = one.Seed, Difficulty = one.Level, InitialTileSize = 16
+                    Seed = one.Seed, Difficulty = one.Level, InitialTileSize = 16,
+                    ScenarioPath = one.Scenario == null ? null : Path.Combine(ScenarioFile.Folder, one.Scenario)
                 };
                 Upkeep.Suspended = one.NoUpkeep;
                 GameLog log;
                 try { log = Play(settings, 400, one.Neutrals); }
                 finally { Upkeep.Suspended = false; }
-                File.WriteAllText(Path.Combine(folder, $"game{number}_{one.Map}.txt"), log.Text.ToString());
-                File.WriteAllLines(Path.Combine(folder, $"game{number}_{one.Map}_messages.txt"), log.Messages);
+                string kind = one.Scenario == null ? one.Map.ToString() : "Scenario";
+                File.WriteAllText(Path.Combine(folder, $"game{number}_{kind}.txt"), log.Text.ToString());
+                File.WriteAllLines(Path.Combine(folder, $"game{number}_{kind}_messages.txt"), log.Messages);
 
-                summary.AppendLine($"GAME {number}: {one.Map} {one.Size}x{one.Size}, {one.Opponents} opponents, {one.Level}, seed {one.Seed}{(one.NoUpkeep ? "  ** UPKEEP OFF **" : "")}"
-                                   + (one.Neutrals > 0 ? $"  ** {one.Neutrals} NEUTRALS **" : ""));
+                summary.AppendLine(one.Scenario != null
+                    ? $"GAME {number}: scenario {one.Scenario}, {settings.NumberOfOpponents + 1} powers all played by the computer, {one.Level}, seed {one.Seed}"
+                    : $"GAME {number}: {one.Map} {one.Size}x{one.Size}, {one.Opponents} opponents, {one.Level}, seed {one.Seed}{(one.NoUpkeep ? "  ** UPKEEP OFF **" : "")}"
+                      + (one.Neutrals > 0 ? $"  ** {one.Neutrals} NEUTRALS **" : ""));
                 summary.AppendLine("  " + string.Join("  ", log.Tally.OrderBy(t => t.Key).Select(t => $"{t.Key}: {t.Value}")));
                 summary.AppendLine(log.Text.ToString().Split('\n').LastOrDefault(l => l.StartsWith("RESULT")) ?? "RESULT: (none)");
                 if (log.Findings.Count == 0) summary.AppendLine("  no anomalies");
@@ -114,10 +122,16 @@ namespace EmpireGame
             var brain = new AIController(game);
             var random = new Random(settings.Seed);
 
-            log.Text.AppendLine($"{settings.MapType} {settings.MapSize}x{settings.MapSize}, seed {settings.Seed}. Players: " +
-                                string.Join(", ", game.Players.Select(p => $"{p.Name}{(p.IsAI ? "" : " (the human seat)")}")));
-            log.Messages.Add(NewsDesk.Welcome(settings.CommanderName));
+            log.Text.AppendLine((settings.ScenarioPath != null ? $"Scenario {Path.GetFileName(settings.ScenarioPath)}, {game.Map.Width}x{game.Map.Height}"
+                                                                : $"{settings.MapType} {settings.MapSize}x{settings.MapSize}") + $", seed {settings.Seed}. Players: " +
+                                string.Join(", ", game.Players.Select(p => $"{NewsDesk.Name(game, p.PlayerId)}{(p.Country.Length > 0 ? $" of {p.Country}" : "")}{(p.IsAI ? "" : " (the human seat)")}")));
+            log.Messages.Add(NewsDesk.Welcome(settings.CommanderName, human.Title));
             Audit(game, log, "at the start");
+            // A scenario's cities keep their names when taken (Game.KeepCityNames): who held each at the start, and its
+            // name, to flag a renaming and count the changes of hands
+            var scenarioPlaces = game.KeepCityNames
+                ? game.Players.SelectMany(p => p.Structures).Where(s => s is City || s is Base).ToDictionary(s => s, s => (Name: s.GetName(), Owner: s.OwnerId))
+                : null;
 
             string result = null;
             try
@@ -149,6 +163,9 @@ namespace EmpireGame
                     if (log.Round % 10 == 0) log.Text.AppendLine(Standing(game, log.Round));
 
                     AuditNeutrals(game, log, neutralStart);
+                    if (scenarioPlaces != null)
+                        foreach (var (place, was) in scenarioPlaces)
+                            if (place.GetName() != was.Name) log.Flag("A scenario city or base was renamed", $"round {log.Round}: {was.Name} is now {place.GetName()}");
                     // A neutral city left standing does not keep a won war going
                     var standing = game.Players.Where(p => !p.IsNeutral && p.Structures.Any(s => s is City || s is Base)).ToList();
                     if (standing.Count <= 1)
@@ -158,6 +175,9 @@ namespace EmpireGame
                         result = $"RESULT: over in round {log.Round}. Only allies remain: {string.Join(", ", standing.Select(p => p.Name))}.";
                         log.Count("games ended with only allies left");
                     }
+                    else if (game.TurnLimitReached)   // a scenario's last round: the window ends the game here too
+                        result = $"RESULT: the turn limit ({game.TurnLimit}) passed after round {log.Round}. Most cities and bases: "
+                                 + string.Join(", ", game.TurnLimitLeaders().Select(p => p.Name)) + ".";
                 }
             }
             catch (Exception ex)
@@ -177,6 +197,8 @@ namespace EmpireGame
             // Missile Defence is bought by the shared civic code, which nothing here sees: count it where it stands
             int shielded = game.Players.Sum(p => p.Structures.Count(s => s.HasMissileDefence));
             if (shielded > 0) log.Count("structures with Missile Defence at the end", shielded);
+            if (scenarioPlaces != null)
+                log.Count("scenario cities and bases in other hands at the end", scenarioPlaces.Count(pair => pair.Key.OwnerId != pair.Value.Owner));
             log.Text.AppendLine(result ?? $"RESULT: not over after {mostRounds} rounds. " + Standing(game, mostRounds));
             return log;
         }

@@ -737,7 +737,7 @@ namespace EmpireGame
                     messageCallback?.Invoke($"⚠️ {oldOwner?.Name} lost {cap.GetName()}!", MessageType.Warning);
                     cap.OwnerId = aiPlayer.PlayerId;
                     cap.Life = cap.MaxLife;
-                    cap.CustomName = EmpireGame.Services.CommanderCityNames.NextCityName(aiPlayer);
+                    cap.CustomName = game.NameOnCapture(cap, aiPlayer);
                     aiPlayer.Structures.Add(cap);
                     standingTile.OwnerId = aiPlayer.PlayerId;
                     int minCount1 = game.TransferConnectedMines(cap, oldOwner, aiPlayer);
@@ -1781,7 +1781,7 @@ namespace EmpireGame
                         game.ClearGarrisonOnCapture(capturedStructure, structureOwner);
                         capturedStructure.OwnerId = attacker.OwnerId;
                         capturedStructure.Life = capturedStructure.MaxLife;
-                        capturedStructure.CustomName = EmpireGame.Services.CommanderCityNames.NextCityName(attackerOwner);
+                        capturedStructure.CustomName = game.NameOnCapture(capturedStructure, attackerOwner);
                         attackerOwner.Structures.Add(capturedStructure);
                         game.TransferConnectedMines(capturedStructure, structureOwner, attackerOwner);
                     }
@@ -1949,7 +1949,7 @@ namespace EmpireGame
                     cap.Life    = cap.MaxLife;
 
                     var newOwner = game.Players.FirstOrDefault(p => p.PlayerId == unit.OwnerId);
-                    cap.CustomName = EmpireGame.Services.CommanderCityNames.NextCityName(newOwner);
+                    cap.CustomName = game.NameOnCapture(cap, newOwner);
                     newOwner?.Structures.Add(cap);
                     int minCount2 = game.TransferConnectedMines(cap, oldOwner, newOwner);
                     string mineNote2 = minCount2 > 0 ? $" + {minCount2} mine(s)" : "";
