@@ -197,8 +197,10 @@
                                     <TextBlock x:Name="ScenarioTitleText" FontSize="15" FontWeight="Bold" Foreground="#FFB454" TextWrapping="Wrap"/>
                                     <TextBlock x:Name="ScenarioDescriptionText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,10"/>
                                     <TextBlock x:Name="PlayAsLabel" Text="Play as" Style="{StaticResource Label}"/>
+                                    <!-- Every row is laid out (CanContentScroll off): scrolling to the chosen power did nothing while the
+                                         rows below the fold did not exist yet -->
                                     <ListBox x:Name="PowerList" MaxHeight="230" Margin="0,0,0,8" Background="#1A2336" BorderBrush="#33FFFFFF"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="False"/>
                                     <TextBlock x:Name="ScenarioErrorsLabel" Visibility="Collapsed" Foreground="#FF8A7A" FontSize="13" FontWeight="SemiBold"
                                                TextWrapping="Wrap" Margin="0,0,0,4"
                                                Text="This file cannot be played until these are fixed. Edit it in any text editor and choose it again."/>

@@ -224,10 +224,15 @@ public static class Relations
                     if (powers.Any(c => c != a && c != b && Feeling(a, c) < CommonEnemyBelow && Feeling(b, c) < CommonEnemyBelow))
                         warming.Add((a, b));
                 }
+            // A feeling that is below 50 and has a downward drift is not warmed here, whether it began below 50 or was worn
+            // down to it, so a pact a scenario wears out stays broken: without this, a power a point below 50 and still sharing an enemy
+            // with the one it turned on was friendly again a round later, then declared the same war a second and third
+            // time (Germany and the USSR over Poland, in the WWII Europe scenario)
+            bool WornOut(Player a, Player b) => a.Drift.TryGetValue(b.PlayerId, out FeelingDrift drift) && drift.Amount < 0 && !IsFriendly(a, b);
             foreach (var (a, b) in warming)
             {
-                if (Feeling(a, b) < CommonEnemyCap) Adjust(game, a, b, CommonEnemyGain, Cause.CommonEnemy);
-                if (Feeling(b, a) < CommonEnemyCap) Adjust(game, b, a, CommonEnemyGain, Cause.CommonEnemy);
+                if (Feeling(a, b) < CommonEnemyCap && !WornOut(a, b)) Adjust(game, a, b, CommonEnemyGain, Cause.CommonEnemy);
+                if (Feeling(b, a) < CommonEnemyCap && !WornOut(b, a)) Adjust(game, b, a, CommonEnemyGain, Cause.CommonEnemy);
             }
         }
 

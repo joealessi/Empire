@@ -3,7 +3,8 @@
 A scenario is a game set up by hand: your own map, your own powers with their leaders, and where each starts and
 what it holds. It is a plain text file ending in `.scene` that you write in any text editor. Choose it with the
 **Scenario...** button on the New Game form; the file picker opens in the game's `Scenarios` folder, where
-`Example.scene` is a small, commented scenario to copy.
+`Example.scene` is a small, commented scenario to copy. `WWII-Europe-1939.scene` beside it is a full-sized one: six
+powers and sixteen neutral countries on a map of Europe.
 
 If anything in the file is wrong, the form lists every mistake at once, each with its line number and what to
 write instead, and the game will not start until the file reads cleanly. For example:
@@ -223,7 +224,7 @@ and two powers with a common enemy warm to each other.
 |---|---|
 | `A -> B <feeling>` | A's feeling towards B. |
 | `A <-> B <feeling>` | Both ways. |
-| `... drift <amount>/<rounds>` | After either form: the feeling also moves by `amount` every `rounds` rounds, for the whole game. `drift -1/4` lowers it by 1 every 4 rounds; a pact can be made to wear out. |
+| `... drift <amount>/<rounds>` | After either form: the feeling also moves by `amount` every `rounds` rounds, for the whole game. `drift -1/4` lowers it by 1 every 4 rounds; a pact can be made to wear out. Two powers both below 30 towards the same third power also gain 1 towards each other every 3 rounds, so a pact between them needs a drift faster than `-1/3` to break while their enemy lives. A feeling below 50 with a downward drift gains nothing that way, so the broken pact stays broken. |
 | `default <feeling>` | Every pair of powers not listed. Without it, 30 (hostile, as a random game starts). |
 | `default neutral <feeling>` | Every feeling towards or from a neutral country not listed. Without it, 50: a neutral is nobody's target unless the file sets a power's feeling towards it below 50. |
 

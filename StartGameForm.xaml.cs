@@ -227,6 +227,7 @@ namespace EmpireGame
                 PowerList.Items.Add(PowerRow(loaded, each, colours[each]));
             ScenarioPower chosen = loaded.Power(power) ?? loaded.Powers[0];
             PowerList.SelectedIndex = loaded.Powers.IndexOf(chosen);
+            PowerList.ScrollIntoView(PowerList.SelectedItem);   // with six powers, the one chosen last time may be below the fold
         }
 
         // A power to play as: its colour and country, its leader with their title and how the computer plays it, and

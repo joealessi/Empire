@@ -2021,6 +2021,10 @@ namespace EmpireGame
             var target = new TilePosition(unit.Position.X + dx[dir], unit.Position.Y + dy[dir]);
             if (!game.Map.IsValidPosition(target)) return;
             var tile = game.Map.GetTile(target);
+            // An idle army strolled into any city beside it with nobody outside, an ally's or a neutral's too (an Italian
+            // army in German Vienna, in the WWII Europe scenario). MoveToward is the only way into another's city; a
+            // hidden spy may go where it likes
+            if (unit is LandUnit && !(unit is Spy { IsRevealed: false }) && tile.Structure != null && tile.Structure.OwnerId != unit.OwnerId) return;
             if (tile.CanUnitEnter(unit) && !tile.Units.Any(u => !(u is Satellite)) && tile.MovementCost <= unit.MovementPoints)
             {
                 game.Map.GetTile(unit.Position).Units.Remove(unit);

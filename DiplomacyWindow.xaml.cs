@@ -89,7 +89,10 @@ namespace EmpireGame
                 // no country, only a commander
                 Text = string.IsNullOrWhiteSpace(other.Country) ? NewsDesk.Name(game, other.PlayerId) : $"{other.Country}: {NewsDesk.Name(game, other.PlayerId)}",
                 FontSize = 15, FontWeight = FontWeights.Bold,
-                Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center
+                Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+                // "United Kingdom: Prime Minister Neville Chamberlain" is longer than a card, and was cut off at its edge.
+                // Narrower still when "defeated" has to fit beside it
+                MaxWidth = other.HasBeenEliminated ? 215 : 285, TextWrapping = TextWrapping.Wrap
             });
             if (other.HasBeenEliminated)
                 heading.Children.Add(new TextBlock { Text = "   defeated", FontSize = 12, Foreground = Hex("#AAB6C6"), VerticalAlignment = VerticalAlignment.Center });

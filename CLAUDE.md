@@ -287,7 +287,8 @@ under it; an ASAT kill) lowers the victim's feeling 10 and the attacker's 3; a c
 on the owners of anything in its blast; a hydrogen bomb) 50 for the target and 10 for everyone else. Every
 `CommonEnemyEvery` (3) rounds, two powers both below 30 towards the same third gain 1 towards each other, up to 75
 (`RoundPassed`, from `ProcessTurnMechanics`; the pairs are found before anything changes). `Player.Drift` is a
-scenario's slow change per pair (`FeelingDrift`, -1 every 4 rounds); random games have none. *Crossing 50*:
+scenario's slow change per pair (`FeelingDrift`, -1 every 4 rounds); random games have none. A feeling below 50
+with a downward drift is not warmed by a common enemy, whether it began there or was worn down (WWII Europe, below). *Crossing 50*:
 falling below is `NewsKind.WarDeclared`, or `Betrayal` (an ENN special report) when the two were allied; the blame
 goes to the other side when the one falling was wronged (attacked, robbed, struck, betrayed); and whoever is turned
 against has its feeling back dropped to 20, set silently so one story tells it. Rising to 50 when the other already
@@ -305,7 +306,8 @@ at 0.6 (Balanced presses on), a counter-attack at 0.8 (Defensive). *Allies*: `Pl
 ally's own units and structures see (`MarkSight`, worked out afresh, never copied from the ally's fog, which would
 pass on a third power's sight); the players reach each other through `Player.Peers`, a field the `Game` constructor
 sets (a property would be walked by the save and `GraphDump`). Sentries and route stops ignore allies. The AI's
-`MoveToward` shares an ally's square but never a city or base, nor the square an ally's sapper is building a base
+`MoveToward` shares an ally's square but never a city or base (nor does `RandomMove`, an idle army's step, which did
+until the WWII scenario's playthrough found an Italian army in Vienna), nor the square an ally's sapper is building a base
 on, and stops at anyone else's. Sharing opened two holes the first playthrough found, both closed: a winner advanced
 onto the beaten unit's square beside that unit's ally (the AI's `ExecuteCombat` and the window's attack now advance
 only onto a square nobody else holds, a disguised spy aside), and a base finished under an ally's army
@@ -414,6 +416,28 @@ paths), the turn limit, the save round trip, 40 error cases by line and message 
 form; `--render-preview` writes `scenario_example_classic_32.png`, `scenario_example_pixel_32.png`,
 `scenario_diplomacy.png` and `start_form_scenario.png`; the playthrough's ninth game plays `Example.scene` with every
 power on the computer, flags a scenario city that is renamed, and counts scenario places in other hands.
+
+**WWII Europe, September 1939** (`Scenarios/WWII-Europe-1939.scene`, the plan's Part 4; `ScenarioFile.WwiiEurope`):
+120 x 80, 11 W to 49 E and 71 N to 35 N, six powers and sixteen neutrals. *Made by a script*:
+`tools/make_wwii_europe.py` (Python, standard library only, nothing downloaded) holds the coastlines as hand-written
+polygons and writes the whole file; it is in `tools/`, not beside the scene, because everything in `Scenarios/` is
+copied to the output. One function, `square(lon, lat)`, places the land and every city, mine and army, so they agree;
+`place()` moves a place whose own square will not do (Helsinki's gulf, a port without sea) to the nearest that will, and
+says so. A square is wider than any strait, so the straits are cut in the script's `PATCHES` table, as chains of sea
+squares side by side (armies and ships both step diagonally). **Correct the script, not the scene**: the scene's last
+line is a hash of what the script wrote, and the script refuses to overwrite a file edited since (`--force` does).
+`--check` only checks. It refuses to write a map on which Britain is joined to France, tanks cannot reach Rome, or a
+line of units is more than a square's 3. *Choices to know*: coal is steel; Baku (49.9 E) is drawn on the map's edge;
+any feeling below 50 is war to this engine, so Italy at 45 fights Britain and France from the start; pairs the plan did not name
+are 40, not 30, so that no two powers start with a second common enemy; the USSR covets Finland and the Baltic
+States, and Italy Greece. *The German-Soviet pact*: the plan's drift of -1/4 never broke it, because both hate Poland and
+the common enemy gives +1/3; Germany's is -1/2 and the USSR's -1/3, so Germany breaks it, around round 30. That
+exposed a fault in `Relations.RoundPassed`: when drift had just worn a pact below 50, the next common-enemy point mended
+it and it broke again, so ENN declared the same war three times. A feeling with a downward drift that is already below
+50 is no longer warmed by a common enemy. *Size*: about 200 units at the start and 900 in the middle game; the
+playthrough's log gives the time a round takes (game 10) and each power's first-round income and costs. The self-test's "The WWII Europe scenario"
+section looks places up by name; `--render-preview` writes `scenario_wwii_classic_16/32.png`,
+`scenario_wwii_pixel_16/32.png`, `scenario_wwii_diplomacy.png` and `start_form_wwii.png` (the last two also `_pixel`).
 
 **Production**: a structure adds its points each round (Base 10, City 8, more with Industry); when the total reaches the item's `TotalCost` the unit is created and what is left over carries to the next queued item (`Game.LeftoverProduction`). With nothing queued the leftover is dropped, and capture resets a structure's progress to zero.
 
@@ -802,7 +826,9 @@ state after every player's turn: units, tiles, structures, storage, fuel, orders
 It writes `playthrough.txt` (each anomaly once, with its first round and count) and a file per game. Units of
 two allied powers on one square are counted, not flagged. Games 6
 and 7 repeat the first two with `Upkeep.Suspended`, to tell what upkeep changes; game 8 is the first again with four
-neutral countries (Neutral countries, above); game 9 plays the shipped `Example.scene` (Scenarios, above). It runs the rules, not the
+neutral countries (Neutral countries, above); game 9 plays the shipped `Example.scene` (Scenarios, above) and game 10
+WWII Europe for 200 rounds. A scenario game's summary has a chronicle by country: wars, pacts, betrayals and places
+changing hands, each with its round, and the time a round takes. It runs the rules, not the
 window: the move, attack and capture code in `MainWindow` is not exercised. Fights are not seeded, so two runs
 differ. An anomaly is a question; check the code before treating it as a defect. Known and meant: an unrevealed
 spy shares tiles with enemy units and stands in enemy cities; a city or base at 0 life stays its owner's until a

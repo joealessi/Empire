@@ -102,6 +102,7 @@ namespace EmpireGame
             Section("Feelings between powers", FeelingsBetweenPowers);
             Section("Neutral countries", NeutralCountries);
             Section("Scenarios (.scene files)", Scenarios);
+            Section("The WWII Europe scenario", WwiiEurope);
             Section("Save and load", SaveRoundTrip);
 
             report.AppendLine();
@@ -5191,6 +5192,25 @@ namespace EmpireGame
             FullRound(c);   // round 3: the round's mechanics run the common enemy
             Check(Relations.Feeling(c0, c1) == 41 && Relations.Feeling(c1, c0) == 46 && Relations.Feeling(c2, c0) == 40,
                   "every 3 rounds, two powers below 30 towards the same third each gain 1 towards the other");
+
+            // ── An idle army does not stroll into somebody else's city ──
+            Game idle = PlainWorld(9, 9, 3);
+            idle.Players[0].Feelings[1] = idle.Players[1].Feelings[0] = 80;   // player 1 is an ally, player 2 is not
+            AddCity(idle, 1, 3, 4); AddCity(idle, 1, 5, 4); AddCity(idle, 2, 4, 3); Structure own = AddCity(idle, 2, 4, 5);
+            var stroller = Place(idle, new Army(), 0, 4, 4);
+            var idler = new AIController(idle, AIPlaystyle.Balanced);
+            void Stroll()
+            {
+                stroller.MovementPoints = stroller.MaxMovementPoints;
+                typeof(AIController).GetMethod("RandomMove", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(idler, new object[] { stroller });
+            }
+            for (int i = 0; i < 60; i++) Stroll();
+            bool stayed = stroller.Position.Equals(new TilePosition(4, 4));
+            idle.Players[2].Structures.Remove(own);
+            own.OwnerId = 0;
+            idle.Players[0].Structures.Add(own);
+            for (int i = 0; i < 60 && stroller.Position.Equals(new TilePosition(4, 4)); i++) Stroll();
+            Check(stayed && stroller.Position.Equals(own.Position), "an idle computer army walks into its own city, never an ally's or an enemy's");
             FullRound(c);
             Check(Relations.Feeling(c0, c1) == 41, "and not in between");
             c0.Feelings[1] = Relations.CommonEnemyCap;
@@ -5954,6 +5974,186 @@ namespace EmpireGame
             Game windowGame = Generated(settings);
             Check(windowGame.Players[0].Country == "Kestrel League" && windowGame.Map.Width == 44 && windowGame.Map.Height == 26 && settings.CommanderName == "Ilsa Marrow",
                   "MainWindow builds the game from the scenario: the human leads the power chosen, on the file's map");
+        }
+
+        // ───────────────────────── the WWII Europe scenario (the plan's Part 4) ─────────────────────────
+
+        // Places are looked up by name, never by square: the file may be corrected, but Britain must stay an island and
+        // Paris, Berlin and Moscow must stay joined, or the war cannot be fought. Land and sea are asked of the game's own
+        // rules (ComputeLandmasses, Map.FindPath), which step diagonally, not of the picture.
+        private static void WwiiEurope()
+        {
+            string path = Path.Combine(ScenarioFile.Folder, ScenarioFile.WwiiEurope);
+            var (scenario, errors) = ScenarioFile.Load(path);
+            Check(scenario != null && errors.Count == 0, $"{ScenarioFile.WwiiEurope} is beside the game and reads with no errors" + (errors.Count > 0 ? ": " + string.Join(" | ", errors) : ""));
+            if (scenario == null) return;
+
+            // ── The powers ──
+            var expected = new (string Power, string Leader, string Title, AIPlaystyle Style, string Capital)[]
+            {
+                ("Germany", "Adolf Hitler", "Führer", AIPlaystyle.Aggressive, "Berlin"),
+                ("Italy", "Benito Mussolini", "Duce", AIPlaystyle.Naval, "Rome"),
+                ("United Kingdom", "Neville Chamberlain", "Prime Minister", AIPlaystyle.Naval, "London"),
+                ("France", "Édouard Daladier", "Premier", AIPlaystyle.Defensive, "Paris"),
+                ("USSR", "Joseph Stalin", "General Secretary", AIPlaystyle.Buildup, "Moscow"),
+                ("Poland", "Ignacy Mościcki", "President", AIPlaystyle.Defensive, "Warsaw"),
+            };
+            Check(scenario.Width == 120 && scenario.Height == 80 && scenario.Powers.Select(p => p.Name).SequenceEqual(expected.Select(e => e.Power)),
+                  $"it is 120 x 80, with six powers: {string.Join(", ", scenario.Powers.Select(p => p.Name))}");
+            string firstMap = "";
+            foreach (var (power, leader, title, style, capital) in expected)
+            {
+                Game built = ScenarioBuilder.Build(scenario, new GameSettings { ScenarioPower = power, Seed = 5 });
+                Player you = built.Players[0];
+                string map = string.Join("|", built.Players.SelectMany(p => p.Units).Where(u => u.Position.X >= 0)
+                    .Select(u => $"{u.Position.X},{u.Position.Y}{u.GetType().Name}").OrderBy(s => s, StringComparer.Ordinal));
+                if (firstMap.Length == 0) firstMap = map;
+                Check(you.Country == power && !you.IsAI && you.Name == leader && you.Title == title && you.Personality.Playstyle == style
+                      && you.Structures[0] is City && you.Structures[0].GetName() == capital && NewsDesk.Name(built, 0) == $"{title} {leader}"
+                      && you.Units.Count >= 20 && map == firstMap && built.Players.Count(p => !p.IsNeutral) == 6,
+                      $"it builds with the human as {power}: {title} {leader}, {style}, in {capital}, and the armies stand where they always do");
+            }
+
+            Game game = ScenarioBuilder.Build(scenario, new GameSettings { ScenarioPower = "Germany", Seed = 5 });
+            Player Of(string country) => game.Players.First(p => p.Country == country || p.IsNeutral && p.Name == country);
+            Structure Place(string name) => game.Players.SelectMany(p => p.Structures).First(s => s is not Mine && s.GetName() == name);
+
+            // ── Units stand where the file puts them, and every mine and army can be kept ──
+            var strays = new List<string>();
+            foreach (ScenarioPower power in scenario.Powers)
+                foreach (ScenarioUnits line in power.Units.Where(u => !u.Inside))
+                {
+                    TilePosition at = line.At ?? Place(line.Holding!).Position;
+                    string wanted = string.Join(",", line.Units.SelectMany(u => Enumerable.Repeat(u.Type.Name, u.Count)).OrderBy(n => n, StringComparer.Ordinal));
+                    string there = string.Join(",", game.Map.GetTile(at).Units.Where(u => u.OwnerId == Of(power.Name).PlayerId).Select(u => u.GetType().Name).OrderBy(n => n, StringComparer.Ordinal));
+                    if (wanted != there) strays.Add($"line {line.Line}: {wanted} but {there} at {at.X},{at.Y}");
+                }
+            Check(strays.Count == 0, "every \"units at\" line's units stand on the square it names: none spilled over a strait or a border" + (strays.Count > 0 ? ": " + string.Join("; ", strays) : ""));
+            var broke = game.Players.Where(p => !p.IsNeutral).Where(p => p.GetResourceIncome(game.Map)[ResourceType.Gold] < Upkeep.Assess(p).Gold
+                                                                        || p.Structures.OfType<Mine>().Any(m => !m.IsConnected)).Select(p => p.Country).ToList();
+            Check(broke.Count == 0, "every power earns the gold its army costs, and every mine is connected" + (broke.Count > 0 ? ", except: " + string.Join(", ", broke) : ""));
+
+            // ── The neutral countries ──
+            string[] capitals = { "Spain:Madrid", "Portugal:Lisbon", "Ireland:Dublin", "Switzerland:Bern", "Sweden:Stockholm", "Norway:Oslo", "Denmark:Copenhagen",
+                                  "Low Countries:Amsterdam", "Low Countries:Brussels", "Finland:Helsinki", "Baltic States:Tallinn", "Baltic States:Riga", "Baltic States:Kaunas",
+                                  "Romania:Bucharest", "Hungary:Budapest", "Yugoslavia:Belgrade", "Greece:Athens", "Bulgaria:Sofia", "Turkey:Ankara" };
+            var neutrals = game.Players.Where(p => p.IsNeutral).ToList();
+            var found = neutrals.SelectMany(n => n.Structures.Select(s => $"{n.Name}:{s.GetName()}")).ToList();
+            Check(neutrals.Count == 16 && found.OrderBy(s => s).SequenceEqual(capitals.OrderBy(s => s)) && neutrals.All(n => n.Units.Count > 0)
+                  && neutrals.All(n => n.Structures.All(s => game.Map.GetTile(s.Position).Units.Any(u => u is Army))),
+                  $"the sixteen neutral countries hold their capitals, each with a garrison: {string.Join(", ", neutrals.Select(n => n.Name))}");
+            Check(Place("Tirana").OwnerId == Of("Italy").PlayerId, "Albania is Italian");
+
+            // ── Feelings ──
+            int Feels(string a, string b) => Relations.Feeling(Of(a), Of(b));
+            Check(Feels("Germany", "Poland") == 5 && Feels("Poland", "Germany") == 5 && Feels("United Kingdom", "Germany") == 20 && Feels("France", "Germany") == 20
+                  && Feels("Germany", "United Kingdom") == 25 && Feels("Germany", "France") == 25 && Feels("USSR", "Poland") == 25, "who is at war in September 1939");
+            Check(new[] { ("United Kingdom", "France"), ("France", "Poland"), ("United Kingdom", "Poland"), ("Germany", "Italy"), ("Germany", "USSR") }
+                      .All(p => Relations.Allied(Of(p.Item1), Of(p.Item2)))
+                  && !Relations.Allied(Of("Italy"), Of("United Kingdom")) && !Relations.Allied(Of("USSR"), Of("United Kingdom")) && Feels("Italy", "France") == 45
+                  && Feels("United Kingdom", "France") == 90 && Feels("Germany", "Italy") == 80 && Feels("Germany", "USSR") == 55 && Feels("USSR", "Germany") == 55,
+                  "who is on whose side: Britain, France and Poland; Germany and Italy; Germany and the USSR, for now");
+            var targets = game.Players.Where(p => !p.IsNeutral).SelectMany(p => neutrals.Where(n => !Relations.IsFriendly(p, n)).Select(n => $"{p.Country}>{n.Name}")).OrderBy(s => s, StringComparer.Ordinal).ToList();
+            Check(string.Join(" ", targets) == "Germany>Denmark Germany>Low Countries Germany>Norway Germany>Yugoslavia Italy>Greece USSR>Baltic States USSR>Finland"
+                  && Feels("Germany", "Switzerland") == 60 && Feels("Germany", "Sweden") == 60, $"which neutrals a computer power may attack unasked, and no others: {string.Join(", ", targets)}");
+
+            // The pact wears out by itself, in time, and stays broken. While both hate Poland the common enemy pulls the other
+            // way (Relations.RoundPassed), which at a slow drift kept the pact alive for a whole 200-round game.
+            (int Broke, int Stories, string Teller) Pact(bool poland)
+            {
+                Game g = ScenarioBuilder.Build(scenario, new GameSettings { ScenarioPower = "Germany", Seed = 5 });
+                Player germany = g.Players.First(p => p.Country == "Germany"), ussr = g.Players.First(p => p.Country == "USSR");
+                if (!poland) g.Players.First(p => p.Country == "Poland").HasBeenEliminated = true;
+                int broke = 0, stories = 0;
+                string teller = "";
+                for (int round = 1; round <= 100; round++)
+                {
+                    g.TurnNumber = round;
+                    g.News.Clear();
+                    Relations.RoundPassed(g);
+                    if (broke == 0 && !Relations.Allied(germany, ussr)) broke = round;
+                    foreach (NewsEvent e in g.News.Where(e => e.Kind is NewsKind.Betrayal or NewsKind.WarDeclared or NewsKind.PactSigned
+                                                         && (e.ActorId, e.SubjectId) is var pair && (pair == (germany.PlayerId, ussr.PlayerId) || pair == (ussr.PlayerId, germany.PlayerId))))
+                    {
+                        stories++;
+                        teller += $"{e.Kind} by {g.Players[e.ActorId].Country} ";
+                    }
+                }
+                return (broke, stories, teller.Trim());
+            }
+            var withPoland = Pact(poland: true);
+            var without = Pact(poland: false);
+            Check(withPoland.Broke is >= 24 and <= 50 && without.Broke is >= 10 && without.Broke < withPoland.Broke,
+                  $"left alone, the German-Soviet pact breaks in round {withPoland.Broke} while Poland fights on, and in round {without.Broke} without it");
+            Check(withPoland.Stories == 1 && withPoland.Teller == "Betrayal by Germany" && without.Teller == "Betrayal by Germany",
+                  $"it is Germany that breaks it, once: it does not mend and break again ({withPoland.Teller})");
+
+            // ── The land ──
+            int[,] masses = game.ComputeLandmasses();
+            int Mass(string place) => masses[Place(place).Position.X, Place(place).Position.Y];
+            string[] continent = { "Paris", "Berlin", "Warsaw", "Moscow", "Madrid", "Gibraltar", "Rome", "Athens", "Ankara", "Stockholm", "Oslo", "Helsinki", "Copenhagen", "Tirana" };
+            Check(continent.All(c => Mass(c) == Mass("Berlin")), "the continent is one land: " + string.Join(", ", continent));
+            string[] apart = { "Berlin", "London", "Dublin", "Scapa Flow", "Palermo", "Cagliari", "Malta", "Algiers" };
+            Check(apart.Select(Mass).Distinct().Count() == apart.Length && Mass("London") == Mass("Glasgow") && Mass("Belfast") == Mass("Dublin") && Mass("Algiers") == Mass("Tunis"),
+                  "Britain, Ireland, Orkney, Sicily, Sardinia, Malta and North Africa are each across the water from it and from each other");
+            int Drive(string from, string to) => game.Map.FindPath(Place(from).Position, Place(to).Position, new Tank()).Count;
+            Check(Drive("Paris", "Berlin") > 0 && Drive("Berlin", "Moscow") > 0 && Drive("Berlin", "Rome") > 0 && Drive("Paris", "Madrid") > 0 && Drive("Berlin", "Athens") > 0,
+                  "tanks can drive from Paris to Berlin and Moscow, and through the Alps, the Pyrenees and the Balkans: every range has a pass");
+            // About 20 squares across the Bosporus, were it land; the way on foot is round the Black Sea
+            Check(Drive("Sofia", "Ankara") > 45, $"the Turkish straits cannot be walked across: Sofia to Ankara is {Drive("Sofia", "Ankara")} squares, by the Caucasus");
+
+            // ── The sea ──
+            TilePosition? Berth(string port) => game.Map.GetNeighbors(Place(port).Position).Where(t => t.Terrain is TerrainType.Ocean or TerrainType.CoastalWater)
+                .Select(t => (TilePosition?)t.Position).FirstOrDefault(p => game.Map.FindPath(new TilePosition(0, 40), p!.Value, new Destroyer()).Count > 0);
+            string[] ports = { "Kiel", "Wilhelmshaven", "Scapa Flow", "Portsmouth", "Gibraltar", "Malta", "Brest", "Toulon", "Taranto", "La Spezia", "Kronstadt", "Sevastopol", "Gdynia" };
+            var landlocked = ports.Where(p => !(Place(p) is Base { HasShipyard: true }) || Berth(p) == null).ToList();
+            Check(landlocked.Count == 0 && game.Players.SelectMany(p => p.Structures).OfType<Base>().Count(b => b.HasShipyard) == ports.Length,
+                  "every naval base has a shipyard on water open to the Atlantic, so the Danish straits, Gibraltar and the Dardanelles can be sailed" + (landlocked.Count > 0 ? ", except: " + string.Join(", ", landlocked) : ""));
+
+            // ── The windows it is played from: six powers and long titles were the first to outgrow them ──
+            static IEnumerable<T> Within<T>(System.Windows.DependencyObject root) where T : System.Windows.DependencyObject
+            {
+                for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+                {
+                    var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+                    if (child is T match) yield return match;
+                    foreach (T deeper in Within<T>(child)) yield return deeper;
+                }
+            }
+            static void LayOut(System.Windows.Window window)
+            {
+                var content = (System.Windows.FrameworkElement)window.Content;
+                // The Diplomacy window has no height of its own: it is as tall as its cards
+                content.Measure(new System.Windows.Size(window.Width - 16, double.IsNaN(window.Height) ? double.PositiveInfinity : window.Height - 39));
+                var size = new System.Windows.Size(window.Width - 16, double.IsNaN(window.Height) ? content.DesiredSize.Height : window.Height - 39);
+                content.Arrange(new System.Windows.Rect(size));
+                content.UpdateLayout();
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);   // ScrollIntoView waits for the dispatcher
+                content.UpdateLayout();
+            }
+            var form = new StartGameForm(new StartChoices { Scenario = path, ScenarioPower = "Poland" }, rememberTo: null!);
+            LayOut(form);
+            var row = (System.Windows.FrameworkElement)form.PowerList.SelectedItem;
+            double top = row.TranslatePoint(new System.Windows.Point(0, 0), form.PowerList).Y;
+            Check(form.ChosenPower == "Poland" && top >= 0 && top + row.ActualHeight <= form.PowerList.ActualHeight + 1,
+                  $"the start form's list is scrolled to the power chosen last time, though Poland is the sixth (row at {top:0} of {form.PowerList.ActualHeight:0})");
+            form.Close();
+
+            foreach (Player other in game.Players.Skip(1)) game.Players[0].RecordContact(other.PlayerId);
+            var diplomacy = new DiplomacyWindow(game, game.Players[0]);
+            LayOut(diplomacy);
+            var heading = Within<System.Windows.Controls.TextBlock>((System.Windows.DependencyObject)diplomacy.Content).FirstOrDefault(t => t.Text.Contains("Neville Chamberlain") && t.FontWeight == System.Windows.FontWeights.Bold);
+            var card = heading == null ? null : (System.Windows.FrameworkElement)System.Windows.Media.VisualTreeHelper.GetParent(System.Windows.Media.VisualTreeHelper.GetParent(heading));
+            double right = heading?.TranslatePoint(new System.Windows.Point(heading.ActualWidth, 0), card).X ?? 0;
+            Check(heading != null && right <= card!.ActualWidth + 0.5, $"the Diplomacy window shows \"{heading?.Text}\" whole, inside its card ({right:0} of {card?.ActualWidth:0} across)");
+            diplomacy.Close();
+
+            // ── Letters outside plain ASCII, through a save ──
+            Player poland = ScenarioBuilder.Build(scenario, new GameSettings { ScenarioPower = "Poland", Seed = 5 }).Players[0];
+            var saved = SaveGame.FromJson(SaveGame.ToJson(game, new GameSettings { ScenarioPath = path, ScenarioPower = "Germany" }, new List<GameMessage>(), 32));
+            Player back = saved.Game.Players.First(p => p.Country == "Poland");
+            Check(back.Name == "Ignacy Mościcki" && saved.Game.Players[0].Title == "Führer" && back.Structures.Select(s => s.GetName()).SequenceEqual(poland.Structures.Select(s => s.GetName()))
+                  && new[] { "Kraków", "Łódź", "Poznań", "Lwów" }.All(c => back.Structures.Any(s => s.GetName() == c)), "accented names of leaders, titles and cities survive the file and a save");
         }
 
         private static void SaveRoundTrip()
