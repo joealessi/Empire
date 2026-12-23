@@ -74,11 +74,16 @@ public static class CivicUpgrades
     public static bool BuyIndustry(Structure s)
     {
         if (s.HasIndustry || !SpendPop(s, CostIndustry)) return false;
+        GrantIndustry(s);
+        return true;
+    }
+
+    public static void GrantIndustry(Structure s)
+    {
         s.HasIndustry = true;
         // +12.5% production. The previous 0.0125 (+1.25%) never changed any unit's
         // build time, since costs are multiples of 10 — the upgrade was a no-op.
         s.ProductionBonus += IndustryProduction;
-        return true;
     }
 
     public static bool BuyFortify(Player owner, Structure s)
@@ -87,10 +92,15 @@ public static class CivicUpgrades
         if (owner.GetResource(ResourceType.Steel) < SteelCostFortify) return false;
         if (!SpendPop(s, CostFortify)) return false;
         owner.AddResource(ResourceType.Steel, -SteelCostFortify);
+        GrantFortify(s);
+        return true;
+    }
+
+    public static void GrantFortify(Structure s)
+    {
         s.HasFortifications = true;
         s.MaxLife += FortifyLife;
         s.Heal(FortifyLife);
-        return true;
     }
 
     public static bool BuyWatchtower(Player owner, Structure s)
@@ -99,35 +109,55 @@ public static class CivicUpgrades
         if (owner.GetResource(ResourceType.Steel) < SteelCostWatchtower) return false;
         if (!SpendPop(s, CostWatchtower)) return false;
         owner.AddResource(ResourceType.Steel, -SteelCostWatchtower);
+        GrantWatchtower(s);
+        return true;
+    }
+
+    public static void GrantWatchtower(Structure s)
+    {
         s.HasWatchtower = true;
         s.VisionRange += WatchtowerVision;
-        return true;
     }
 
     public static bool BuyHousing(Structure s)
     {
         if (s.HasHousing || !SpendPop(s, CostHousing)) return false;
+        GrantHousing(s);
+        return true;
+    }
+
+    public static void GrantHousing(Structure s)
+    {
         s.HasHousing = true;
         s.GrowthBonus += HousingGrowth;
-        return true;
     }
 
     public static bool BuyTreasury(Structure s)
     {
         if (s.HasTreasury || !SpendPop(s, CostTreasury)) return false;
+        GrantTreasury(s);
+        return true;
+    }
+
+    public static void GrantTreasury(Structure s)
+    {
         s.HasTreasury = true;
         s.GoldBonus += TreasuryGold;
-        return true;
     }
 
     public static bool BuyMilitary1(Player p, Structure s)
     {
         if (p.HasMilitary1 || !SpendPop(s, CostMilitary1)) return false;
+        GrantMilitary1(p);
+        return true;
+    }
+
+    public static void GrantMilitary1(Player p)
+    {
         p.HasMilitary1 = true;
         p.ArmyHealthBonus += MilitaryLife;
         foreach (var u in p.Units)
             if (u is Army) { u.MaxLife += 1; u.Life = Math.Min(u.Life + 1, u.MaxLife); }
-        return true;
     }
 
     public static bool BuyMilitary2(Player p, Structure s)
@@ -136,11 +166,16 @@ public static class CivicUpgrades
         if (p.GetResource(ResourceType.Steel) < SteelCostMilitary2) return false;
         if (!SpendPop(s, CostMilitary2)) return false;
         p.AddResource(ResourceType.Steel, -SteelCostMilitary2);
+        GrantMilitary2(p);
+        return true;
+    }
+
+    public static void GrantMilitary2(Player p)
+    {
         p.HasMilitary2 = true;
         p.TankHealthBonus += MilitaryLife;
         foreach (var u in p.Units)
             if (u is Tank) { u.MaxLife += 1; u.Life = Math.Min(u.Life + 1, u.MaxLife); }
-        return true;
     }
 
     /// <summary>
@@ -168,7 +203,7 @@ public static class CivicUpgrades
     public static bool BuyMarket(Player p, Structure s)
     {
         if (p.HasMarket || !SpendPop(s, CostMarket)) return false;
-        p.HasMarket = true;
+        GrantMarket(p);
         return true;
     }
 
@@ -186,7 +221,7 @@ public static class CivicUpgrades
     {
         if (!CanBuyRoads(p, s, out _) || !SpendPop(s, CostRoads)) return false;
         p.AddResource(ResourceType.Steel, -SteelCostRoads);
-        p.HasRoads = true;
+        GrantRoads(p);
         return true;
     }
 
@@ -206,7 +241,7 @@ public static class CivicUpgrades
         if (!CanBuyHighways(p, s, out _) || !SpendPop(s, CostHighways)) return false;
         p.AddResource(ResourceType.Steel, -SteelCostHighways);
         p.AddResource(ResourceType.Oil, -OilCostHighways);
-        p.HasHighways = true;
+        GrantHighways(p);
         return true;
     }
 
@@ -217,7 +252,7 @@ public static class CivicUpgrades
         if (p.GetResource(ResourceType.Oil) < OilCostHighTechnology) return false;
         if (!SpendPop(s, CostHighTechnology)) return false;
         p.AddResource(ResourceType.Oil, -OilCostHighTechnology);
-        p.HasHighTechnology = true;
+        GrantHighTechnology(p);
         return true;
     }
 
@@ -238,7 +273,7 @@ public static class CivicUpgrades
         if (!CanBuyHighTechnology2(p, s, out _) || !SpendPop(s, CostHighTechnology2)) return false;
         p.AddResource(ResourceType.Oil, -OilCostHighTechnology2);
         p.AddResource(ResourceType.Uranium, -UraniumCostHighTechnology2);
-        p.HasHighTechnology2 = true;
+        GrantHighTechnology2(p);
         return true;
     }
 
@@ -285,9 +320,59 @@ public static class CivicUpgrades
     {
         if (!CanBuyMissileDefence(p, s, out _) || !SpendPop(s, CostMissileDefence)) return false;
         p.AddResource(ResourceType.Steel, -SteelCostMissileDefence);
-        s.HasMissileDefence = true;
+        GrantMissileDefence(s);
         return true;
     }
+
+    // The empire-wide upgrades' effects, without their price: what the Buy methods above do once they are paid for
+    public static void GrantMarket(Player p) => p.HasMarket = true;
+    public static void GrantRoads(Player p) => p.HasRoads = true;   // the caller lays them (Roads.Update)
+    public static void GrantHighways(Player p) => p.HasHighways = true;
+    public static void GrantHighTechnology(Player p) => p.HasHighTechnology = true;
+    public static void GrantHighTechnology2(Player p) => p.HasHighTechnology2 = true;
+    public static void GrantMissileDefence(Structure s) => s.HasMissileDefence = true;
+
+    /// <summary>
+    /// An upgrade a scenario starts a power with (ScenarioBuilder, the plan's Part 3): the effect a purchase has, and none
+    /// of its price, populace or news. Each Buy method above pays and then calls the same Grant method, so the two cannot
+    /// drift apart. <paramref name="s"/> is the city or base for a per-structure upgrade, and is not read for one for
+    /// the whole empire. Actions that are not kept (Conscript, Repair) and the hydrogen bomb, which is spent, cannot be
+    /// granted. Roads and highways are laid by the caller (Roads.Update), once every holding is in place.
+    /// </summary>
+    public static void Grant(string key, Player p, Structure? s)
+    {
+        switch (key)
+        {
+            case "industry": GrantIndustry(s!); break;
+            case "fortify": GrantFortify(s!); break;
+            case "watchtower": GrantWatchtower(s!); break;
+            case "housing": GrantHousing(s!); break;
+            case "treasury": GrantTreasury(s!); break;
+            case "missiledefence": GrantMissileDefence(s!); break;
+            case "mil1": GrantMilitary1(p); break;
+            case "mil2": GrantMilitary2(p); break;
+            case "hightech": GrantHighTechnology(p); break;
+            case "hightech2": GrantHighTechnology2(p); break;
+            case "market": GrantMarket(p); break;
+            case "roads": GrantRoads(p); break;
+            case "highways": GrantHighways(p); break;
+            default: throw new ArgumentException($"\"{key}\" cannot be granted", nameof(key));
+        }
+    }
+
+    /// <summary>The upgrades a scenario may grant: everything kept, so not Conscript, Repair or the hydrogen bomb.</summary>
+    public static bool CanGrant(string key) => key is not ("conscript" or "repair" or "hbomb");
+
+    /// <summary>The upgrade a purchase of <paramref name="key"/> needs first, for the whole empire (Military II needs
+    /// Military I, and so on), or null. The Can-buy checks above say the same in words.</summary>
+    public static string? NeedsFirst(string key) => key switch
+    {
+        "mil2" => "mil1",
+        "highways" => "roads",
+        "hightech2" => "hightech",
+        "missiledefence" or "hbomb" => "hightech",
+        _ => null
+    };
 
     public static Army Conscript(Game game, Player p, Structure s)
     {

@@ -27,6 +27,15 @@
     </Content>
   </ItemGroup>
 
+  <!-- The shipped scenarios (.scene files, ScenarioFile), copied beside the exe as Resources is: the Scenario button's
+       file picker opens there first. One glob, so a new scenario needs no edit here. -->
+  <ItemGroup>
+    <None Remove="Scenarios\**\*" />
+    <Content Include="Scenarios\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
   <ItemGroup>
     <Folder Include="Views\" />
   </ItemGroup>

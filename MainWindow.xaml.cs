@@ -56,6 +56,9 @@ namespace EmpireGame
 
         private bool _suppressExitConfirmation = false;
 
+        // Built by the preview constructor (stills, the self-test, the playthrough): nobody is there to see a dialog
+        private bool _previewing;
+
         public MainWindow() : this(null)
         {
         }
@@ -89,6 +92,7 @@ namespace EmpireGame
             if (previewSettings != null)
             {
                 _suppressExitConfirmation = true;
+                _previewing = true;
                 gameSettings = previewSettings;
                 InitializeGame();
                 return;
@@ -142,43 +146,37 @@ namespace EmpireGame
             if (gameSettings.Seed <= 0)
                 gameSettings.Seed = Random.Shared.Next(1, int.MaxValue);
 
-            game = new Game(mapSize, mapSize, playerCount,
-                gameSettings.StartingGold,
-                gameSettings.StartingSteel,
-                gameSettings.StartingOil);
+            // A scenario file builds the game from its own map and powers (the plan's Part 3); otherwise the random
+            // generator does, exactly as before
+            Scenario? scenario = LoadChosenScenario();
+            Game? built = null;
+            if (scenario != null)
+            {
+                // Load has already built the file once, so a build that fails here is unexpected: told, not thrown
+                try { built = ScenarioBuilder.Build(scenario, gameSettings); }
+                catch (ScenarioException ex) when (!_previewing)
+                {
+                    MessageBox.Show($"The scenario could not be set up, so a random map has been made instead.\n\nLine {ex.Line}: {ex.Message}",
+                                    "Scenario", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    gameSettings.ScenarioPath = null;
+                    gameSettings.ScenarioPower = null;
+                    scenario = null;
+                }
+            }
+            if (scenario != null)
+            {
+                game = built!;
+                // What the rest of the window reads from the settings, made true of this game: the human is the
+                // power's leader, and the save is named after them
+                gameSettings.CommanderName = game.Players[0].Name;
+                gameSettings.MapSize = game.Map.Width;
+                gameSettings.NumberOfOpponents = game.Players.Count(p => !p.IsNeutral) - 1;
+            }
+            else
+                StartRandomGame(mapSize, playerCount);
 
             // Difficulty gives the AI an income advantage (Easy 0.75x .. Expert 1.5x; Normal = none)
             game.AIIncomeMultiplier = gameSettings.GetAIBonusMultiplier();
-
-            // Set player name
-            game.Players[0].Name = gameSettings.CommanderName;
-
-            // Update AI players with their personalities (don't create new players!)
-            for (int i = 1; i < playerCount; i++)
-            {
-                Player aiPlayer = game.Players[i]; // Use existing player
-
-                // Assign personality from settings
-                if (gameSettings.AIPersonalities != null && i - 1 < gameSettings.AIPersonalities.Count)
-                {
-                    aiPlayer.Personality = gameSettings.AIPersonalities[i - 1];
-                    aiPlayer.Name = aiPlayer.Personality.Name;
-                }
-                else
-                {
-                    aiPlayer.Personality = new AIPersonality($"AI Commander {i}", AIPlaystyle.Balanced);
-                    aiPlayer.Name = aiPlayer.Personality.Name;
-                }
-            }
-
-            // Assign commander city name sets to all players
-            EmpireGame.Services.CommanderCityNames.AssignToPlayers(game.Players);
-
-            // Every power's starting feeling towards every other, from the seed: all hostile, as games have always
-            // started, but alliances can now form (Relations)
-            Relations.SeedRandomGame(game, gameSettings.Seed);
-
-            GenerateMap();
 
             mapRenderer = new MapRenderer(game, TILE_SIZE) { ShowGrid = showGrid, ShowResources = showResources };
             _effectsLayer?.Children.Clear(); // nothing left playing from a previous game
@@ -209,11 +207,12 @@ namespace EmpireGame
             EndTurnButton.ApplyTemplate();
 
             messageLog.AddMessage($"Welcome, {gameSettings.CommanderName}!", MessageType.Success);
-            messageLog.AddMessage($"Empire Game initialized on {gameSettings.MapType} map.", MessageType.Success);
+            messageLog.AddMessage(scenario != null ? $"Scenario: {scenario.Name}. You lead {game.Players[0].Country}."
+                                                   : $"Empire Game initialized on {gameSettings.MapType} map.", MessageType.Success);
 
             // The first thing ENN says in a new game. It needs the window laid out (the ticker's
             // crawl measures the bar), so it waits for that when the window is new.
-            string welcome = NewsDesk.Welcome(gameSettings.CommanderName);
+            string welcome = NewsDesk.Welcome(gameSettings.CommanderName, game.Players[0].Title);
             if (IsLoaded) Announce(welcome);
             else
             {
@@ -222,7 +221,10 @@ namespace EmpireGame
                 Loaded += onLoaded;
             }
             messageLog.AddMessage($"Map seed: {gameSettings.Seed}", MessageType.Info);
-            messageLog.AddMessage($"Starting resources: 💰{gameSettings.StartingGold} ⚙️{gameSettings.StartingSteel} 🛢️{gameSettings.StartingOil}", MessageType.Info);
+            // A scenario's stores are its own, per power, not the start form's
+            Player you = game.Players[0];
+            messageLog.AddMessage($"Starting resources: 💰{you.Gold} ⚙️{you.Steel} 🛢️{you.Oil}", MessageType.Info);
+            if (scenario != null) OpenOnCapital();
 
             // Debug messages...
             int totalOil = 0;
@@ -246,6 +248,79 @@ namespace EmpireGame
             UpdateEndTurnButtonImage();
             UpdateResourceDisplay();
             UpdateZoomDisplay();
+        }
+
+        // A random game: the players from the start form's choices, then the map from the seed (GenerateMap)
+        private void StartRandomGame(int mapSize, int playerCount)
+        {
+            game = new Game(mapSize, mapSize, playerCount,
+                gameSettings.StartingGold,
+                gameSettings.StartingSteel,
+                gameSettings.StartingOil);
+
+            // Set player name
+            game.Players[0].Name = gameSettings.CommanderName;
+
+            // Update AI players with their personalities (don't create new players!)
+            for (int i = 1; i < playerCount; i++)
+            {
+                Player aiPlayer = game.Players[i]; // Use existing player
+
+                // Assign personality from settings
+                if (gameSettings.AIPersonalities != null && i - 1 < gameSettings.AIPersonalities.Count)
+                {
+                    aiPlayer.Personality = gameSettings.AIPersonalities[i - 1];
+                    aiPlayer.Name = aiPlayer.Personality.Name;
+                }
+                else
+                {
+                    aiPlayer.Personality = new AIPersonality($"AI Commander {i}", AIPlaystyle.Balanced);
+                    aiPlayer.Name = aiPlayer.Personality.Name;
+                }
+            }
+
+            // Assign commander city name sets to all players
+            EmpireGame.Services.CommanderCityNames.AssignToPlayers(game.Players);
+
+            // Every power's starting feeling towards every other, from the seed: all hostile, as games have always
+            // started, but alliances can now form (Relations)
+            Relations.SeedRandomGame(game, gameSettings.Seed);
+
+            GenerateMap();
+        }
+
+        /// <summary>
+        /// The scenario the settings name, read and checked, or null for a random game. The start form has already
+        /// checked the file, but it is read again here, and may have been changed since: a file that no longer reads is
+        /// reported, all its errors with their lines, and a random game is started instead of none. In the preview and
+        /// the playthrough, which have nobody to tell, it is an error.
+        /// </summary>
+        private Scenario? LoadChosenScenario()
+        {
+            if (string.IsNullOrWhiteSpace(gameSettings.ScenarioPath)) return null;
+            var (scenario, errors) = ScenarioFile.Load(gameSettings.ScenarioPath);
+            if (scenario != null) return scenario;
+            string list = string.Join("\n", errors.Take(12).Select(e => e.ToString())) + (errors.Count > 12 ? $"\n... and {errors.Count - 12} more." : "");
+            if (_previewing)
+                throw new InvalidOperationException($"The scenario {gameSettings.ScenarioPath} could not be built:\n{list}");
+            MessageBox.Show($"The scenario {System.IO.Path.GetFileName(gameSettings.ScenarioPath)} could not be read, so a random map has been made instead.\n\n{list}",
+                            "Scenario", MessageBoxButton.OK, MessageBoxImage.Warning);
+            gameSettings.ScenarioPath = null;
+            gameSettings.ScenarioPower = null;
+            return null;
+        }
+
+        // A scenario's map is large and the player's capital can be anywhere on it, so the window opens there, as it
+        // does on a loaded game (InstallLoadedGame). Deferred until the window has a size to scroll.
+        private void OpenOnCapital()
+        {
+            Game started = game;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!ReferenceEquals(game, started)) return;
+                Player human = game.Players[0];
+                if (human.Structures.Count > 0) CenterOnPosition(human.Structures[0].Position);
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         private void UpdateNextButton()
@@ -517,13 +592,13 @@ namespace EmpireGame
             AddTerrainVariety(rand);
 
             // Step 5: Mark coastal water
-            MarkCoastalWater();
+            StartPlacement.MarkCoastalWater(game.Map);
 
             // Step 6: Place resource tiles based on abundance
             PlaceResourceTiles(rand);
 
             // Step 7: Place player starting positions
-            PlacePlayerStartingPositions(continentCenters, rand);
+            StartPlacement.PlacePlayerStartingPositions(game, continentCenters, rand);
         }
 
         private List<TilePosition> GenerateContinentsMap(Random rand)
@@ -1050,391 +1125,6 @@ namespace EmpireGame
                         else
                             tile.Terrain = TerrainType.Plains;
                     }
-                }
-            }
-        }
-
-        private void MarkCoastalWater()
-        {
-            for (int x = 0; x < game.Map.Width; x++)
-            {
-                for (int y = 0; y < game.Map.Height; y++)
-                {
-                    TilePosition pos = new TilePosition(x, y);
-                    Tile tile = game.Map.GetTile(pos);
-
-                    if (tile.Terrain == TerrainType.Ocean)
-                    {
-                        // Check if adjacent to land
-                        bool adjacentToLand = false;
-
-                        for (int dx = -1; dx <= 1; dx++)
-                        {
-                            for (int dy = -1; dy <= 1; dy++)
-                            {
-                                if (dx == 0 && dy == 0) continue;
-
-                                TilePosition neighborPos = new TilePosition(x + dx, y + dy);
-                                if (game.Map.IsValidPosition(neighborPos))
-                                {
-                                    Tile neighbor = game.Map.GetTile(neighborPos);
-                                    if (neighbor.Terrain != TerrainType.Ocean &&
-                                        neighbor.Terrain != TerrainType.CoastalWater)
-                                    {
-                                        adjacentToLand = true;
-                                        break;
-                                    }
-                                }
-                            }
-                            if (adjacentToLand) break;
-                        }
-
-                        if (adjacentToLand)
-                            tile.Terrain = TerrainType.CoastalWater;
-                    }
-                }
-            }
-        }
-
-        private void PlacePlayerStartingPositions(List<TilePosition> continentCenters, Random rand)
-        {
-            // Find the largest continents for player placement
-            List<(TilePosition center, int size)> continentSizes = new List<(TilePosition, int)>();
-
-            foreach (TilePosition center in continentCenters)
-            {
-                int size = MeasureContinentSize(center);
-                continentSizes.Add((center, size));
-            }
-
-            // Sort by size, largest first
-            continentSizes.Sort((a, b) => b.size.CompareTo(a.size));
-
-            // Place each player on a different large continent if possible
-            // How far apart starts should be, in tiles (the larger of the x and y gaps). The
-            // land-mass centres are only a first choice: on a small map they can sit next to
-            // each other, or on one merged land mass, and placing a player at each put
-            // starting cities side by side - sometimes on the same tile, where the second
-            // replaced the first on the map.
-            int playersPerSide = (int)Math.Ceiling(Math.Sqrt(game.Players.Count));
-            int wantedSpacing = Math.Max(6, Math.Min(game.Map.Width, game.Map.Height) / (playersPerSide * 2));
-            var starts = new List<TilePosition>();
-            var unusedCentres = continentSizes.Select(c => c.center).ToList();
-
-            for (int i = 0; i < game.Players.Count; i++)
-            {
-                TilePosition? chosen = null;
-
-                // First choice: a spot near the largest land-mass centre not yet used that
-                // keeps its distance from the players already placed.
-                foreach (TilePosition centre in unusedCentres.ToList())
-                {
-                    TilePosition candidate = FindSuitableStartingPosition(centre, rand);
-                    if (IsFreeStart(candidate) && DistanceToNearest(candidate, starts) >= wantedSpacing)
-                    {
-                        chosen = candidate;
-                        unusedCentres.Remove(centre);
-                        break;
-                    }
-                }
-
-                // Otherwise: the free land tile farthest from everyone already placed.
-                TilePosition startPos = chosen ?? FindFarthestLandPosition(starts, rand);
-                starts.Add(startPos);
-
-                // Create starting City
-                City cityStructure = (City)game.CreateStructure(typeof(City), startPos, i);
-
-                // Check if near coast for naval production and shipyard
-                bool hasWater = HasAdjacentWater(startPos);
-                //cityStructure.CanProduceNaval = hasWater;
-                //cityStructure.HasShipyard = hasWater;
-
-                game.Players[i].Structures.Add(cityStructure);
-                game.Map.GetTile(startPos).Structure = cityStructure;
-                game.Map.GetTile(startPos).OwnerId = i;
-
-                // Add starting units around the base
-                PlaceStartingUnits(i, startPos, rand);
-
-                // The starting city is their home: it keeps 3 armies and a machine for
-                // nothing (Upkeep), which is exactly the force a player starts with
-                foreach (Unit starter in game.Players[i].Units)
-                    starter.HomeStructureId = cityStructure.StructureId;
-            }
-        }
-
-        private bool HasAdjacentWater(TilePosition pos)
-        {
-            int[] dx = { -1, 0, 1, 0, -1, 1, -1, 1 };
-            int[] dy = { 0, 1, 0, -1, -1, -1, 1, 1 };
-
-            for (int i = 0; i < 8; i++)
-            {
-                TilePosition checkPos = new TilePosition(pos.X + dx[i], pos.Y + dy[i]);
-                if (game.Map.IsValidPosition(checkPos))
-                {
-                    Tile tile = game.Map.GetTile(checkPos);
-                    if (tile.Terrain == TerrainType.Ocean || tile.Terrain == TerrainType.CoastalWater)
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
-        private int MeasureContinentSize(TilePosition start)
-        {
-            // Flood fill to measure continent size
-            Queue<TilePosition> queue = new Queue<TilePosition>();
-            HashSet<TilePosition> visited = new HashSet<TilePosition>();
-
-            queue.Enqueue(start);
-            visited.Add(start);
-            int size = 0;
-
-            while (queue.Count > 0)
-            {
-                TilePosition current = queue.Dequeue();
-                Tile? tile = game.Map.GetTile(current);
-
-                if (tile != null && tile.Terrain != TerrainType.Ocean &&
-                    tile.Terrain != TerrainType.CoastalWater)
-                {
-                    size++;
-
-                    // Add neighbors
-                    int[] dx = { -1, 0, 1, 0 };
-                    int[] dy = { 0, 1, 0, -1 };
-
-                    for (int i = 0; i < 4; i++)
-                    {
-                        TilePosition neighborPos = new TilePosition(current.X + dx[i], current.Y + dy[i]);
-                        if (game.Map.IsValidPosition(neighborPos) && !visited.Contains(neighborPos))
-                        {
-                            visited.Add(neighborPos);
-                            queue.Enqueue(neighborPos);
-                        }
-                    }
-                }
-            }
-
-            return size;
-        }
-
-        private bool IsFreeStart(TilePosition position)
-        {
-            Tile tile = game.Map.GetTile(position);
-            return tile != null && tile.Structure == null
-                && tile.Terrain != TerrainType.Ocean && tile.Terrain != TerrainType.CoastalWater;
-        }
-
-        // Tiles to the nearest of the given positions (larger of the x and y gaps);
-        // int.MaxValue when there are none yet.
-        private static int DistanceToNearest(TilePosition position, List<TilePosition> others)
-        {
-            int nearest = int.MaxValue;
-            foreach (TilePosition other in others)
-                nearest = Math.Min(nearest, Math.Max(Math.Abs(position.X - other.X), Math.Abs(position.Y - other.Y)));
-            return nearest;
-        }
-
-        // The free tile that is farthest from every start already placed. Open ground
-        // (plains, land) is preferred; forest, hills and mountain are used only if there is
-        // no open ground at all.
-        private TilePosition FindFarthestLandPosition(List<TilePosition> starts, Random rand)
-        {
-            if (starts.Count == 0)
-                return FindAnyLandPosition(rand);
-
-            var best = new List<TilePosition>();
-            int bestDistance = -1;
-            foreach (bool openGroundOnly in new[] { true, false })
-            {
-                for (int x = 1; x < game.Map.Width - 1; x++)
-                {
-                    for (int y = 1; y < game.Map.Height - 1; y++)
-                    {
-                        var position = new TilePosition(x, y);
-                        if (!IsFreeStart(position)) continue;
-
-                        TerrainType terrain = game.Map.GetTile(position).Terrain;
-                        if (openGroundOnly && terrain != TerrainType.Plains && terrain != TerrainType.Land) continue;
-
-                        int distance = DistanceToNearest(position, starts);
-                        if (distance > bestDistance) { bestDistance = distance; best.Clear(); }
-                        if (distance == bestDistance) best.Add(position);
-                    }
-                }
-                if (best.Count > 0) break;
-            }
-
-            return best.Count > 0 ? best[rand.Next(best.Count)] : FindAnyLandPosition(rand);
-        }
-
-        private TilePosition FindSuitableStartingPosition(TilePosition nearCenter, Random rand)
-        {
-            // Try to find plains or land near the continent center
-            for (int radius = 0; radius < 30; radius++)
-            {
-                List<TilePosition> candidates = new List<TilePosition>();
-
-                for (int dx = -radius; dx <= radius; dx++)
-                {
-                    for (int dy = -radius; dy <= radius; dy++)
-                    {
-                        int x = nearCenter.X + dx;
-                        int y = nearCenter.Y + dy;
-                        TilePosition pos = new TilePosition(x, y);
-
-                        if (game.Map.IsValidPosition(pos))
-                        {
-                            Tile tile = game.Map.GetTile(pos);
-                            // Only accept plains or land (not forest, hills, mountains, or water),
-                            // and never a tile that already holds a city
-                            if (tile.Structure == null && (tile.Terrain == TerrainType.Plains || tile.Terrain == TerrainType.Land))
-                            {
-                                candidates.Add(pos);
-                            }
-                        }
-                    }
-                }
-
-                if (candidates.Count > 0)
-                {
-                    return candidates[rand.Next(candidates.Count)];
-                }
-            }
-            // Fallback - find ANY land position
-            return FindAnyLandPosition(rand);
-        }
-
-        private TilePosition FindAnyLandPosition(Random rand)
-        {
-            List<TilePosition> landPositions = new List<TilePosition>();
-
-            for (int x = 10; x < game.Map.Width - 10; x += 5)
-            {
-                for (int y = 10; y < game.Map.Height - 10; y += 5)
-                {
-                    TilePosition pos = new TilePosition(x, y);
-                    Tile tile = game.Map.GetTile(pos);
-
-                    // Never hand out a tile that already holds a structure: a second
-                    // starting city there overwrote the first on the map, leaving its
-                    // owner with a city nobody could see, attack or capture.
-                    if (tile.Structure == null &&
-                        (tile.Terrain == TerrainType.Plains ||
-                         tile.Terrain == TerrainType.Land ||
-                         tile.Terrain == TerrainType.Forest))
-                    {
-                        landPositions.Add(pos);
-                    }
-                }
-            }
-
-            if (landPositions.Count > 0)
-            {
-                // Prefer tiles with some room from the cities already placed.
-                var existing = game.Players.SelectMany(p => p.Structures).Select(s => s.Position).ToList();
-                var spaced = landPositions
-                    .Where(p => existing.All(e => Math.Max(Math.Abs(e.X - p.X), Math.Abs(e.Y - p.Y)) >= 8))
-                    .ToList();
-                var pool = spaced.Count > 0 ? spaced : landPositions;
-                return pool[rand.Next(pool.Count)];
-            }
-
-            // Last resort: any free dry tile at all, then the map centre.
-            for (int x = 0; x < game.Map.Width; x++)
-            {
-                for (int y = 0; y < game.Map.Height; y++)
-                {
-                    Tile tile = game.Map.GetTile(new TilePosition(x, y));
-                    if (tile.Structure == null &&
-                        tile.Terrain != TerrainType.Ocean && tile.Terrain != TerrainType.CoastalWater)
-                    {
-                        return tile.Position;
-                    }
-                }
-            }
-            return new TilePosition(game.Map.Width / 2, game.Map.Height / 2);
-        }
-
-        private bool IsNearCoast(TilePosition pos)
-        {
-            for (int dx = -3; dx <= 3; dx++)
-            {
-                for (int dy = -3; dy <= 3; dy++)
-                {
-                    TilePosition checkPos = new TilePosition(pos.X + dx, pos.Y + dy);
-                    if (game.Map.IsValidPosition(checkPos))
-                    {
-                        Tile tile = game.Map.GetTile(checkPos);
-                        if (tile.Terrain == TerrainType.Ocean || tile.Terrain == TerrainType.CoastalWater)
-                        {
-                            return true;
-                        }
-                    }
-                }
-            }
-            return false;
-        }
-
-        private void PlaceStartingUnits(int playerId, TilePosition basePos, Random rand)
-        {
-            // Place 2 armies and 1 tank near the base
-            List<TilePosition> positions = new List<TilePosition>();
-
-            for (int dx = -3; dx <= 3; dx++)
-            {
-                for (int dy = -3; dy <= 3; dy++)
-                {
-                    if (dx == 0 && dy == 0) continue; // Skip base position
-
-                    TilePosition pos = new TilePosition(basePos.X + dx, basePos.Y + dy);
-                    if (game.Map.IsValidPosition(pos))
-                    {
-                        Tile tile = game.Map.GetTile(pos);
-                        // Only place units on walkable land
-                        if ((tile.Terrain == TerrainType.Land ||
-                             tile.Terrain == TerrainType.Plains ||
-                             tile.Terrain == TerrainType.Forest ||
-                             tile.Terrain == TerrainType.Hills) &&
-                            tile.Structure == null &&
-                            tile.Units.Count == 0)
-                        {
-                            positions.Add(pos);
-                        }
-                    }
-                }
-            }
-
-            if (positions.Count >= 3)
-            {
-                // Shuffle positions
-                for (int i = positions.Count - 1; i > 0; i--)
-                {
-                    int j = rand.Next(i + 1);
-                    TilePosition temp = positions[i];
-                    positions[i] = positions[j];
-                    positions[j] = temp;
-                }
-
-                // Place 2 armies
-                for (int i = 0; i < 2 && i < positions.Count; i++)
-                {
-                    Army army = new Army { UnitId = game.NextUnitId(), Position = positions[i], OwnerId = playerId };
-                    game.Players[playerId].Units.Add(army);
-                    game.Map.GetTile(positions[i]).Units.Add(army);
-                }
-
-                // Place 1 tank
-                if (positions.Count > 2)
-                {
-                    Tank tank = new Tank { UnitId = game.NextUnitId(), Position = positions[2], OwnerId = playerId };
-                    game.Players[playerId].Units.Add(tank);
-                    game.Map.GetTile(positions[2]).Units.Add(tank);
                 }
             }
         }
@@ -2028,7 +1718,7 @@ namespace EmpireGame
                 var (satellite, site) = game.Launches.Dequeue();
                 if (satellite.OwnerId != game.Players[0].PlayerId || satellite.Life <= 0) continue;
                 if (site != null) CenterOnPosition(site.Position);
-                new LaunchWindow(satellite, site, game.Players[0].Name) { Owner = this }.ShowDialog();
+                new LaunchWindow(satellite, site, game.Players[0].Name, MapRenderer.Paint(game.Players, satellite.OwnerId)) { Owner = this }.ShowDialog();
             }
         }
 
@@ -4205,9 +3895,11 @@ namespace EmpireGame
         private FrameworkElement MakeUnitThumbnail(string unitTypeName, bool veteran)
         {
             // A repair mission is a rocket, not a unit the map draws
+            // In the human's colour, which a scenario may have made other than the first (MapRenderer.Paint)
+            int paint = MapRenderer.Paint(game.Players, 0);
             BitmapSource picture = unitTypeName == nameof(SatelliteRepairMission)
-                ? (Art.IsPixel ? PixelArt.Scenery("Rocket", 0) : null) ?? MapRenderer.GetIconSource("OrbitingSatellite", false)
-                : MapRenderer.GetIconSource(unitTypeName, veteran);
+                ? (Art.IsPixel ? PixelArt.Scenery("Rocket", paint) : null) ?? MapRenderer.GetIconSource("OrbitingSatellite", false, paint)
+                : MapRenderer.GetIconSource(unitTypeName, veteran, paint);
             var image = new System.Windows.Controls.Image
             {
                 Source = picture,
@@ -4940,7 +4632,7 @@ namespace EmpireGame
                     }
                     cap.OwnerId = unit.OwnerId;
                     cap.Life = cap.MaxLife;
-                    cap.CustomName = EmpireGame.Services.CommanderCityNames.NextCityName(game.CurrentPlayer);
+                    cap.CustomName = game.NameOnCapture(cap, game.CurrentPlayer);
                     game.CurrentPlayer.Structures.Add(cap);
                     game.CurrentPlayer.RecordStructureCapture();
                     int minesGained = game.TransferConnectedMines(cap, capOldOwner, game.CurrentPlayer);
@@ -5158,12 +4850,12 @@ namespace EmpireGame
 
                                 capturedStructure.OwnerId = unit.OwnerId;
                                 capturedStructure.Life = capturedStructure.MaxLife;
-                                capturedStructure.CustomName = EmpireGame.Services.CommanderCityNames.NextCityName(game.CurrentPlayer);
+                                capturedStructure.CustomName = game.NameOnCapture(capturedStructure, game.CurrentPlayer);
                                 game.CurrentPlayer.Structures.Add(capturedStructure);
                                 game.CurrentPlayer.RecordStructureCapture();
                                 int minesGained2 = game.TransferConnectedMines(capturedStructure, oldOwner, game.CurrentPlayer);
                                 string mineMsg2 = minesGained2 > 0 ? $" ({minesGained2} connected mine(s) also transferred)" : "";
-                                AddMessage($"🏆 You captured and renamed it {capturedStructure.GetName()}!{mineMsg2}", MessageType.Success);
+                                AddMessage($"🏆 You captured {(game.KeepCityNames ? "" : "and renamed it ")}{capturedStructure.GetName()}!{mineMsg2}", MessageType.Success);
                                 Effects.CapturePulse(destination, MapRenderer.PlayerColor(game, unit.OwnerId));
                             }
                         }
@@ -5394,12 +5086,12 @@ namespace EmpireGame
 
                 capturedStructure.OwnerId = unit.OwnerId;
                 capturedStructure.Life = capturedStructure.MaxLife;
-                capturedStructure.CustomName = EmpireGame.Services.CommanderCityNames.NextCityName(game.CurrentPlayer);
+                capturedStructure.CustomName = game.NameOnCapture(capturedStructure, game.CurrentPlayer);
                 game.CurrentPlayer.Structures.Add(capturedStructure);
                 game.CurrentPlayer.RecordStructureCapture();
                 int minesGained3 = game.TransferConnectedMines(capturedStructure, oldOwner, game.CurrentPlayer);
                 string mineMsg3 = minesGained3 > 0 ? $" ({minesGained3} connected mine(s) also transferred)" : "";
-                AddMessage($"🏰 You captured and renamed it {capturedStructure.GetName()}!{mineMsg3}", MessageType.Success);
+                AddMessage($"🏰 You captured {(game.KeepCityNames ? "" : "and renamed it ")}{capturedStructure.GetName()}!{mineMsg3}", MessageType.Success);
                 Effects.CapturePulse(destination, MapRenderer.PlayerColor(game, unit.OwnerId));
             }
 
@@ -8057,6 +7749,16 @@ namespace EmpireGame
                 ShowGameOver(among, among ? "A shared victory: only you and your allies remain."
                                           : "Only allies remain, and you are not among them.");
             }
+            else if (game.TurnLimitReached)
+            {
+                // A scenario's "turn-limit:" has passed: whoever holds the most cities and bases wins, a tie shared
+                var leaders = game.TurnLimitLeaders();
+                bool among = leaders.Contains(humanPlayer);
+                string others = string.Join(", ", leaders.Where(p => p != humanPlayer).Select(p => NewsDesk.Name(game, p.PlayerId)));
+                ShowGameOver(among, among
+                    ? (leaders.Count == 1 ? "The last round is played: you hold the most cities and bases." : $"The last round is played: you share the lead with {others}.")
+                    : $"The last round is played: {others} {(leaders.Count == 1 ? "holds" : "hold")} the most cities and bases.");
+            }
         }
 
         private void ShowGameOver(bool victory, string? subtitle = null)
@@ -8575,7 +8277,7 @@ namespace EmpireGame
             }
 
             CenterOnPosition(site.Position);
-            new LaunchWindow(shuttle, station, site, owner.Name) { Owner = this }.ShowDialog();
+            new LaunchWindow(shuttle, station, site, owner.Name, MapRenderer.Paint(game.Players, shuttle.OwnerId)) { Owner = this }.ShowDialog();
             AddMessage($"🚀 Shuttle launched from {site.GetName()}: {string.Join(" and ", shuttle.Cargo.Select(u => u.GetName()))} docked at the orbital station. "
                      + "Drop them from Mission Control.", MessageType.Success);
             SelectStructure(site);
@@ -8648,7 +8350,7 @@ namespace EmpireGame
             game.ShuttleDrops = new Queue<Game.ShuttleDrop>(drops);
 
             CenterOnPosition(drop.At);
-            new LaunchWindow(drop, game.Players[0].Name) { Owner = this }.ShowDialog();
+            new LaunchWindow(drop, game.Players[0].Name, MapRenderer.Paint(game.Players, drop.Shuttle.OwnerId)) { Owner = this }.ShowDialog();
             await RevealLandingAsync(drop);
             AddMessage($"🚀 {string.Join(" and ", drop.Landed.Select(u => u.GetName()))} landed at ({drop.At.X},{drop.At.Y}). "
                      + "They can move next turn.", MessageType.Success);
@@ -8809,7 +8511,7 @@ namespace EmpireGame
                 }
                 if (site != null) CenterOnPosition(site.Position);
                 int added = game.RepairSatellite(target, player);
-                new LaunchWindow(target, site, player.Name, added) { Owner = this }.ShowDialog();
+                new LaunchWindow(target, site, player.Name, added, MapRenderer.Paint(game.Players, target.OwnerId)) { Owner = this }.ShowDialog();
                 AddMessage($"🛠 The repair crew docked with the {target.DisplayName}: +{added} rounds, {target.TurnsToLive} left.", MessageType.Success);
             }
         }
@@ -8827,7 +8529,7 @@ namespace EmpireGame
                 if (!own && !game.BlastZone(crash.At).Any(IsVisibleToHuman)) continue;
                 CenterOnPosition(crash.At);
                 RenderMap();
-                new LaunchWindow(crash, OwnerName(crash.OwnerId)) { Owner = this }.ShowDialog();
+                new LaunchWindow(crash, OwnerName(crash.OwnerId), MapRenderer.Paint(game.Players, crash.Satellite.OwnerId)) { Owner = this }.ShowDialog();
                 await AnimateCrashAsync(crash.At);
             }
         }

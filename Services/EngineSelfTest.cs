@@ -101,6 +101,7 @@ namespace EmpireGame
             Section("A map seed gives the same map again", SeededMaps);
             Section("Feelings between powers", FeelingsBetweenPowers);
             Section("Neutral countries", NeutralCountries);
+            Section("Scenarios (.scene files)", Scenarios);
             Section("Save and load", SaveRoundTrip);
 
             report.AppendLine();
@@ -5533,6 +5534,426 @@ namespace EmpireGame
             loaded.Game.CurrentPlayerIndex = 1;
             loaded.Game.NextTurn();
             Check(loaded.Game.CurrentPlayerIndex == 0, "and a loaded game still steps over it");
+        }
+
+        // ───────────────────────── scenarios: .scene files (ScenarioFile, ScenarioBuilder) ─────────────────────────
+
+        // A small scenario with one of everything the format has: a power with a two-word name, a leader, a title, a
+        // colour, stores, upgrades for the empire and for a city, a capital, a base with a shipyard and ships kept in
+        // it, a mine on a deposit, units spilling off a full square, aircraft and foot units kept in a city, a ship at
+        // sea; a power with no leader or title; one that starts at random in a region, with a named capital and units
+        // kept in it; a neutral with a mixed garrison; and feelings one way, both ways, with drift, towards a neutral and
+        // by default. Not square, as no random map ever is not: a swapped x and y would show.
+        private static readonly string SampleScene = string.Join("\n", new[]
+        {
+            "# A sample for the self-test",                       //  1
+            "scenario: Test Straits",                             //  2
+            "description: A sample for the self-test.",           //  3
+            "size: 16 x 10",                                      //  4
+            "turn-limit: 50",                                     //  5
+            "legend: ~ sea  . plains  , land  f forest  h hills  ^ mountains", // 6
+            "map:",                                               //  7
+            "  ,,,,,,~~~~,,,,,,",                                 //  8  y0
+            "  ,,,,,,~~~~,,,,,,",                                 //  9  y1
+            "  ,,h,,,~~~~,,^,,,",                                 // 10  y2
+            "  ,,,,,,~~~~,,^,,,",                                 // 11  y3
+            "  ,,,,,,~~~~,,,,,,",                                 // 12  y4
+            "  ,,,,,,~~~~,,,,,,",                                 // 13  y5
+            "  ~~~~~~~~~~~~~~~~",                                 // 14  y6
+            "  ~~,,,,,,,,,,,,~~",                                 // 15  y7
+            "  ~~,,,,,,,,,,,,~~",                                 // 16  y8
+            "  ~~,,,,,,,,,,,,~~",                                 // 17  y9
+            "resource oil 1,4 Black Fen",                         // 18
+            "power Red Kingdom",                                  // 19
+            "  leader: Ada Stone",                                // 20
+            "  title: Queen",                                     // 21
+            "  colour: yellow",                                   // 22
+            "  ai: Aggressive",                                   // 23
+            "  stores: gold 40, steel 30, oil 15",                // 24
+            "  upgrades: Roads, Military I",                      // 25
+            "  city Redhold 1,1 capital with Industry",           // 26
+            "  base Redport 5,2 shipyard",                        // 27
+            "  mine steel 2,2 Grey Hill",                         // 28
+            "  units at Redhold: 4 army",                         // 29
+            "  units at 3,4: 2 tanks",                            // 30
+            "  units in Redport: 2 destroyer",                    // 31
+            "  units in Redhold: fighter, 2 army",                // 32
+            "  units at 7,3: submarine",                          // 33
+            "power Blue",                                         // 34
+            "  colour: cyan",                                     // 35
+            "  ai: Naval",                                        // 36
+            "  city Bluetown 14,1 capital",                       // 37
+            "  units at 13,1: army",                              // 38
+            "power Green Cape",                                   // 39
+            "  leader: Odo",                                      // 40
+            "  start: random region 3,7 12,9",                    // 41
+            "  capital: Capetown",                                // 42
+            "  units in Capetown: artillery",                     // 43
+            "neutral Freeport",                                   // 44
+            "  city Freeport 10,4 garrison 2 army, tank",         // 45
+            "feelings:",                                          // 46
+            "  Red Kingdom -> Blue 10",                           // 47
+            "  Blue <-> Green Cape 70 drift -1/4",                // 48
+            "  Red Kingdom -> Freeport 20",                       // 49
+            "  default 33",                                       // 50
+        });
+
+        private static Scenario SampleScenario()
+        {
+            var (scenario, errors) = ScenarioFile.Parse(SampleScene);
+            if (scenario == null) throw new InvalidOperationException("the sample scenario does not parse: " + string.Join("; ", errors));
+            return scenario;
+        }
+
+        private static Game BuildSample(string power, int seed = 7) =>
+            ScenarioBuilder.Build(SampleScenario(), new GameSettings { ScenarioPower = power, Seed = seed });
+
+        // The sample with one line replaced (by its number), or with lines added after it
+        private static string SampleWith(int line, string replacement) =>
+            string.Join("\n", SampleScene.Split('\n').Select((text, i) => i + 1 == line ? replacement : text));
+
+        // Parses the text and checks one error names the line and says what is wrong
+        private static void ErrorAt(string text, int line, string says, string what)
+        {
+            var (scenario, errors) = ScenarioFile.Parse(text);
+            if (scenario != null) errors.AddRange(ScenarioFile.Check(scenario));
+            ScenarioError? found = errors.FirstOrDefault(e => e.Line == line && e.Message.Contains(says, StringComparison.OrdinalIgnoreCase));
+            Check(found != null && found.ToString().StartsWith($"Line {line}: "),
+                  $"{what}: {(found != null ? found.ToString() : "not found; got " + (errors.Count == 0 ? "no errors" : string.Join(" | ", errors)))}");
+        }
+
+        private static void Scenarios()
+        {
+            // ── The sample parses, and builds exactly ──
+            var (parsed, parseErrors) = ScenarioFile.Parse(SampleScene);
+            Check(parsed != null && parseErrors.Count == 0, "the sample scene parses with no errors" + (parseErrors.Count > 0 ? ": " + string.Join(" | ", parseErrors) : ""));
+            Check(parsed != null && ScenarioFile.Check(parsed).Count == 0, "and builds with no errors");
+            Game game = BuildSample("Blue");
+            Player blue = game.Players[0], red = game.Players[1], green = game.Players[2], freeport = game.Players[3];
+            Check(game.Map.Width == 16 && game.Map.Height == 10 && game.Players.Count == 4,
+                  "the map is the file's size, 16 x 10, with three powers and a neutral");
+            Check(blue.Country == "Blue" && !blue.IsAI && red.Country == "Red Kingdom" && red.IsAI && green.Country == "Green Cape" && green.IsAI
+                  && freeport.IsNeutral && freeport.Name == "Freeport",
+                  "the power the human picked is player 0; the others follow in file order and are the computer's; the neutral comes last");
+            Check(game.Map.GetTile(new TilePosition(2, 2)).Terrain == TerrainType.Hills && game.Map.GetTile(new TilePosition(12, 3)).Terrain == TerrainType.Mountain
+                  && game.Map.GetTile(new TilePosition(0, 9)).Terrain == TerrainType.Ocean && game.Map.GetTile(new TilePosition(15, 1)).Terrain == TerrainType.Land
+                  && game.Map.GetTile(new TilePosition(6, 0)).Terrain == TerrainType.CoastalWater && game.Map.GetTile(new TilePosition(7, 0)).Terrain == TerrainType.Ocean,
+                  "terrain comes from the rows, x across and y down, and sea beside land becomes coastal water");
+            Check(game.Map.GetTile(new TilePosition(1, 4)).Resource == ResourceType.Oil, "a resource line puts the deposit on its square");
+
+            // Names, titles and what ENN calls them
+            Check(red.Name == "Ada Stone" && red.Title == "Queen" && NewsDesk.Name(game, red.PlayerId) == "Queen Ada Stone",
+                  $"a leader and a title: ENN says \"{NewsDesk.Name(game, red.PlayerId)}\"");
+            Check(NewsDesk.Name(game, blue.PlayerId) == "Blue" && NewsDesk.Name(game, green.PlayerId) == "Odo" && NewsDesk.Name(game, freeport.PlayerId) == "Freeport",
+                  "no title: ENN names the leader alone, or the country when there is no leader either; a neutral by its name");
+            Check(NewsDesk.Welcome(red.Name, red.Title).StartsWith("Welcome Queen Ada Stone,") && NewsDesk.Welcome("Alessi").StartsWith("Welcome Emperor Alessi,"),
+                  "the welcome uses the title, and a random game's is still \"Welcome Emperor ...\"");
+            Check(NewsDesk.Name(ThreePowers(), 1) == "Emperor Player 1", "a game without a scenario still says \"Emperor\"");
+            Check(red.Personality?.Playstyle == AIPlaystyle.Aggressive && blue.Personality?.Playstyle == AIPlaystyle.Naval && green.Personality?.Playstyle == AIPlaystyle.Balanced,
+                  "each power plays as its \"ai:\" line says, Balanced when it has none");
+
+            // Stores
+            Check(red.Gold == 40 && red.Steel == 30 && red.Oil == 15 && red.GetResource(ResourceType.Uranium) == 0,
+                  "stores: gold 40, steel 30, oil 15, and nothing not listed");
+            Check(blue.Gold == ScenarioFile.StandardGold && blue.Steel == 0 && blue.Oil == 0, $"a power with no stores line starts as a new game does: {ScenarioFile.StandardGold} gold");
+
+            // Holdings
+            var redhold = red.Structures[0] as City;
+            var redport = red.Structures.OfType<Base>().SingleOrDefault();
+            var mine = red.Structures.OfType<Mine>().SingleOrDefault();
+            Check(redhold != null && redhold.GetName() == "Redhold" && redhold.Position.Equals(new TilePosition(1, 1)) && game.Map.GetTile(redhold.Position).Structure == redhold
+                  && game.Map.GetTile(redhold.Position).OwnerId == red.PlayerId,
+                  "the capital is its owner's first holding, on its square, under the file's name");
+            Check(redhold != null && redhold.HasIndustry && !blue.Structures[0].HasIndustry, "a city's \"with Industry\" is granted to that city alone");
+            Check(redport != null && redport.GetName() == "Redport" && redport.HasShipyard && redport.CanProduceNaval, "a base with \"shipyard\" can build and keep ships");
+            Check(mine != null && mine.Resource == ResourceType.Steel && mine.GetName() == "Grey Hill" && game.Map.GetTile(new TilePosition(2, 2)).Resource == ResourceType.Steel
+                  && mine.IsConnected,
+                  "a mine is on a steel deposit of its own, named, and connected to its owner's city by a supply line");
+            var bluetown = blue.Structures.Single();
+            Check(bluetown.GetName() == "Bluetown" && bluetown.Position.Equals(new TilePosition(14, 1)), "the other power's city is where its line says");
+
+            // Upgrades: granted, not bought; Military I is on every army exactly once
+            int armyLife = new Army().MaxLife;
+            Check(red.HasRoads && red.HasMilitary1 && !red.HasHighways && !blue.HasRoads && !blue.HasMilitary1, "upgrades: Roads and Military I, for that power alone");
+            Check(red.Units.OfType<Army>().All(a => a.MaxLife == armyLife + CivicUpgrades.MilitaryLife && a.Life == a.MaxLife)
+                  && blue.Units.OfType<Army>().All(a => a.MaxLife == armyLife),
+                  $"Military I gives every one of the power's armies {CivicUpgrades.MilitaryLife} more life, once ({armyLife} to {armyLife + CivicUpgrades.MilitaryLife}), and no one else's");
+            Check(Enumerable.Range(0, 16).Any(x => Enumerable.Range(0, 10).Any(y => game.Map.GetTile(new TilePosition(x, y)).RoadOwnerId == red.PlayerId)),
+                  "its roads are laid at once between its city and its base");
+            Check(redhold != null && redhold.Population == new City().Population && red.Gold == 40, "and granting them cost no populace and no stores");
+
+            // Units
+            int OnSquare(Player p, int x, int y, Type type) => game.Map.GetTile(new TilePosition(x, y)).Units.Count(u => u.OwnerId == p.PlayerId && u.GetType() == type);
+            Check(OnSquare(red, 1, 1, typeof(Army)) == 3 && OnSquare(red, 0, 0, typeof(Army)) == 1,
+                  "4 armies at the capital: 3 on its square (a square holds 3), and the fourth on the first square around it, the same one every time");
+            Check(OnSquare(red, 3, 4, typeof(Tank)) == 2, "2 tanks at 3,4, on that square");
+            Check(redport != null && redport.Shipyard.Count == 2 && redport.Shipyard.All(s => s is Destroyer && s.Position.X == -1),
+                  "2 destroyers kept in the base's shipyard, off the map");
+            Check(redhold != null && redhold.Airport.Count == 1 && redhold.Airport[0] is Fighter fighter && fighter.HomeBaseId == redhold.StructureId
+                  && redhold.Barracks.Count == 2 && redhold.Barracks.All(a => a is Army),
+                  "a fighter in the capital's airport, homed there, and 2 armies in its barracks");
+            Check(OnSquare(red, 7, 3, typeof(Submarine)) == 1, "a submarine at sea, at 7,3");
+            Check(red.Units.Count == 4 + 2 + 2 + 1 + 2 + 1 && blue.Units.Count == 1 && OnSquare(blue, 13, 1, typeof(Army)) == 1,
+                  $"every unit the lines list, and no others: {red.Units.Count} for the Red Kingdom, {blue.Units.Count} for Blue");
+            Check(game.Players.Where(p => !p.IsNeutral).SelectMany(p => p.Units).All(u => u.HomeStructureId >= 0 && game.Players[u.OwnerId].Structures.Any(s => s.StructureId == u.HomeStructureId)),
+                  "every unit has a home among its owner's cities and bases, so upkeep finds it one");
+            Check(game.Map.GetTile(new TilePosition(0, 0)).Units.All(u => u.HomeStructureId == redhold?.StructureId), "a unit placed at a city is homed in that city");
+
+            // The neutral
+            City? freeportCity = freeport.Structures.OfType<City>().SingleOrDefault();
+            Check(freeportCity != null && freeportCity.GetName() == "Freeport" && freeportCity.Position.Equals(new TilePosition(10, 4))
+                  && game.Map.GetTile(freeportCity.Position).Units.Count(u => u.OwnerId == freeport.PlayerId) == 3
+                  && freeport.Units.OfType<Army>().Count() == 2 && freeport.Units.OfType<Tank>().Count() == 1,
+                  "the neutral's city with its garrison of 2 armies and a tank, all three on its square");
+
+            // Feelings and drift
+            Check(Relations.Feeling(red, blue) == 10 && Relations.Feeling(blue, red) == 33, "Red Kingdom -> Blue 10 is one way; Blue's towards Red is the default, 33");
+            Check(Relations.Feeling(blue, green) == 70 && Relations.Feeling(green, blue) == 70 && Relations.Allied(blue, green),
+                  "Blue <-> Green Cape 70 sets both ways: they start allied");
+            Check(blue.Drift.TryGetValue(green.PlayerId, out FeelingDrift drift) && drift == new FeelingDrift(-1, 4)
+                  && green.Drift.TryGetValue(blue.PlayerId, out FeelingDrift back) && back == new FeelingDrift(-1, 4) && !red.Drift.Any(),
+                  "drift -1/4 is set both ways on that pair, and on no other");
+            Check(Relations.Feeling(red, green) == 33 && Relations.Feeling(green, red) == 33, "a pair the file does not list starts at the default");
+            Check(Relations.Feeling(red, freeport) == 20 && Relations.Feeling(blue, freeport) == Relations.NeutralDefault && Relations.Feeling(freeport, red) == Relations.NeutralDefault,
+                  "a feeling towards a neutral is the file's (20), and one it does not list stays at 50, not the default: a neutral is nobody's target unless the file says so");
+            var noDefault = ScenarioFile.Parse(SampleWith(50, "  # no default")).Scenario!;
+            Check(noDefault.Feeling("Red Kingdom", "Green Cape") == Relations.Unset, $"with no default line, an unlisted pair of powers starts at {Relations.Unset}");
+            var neutralDefault = ScenarioFile.Parse(SampleWith(50, "  default neutral 40")).Scenario!;
+            Game cooler = ScenarioBuilder.Build(neutralDefault, new GameSettings { Seed = 7 });
+            Check(Relations.Feeling(cooler.Players[1], cooler.Players[3]) == 40 && Relations.Feeling(cooler.Players[0], cooler.Players[3]) == 20,
+                  "\"default neutral 40\" sets every unlisted feeling with a neutral; a listed one keeps its number");
+
+            // Colours follow the power, not its place
+            Check(red.Colour == 3 && blue.Colour == 6 && green.Colour == 0 && MapRenderer.Paint(game.Players, blue.PlayerId) == 6
+                  && MapRenderer.Paint(game.Players, red.PlayerId) == 3 && MapRenderer.PlayerColor(game, blue.PlayerId) == MapRenderer.PlayerColor(6)
+                  && MapRenderer.Paint(game.Players, freeport.PlayerId) == MapRenderer.NeutralPaint,
+                  "colours: yellow and cyan as their lines say, the first free one (blue) for the power with none, even for player 0; the neutral grey");
+            Check(MapRenderer.Paint(ThreePowers().Players, 2) == 2, "a random game's power is still the colour of its place");
+
+            // The Diplomacy window's swatch for a power is that power's colour, wherever it is in the list
+            var diplomacy = new DiplomacyWindow(game, blue);
+            var swatches = diplomacy.CardsPanel.Children.OfType<System.Windows.Controls.Border>()
+                .Select(card => ((((card.Child as System.Windows.Controls.StackPanel)?.Children[0] as System.Windows.Controls.StackPanel)?.Children[0] as System.Windows.Controls.Border)?.Background
+                                 as System.Windows.Media.SolidColorBrush)?.Color).ToList();
+            Check(swatches.SequenceEqual(new System.Windows.Media.Color?[] { MapRenderer.PlayerColor(3), MapRenderer.PlayerColor(0) }),
+                  "the Diplomacy window shows each power in its own colour: the Red Kingdom yellow, Green Cape blue");
+            diplomacy.Close();
+
+            // Scenario-wide rules
+            Check(game.KeepCityNames && game.TurnLimit == 50 && !Generated(new GameSettings { MapSize = 50, NumberOfOpponents = 1, InitialTileSize = 16, Seed = 5 }).KeepCityNames,
+                  "a scenario game keeps captured cities' names and has its turn limit; a random game does neither");
+
+            // ── The human's choice moves no holding and no feeling ──
+            Game asRed = BuildSample("Red Kingdom");
+            Player red0 = asRed.Players[0], blue1 = asRed.Players.Single(p => p.Country == "Blue");
+            Check(red0.Country == "Red Kingdom" && !red0.IsAI && red0.Structures[0].Position.Equals(new TilePosition(1, 1)) && Relations.Feeling(red0, blue1) == 10
+                  && Relations.Feeling(blue1, red0) == 33 && red0.Colour == 3 && blue1.Colour == 6,
+                  "played as the Red Kingdom instead, it is player 0, with the same capital, the same feelings and the same colour");
+            string Layout(Game g) => string.Join(";", g.Players.OrderBy(p => p.Country).SelectMany(p => p.Structures.Select(s => $"{p.Country}:{s.GetName()}@{s.Position.X},{s.Position.Y}")
+                .Concat(p.Units.Select(u => $"{p.Country}:{u.GetType().Name}@{u.Position.X},{u.Position.Y}").OrderBy(s => s, StringComparer.Ordinal))));
+            Check(Layout(asRed) == Layout(game), "and every holding and unit, the random start's too, is where it was when Blue was picked");
+
+            // ── Random starts ──
+            City? capetown = green.Structures.OfType<City>().SingleOrDefault();
+            Check(capetown != null && capetown.GetName() == "Capetown" && capetown.Position.X >= 3 && capetown.Position.X <= 12 && capetown.Position.Y >= 7 && capetown.Position.Y <= 9,
+                  $"a random start is a city inside its region, named by \"capital:\" ({capetown?.Position.X},{capetown?.Position.Y})");
+            Check(green.Units.OfType<Army>().Count() == 2 && green.Units.OfType<Tank>().Count() == 1 && green.Units.Where(u => !(u is Artillery)).All(u => u.Position.X >= 0)
+                  && capetown != null && capetown.MotorPool.Count == 1 && capetown.MotorPool[0] is Artillery,
+                  "with the standard start's 2 armies and a tank around it, and the artillery its line keeps inside");
+            Check(green.Units.All(u => u.HomeStructureId == capetown?.StructureId), "all homed in its city");
+            Check(Layout(BuildSample("Blue", seed: 7)) == Layout(game), "the same seed gives the same random start");
+            var places = Enumerable.Range(1, 8).Select(seed => BuildSample("Blue", seed).Players[2].Structures[0].Position).Distinct().Count();
+            Check(places > 1, $"and other seeds other places: {places} different squares from 8 seeds");
+            Check(Layout(BuildSample("Blue", seed: 7)).Split(';').Where(s => !s.StartsWith("Green Cape")).SequenceEqual(Layout(BuildSample("Blue", seed: 3)).Split(';').Where(s => !s.StartsWith("Green Cape"))),
+                  "the seed moves only the random start: every fixed holding and unit stays put");
+            // A narrow region, two squares wide at the east end of the southern land: every seed keeps inside it
+            Scenario narrow = ScenarioFile.Parse(SampleWith(41, "  start: random region 12,7 13,9")).Scenario!;
+            var narrowStarts = Enumerable.Range(1, 8).Select(seed => ScenarioBuilder.Build(narrow, new GameSettings { Seed = seed }).Players[2].Structures[0].Position).ToList();
+            Check(narrowStarts.All(p => p.X >= 12 && p.X <= 13 && p.Y >= 7 && p.Y <= 9),
+                  $"a random start keeps inside its region, however small, on every seed: {string.Join(" ", narrowStarts.Select(p => $"{p.X},{p.Y}"))}");
+
+            // ── A captured scenario city keeps its name ──
+            Check(game.NameOnCapture(bluetown, red) == "Bluetown", "a scenario's captured city keeps its name");
+            for (int keep = 0; keep < 2; keep++)
+            {
+                bool renamedKept = false, won = false;
+                for (int attempt = 0; attempt < 40 && !won; attempt++)
+                {
+                    Game fight = ThreePowers();
+                    fight.KeepCityNames = keep == 1;
+                    AddCity(fight, 0, 1, 1);
+                    AddCity(fight, 2, 10, 4);
+                    Structure ruin = AddCity(fight, 0, 6, 2);
+                    ruin.CustomName = "Warsaw";
+                    ruin.Life = 0;
+                    var spy = Place(fight, new Spy { IsRevealed = true }, 2, 6, 2);
+                    var tank = Place(fight, new Tank(), 1, 5, 2);
+                    AiAttack(fight, tank, spy);
+                    if (ruin.OwnerId != 1) continue;
+                    won = true;
+                    renamedKept = keep == 1 ? ruin.GetName() == "Warsaw" : ruin.GetName() != "Warsaw";
+                }
+                Check(won && renamedKept, keep == 1 ? "a city the computer takes after a fight keeps its scenario name (Warsaw stays Warsaw)"
+                                                    : "in a random game the same capture still renames it after the captor's commander");
+            }
+            // The third capture site: a unit standing in an enemy city breaches the last of its walls
+            for (int keep = 0; keep < 2; keep++)
+            {
+                bool breached = false, named = false;
+                for (int attempt = 0; attempt < 40 && !breached; attempt++)
+                {
+                    var (siege, _, bern) = NeutralWorld(armies: 0);
+                    siege.KeepCityNames = keep == 1;
+                    bern.Life = 1;
+                    Place(siege, new Tank(), 1, bern.Position.X, bern.Position.Y);
+                    siege.Players[1].Personality = new AIPersonality("Hammer", AIPlaystyle.Aggressive);
+                    siege.Players[1].Feelings[2] = 20;
+                    foreach (Player p in siege.Players) p.UpdateVision(siege.Map);
+                    siege.CurrentPlayerIndex = 1;
+                    new AIController(siege).ExecuteAITurn(siege.Players[1]);
+                    if (bern.OwnerId != 1) continue;
+                    breached = true;
+                    named = keep == 1 ? bern.GetName() == "Bern" : bern.GetName() != "Bern";
+                }
+                Check(breached && named, keep == 1 ? "and one whose walls the computer breaches from inside (Bern stays Bern)" : "which a random game renames too");
+            }
+            for (int keep = 0; keep < 2; keep++)
+            {
+                var (taken, _, bern) = NeutralWorld(armies: 0);
+                taken.KeepCityNames = keep == 1;
+                bern.Life = 0;
+                Place(taken, new Tank(), 1, 5, 2);
+                taken.Players[1].Personality = new AIPersonality("Hammer", AIPlaystyle.Aggressive);
+                taken.Players[1].Feelings[2] = 20;
+                foreach (Player p in taken.Players) p.UpdateVision(taken.Map);
+                taken.CurrentPlayerIndex = 1;
+                new AIController(taken).ExecuteAITurn(taken.Players[1]);
+                Check(bern.OwnerId == 1 && (keep == 1 ? bern.GetName() == "Bern" : bern.GetName() != "Bern"),
+                      keep == 1 ? "so does an empty city the computer walks into (Bern stays Bern)" : $"which a random game renames ({bern.GetName()})");
+            }
+
+            // ── The turn limit ──
+            Game limited = BuildSample("Blue");
+            limited.TurnNumber = 50;
+            Check(!limited.TurnLimitReached, "the game goes on through the last round, 50");
+            limited.TurnNumber = 51;
+            Check(limited.TurnLimitReached && limited.TurnLimitLeaders().SequenceEqual(new[] { limited.Players[1] }),
+                  "after it, the power with the most cities and bases wins: the Red Kingdom, with 2");
+            limited.Players[0].Structures.Add(limited.CreateStructure(typeof(Base), new TilePosition(14, 4), 0));
+            Check(limited.TurnLimitLeaders().Count == 2, "a tie is shared");
+            for (int i = 0; i < 3; i++) limited.Players[3].Structures.Add(limited.CreateStructure(typeof(City), new TilePosition(-1, -1), 3));
+            Check(!limited.TurnLimitLeaders().Contains(limited.Players[3]), "and a neutral never wins, however many cities it holds");
+            Check(!ThreePowers().TurnLimitReached, "a game with no turn limit never reaches one");
+
+            // ── Saved and loaded ──
+            var loaded = SaveGame.FromJson(SaveGame.ToJson(game, new GameSettings { ScenarioPath = "x.scene", ScenarioPower = "Blue", Seed = 7 }, new List<GameMessage>(), 32));
+            Game again = loaded.Game;
+            Check(again.Players[1].Title == "Queen" && again.Players[1].Country == "Red Kingdom" && again.Players[0].Title == "" && again.Players[1].Colour == 3
+                  && again.Players[0].Colour == 6 && again.Players[3].IsNeutral && again.KeepCityNames && again.TurnLimit == 50,
+                  "a saved scenario game keeps titles, countries, colours, neutrals, kept names and the turn limit");
+            Check(Relations.Feeling(again.Players[1], again.Players[0]) == 10 && again.Players[0].Drift.TryGetValue(2, out FeelingDrift kept) && kept == new FeelingDrift(-1, 4)
+                  && again.Players[1].Structures[0].GetName() == "Redhold" && loaded.Settings.ScenarioPath == "x.scene" && loaded.Settings.ScenarioPower == "Blue",
+                  "and its feelings, drift, city names and where it came from");
+            Check(NewsDesk.Name(again, 1) == "Queen Ada Stone", "ENN still calls her Queen after loading");
+
+            // ── Every error names its line and says how to fix it ──
+            ErrorAt(SampleWith(10, "  ,,h,,,~~~~,,^,,"), 10, "is 15 squares wide", "a short map row");
+            ErrorAt(SampleWith(17, "  # a row taken out"), 7, "has 9 rows", "a row missing: the error is at the map line");
+            ErrorAt(SampleWith(9, "  ,,,,,,~~x~,,,,,,"), 9, "'x' at column 8 of map row 1 is not in the legend", "an unknown terrain letter");
+            ErrorAt(SampleWith(37, "  city Bluetown 8,1 capital"), 37, "which is sea", "a city in the sea");
+            ErrorAt(SampleWith(37, "  city Bluetown 40,1 capital"), 37, "off the map", "a city off the map");
+            ErrorAt(SampleWith(37, "  city Bluetown 1,1 capital"), 37, "same square", "two holdings on one square");
+            ErrorAt(SampleWith(47, "  Red Kingdom -> Bleu 10"), 47, "\"Bleu\" is not a power or neutral country", "an unknown power in the feelings");
+            ErrorAt(SampleWith(30, "  units at 3,4: 2 tanc"), 30, "\"tanc\" is not a unit", "an unknown unit type");
+            ErrorAt(SampleWith(30, "  units in Bluetown: 2 tank"), 30, "Bluetown belongs to Blue", "units in another power's city");
+            ErrorAt(SampleWith(30, "  units at Redcastle: 2 tank"), 30, "has no city or base called \"Redcastle\"", "units at a city the power does not have");
+            string nine = SampleScene + "\n" + string.Join("\n", Enumerable.Range(0, 6).Select(i => $"power Extra {i}\n  city Extra Town {i} {4 + i},8"));
+            ErrorAt(nine, 61, "at most 8 powers", "a ninth power, at its own line");
+            ErrorAt(SampleWith(25, "  upgrades: Roads, Militery I"), 25, "\"Militery I\" is not an upgrade", "an unknown upgrade");
+            ErrorAt(SampleWith(25, "  upgrades: Roads, Industry"), 25, "is bought for one city or base", "a city's upgrade on the power's line");
+            ErrorAt(SampleWith(25, "  upgrades: Military II"), 25, "needs Military I first", "an upgrade without the one it needs");
+            ErrorAt(SampleWith(47, "  Red Kingdom -> Blue 120"), 47, "goes from 0 to 100", "a feeling over 100");
+            ErrorAt(SampleWith(47, "  Red Kingdom -> Blue -5"), 47, "goes from 0 to 100", "a feeling below 0");
+            ErrorAt(SampleWith(27, "  base Redport 3,2 shipyard"), 27, "does not touch the sea", "a shipyard away from the coast");
+            ErrorAt(SampleWith(33, "  units at 7,3: army"), 33, "cannot stand at 7,3", "an army at sea");
+            ErrorAt(SampleWith(38, "  units at 12,2: tank"), 38, "cannot cross mountains", "a tank on a mountain");
+            ErrorAt(SampleWith(31, "  units at Redport: 2 destroyer"), 31, "cannot stand on Redport's square", "ships at a base's land square");
+            ErrorAt(SampleWith(32, "  units at 3,3: fighter"), 32, "Aircraft start in an airport", "an aircraft on open ground");
+            ErrorAt(SampleWith(32, "  units in Redhold: 11 army"), 32, "barracks hold 10", "more armies than a barracks holds");
+            ErrorAt(SampleWith(31, "  units in Redhold: destroyer"), 31, "Ships are kept only in a base with a shipyard", "a ship kept in a city");
+            ErrorAt(SampleWith(35, "  colour: yellow"), 35, "both yellow", "two powers of one colour");
+            ErrorAt(SampleWith(35, "  colour: grey-blue"), 35, "is not one of the game's colours", "a colour the game does not have");
+            ErrorAt(SampleWith(37, "  # Bluetown taken out"), 34, "has no city or base", "a fixed power with nothing");
+            ErrorAt(SampleWith(42, "  city Capetown 5,8"), 42, "starts at random", "a random power with a fixed city");
+            ErrorAt(SampleWith(43, "  units in Capetown: orbiting satellite"), 43, "Orbiting Satellite cannot be placed by a scenario", "a space piece");
+            ErrorAt(SampleWith(23, "  ai: Sneaky"), 23, "is not a way the computer plays", "an unknown playstyle");
+            ErrorAt(SampleWith(29, "units at Redhold: 4 army"), 29, "not something a scenario file understands at the left margin", "a power's line that lost its indentation");
+            ErrorAt(SampleWith(41, "  start: random region 3,7 40,9"), 41, "region runs off the map", "a region off the map");
+            ErrorAt(SampleWith(48, "  Blue <-> Green Cape 70 drift 0/4"), 48, "does not move anything", "a drift of nothing");
+            ErrorAt(SampleWith(49, "  Red Kingdom -> Blue 30"), 49, "already set on line 47", "a pair given twice");
+            ErrorAt(SampleWith(2, "# no name"), 1, "no \"scenario:\" line", "a file with no name");
+            string alone = "scenario: Alone\nmap:\n" + string.Concat(Enumerable.Repeat("  ,,,,,,,,,,\n", 10)) + "power Solo\n  city Solo 1,1\n";
+            ErrorAt(alone, 13, "at least 2 powers", "a single power");
+            // Typos of too many digits reach the range checks, with their lines, instead of stopping the file from loading
+            ErrorAt(SampleWith(37, "  city Bluetown 99999999999,1 capital"), 37, "off the map", "a coordinate too long for any number");
+            ErrorAt(SampleWith(47, "  Red Kingdom -> Blue 99999999999"), 47, "goes from 0 to 100", "a feeling too long for any number");
+            ErrorAt(SampleWith(30, "  units at 3,4: 99999999999 tank"), 30, "give 1 to 99 of each", "a unit count too long for any number");
+            ErrorAt(SampleWith(24, "  stores: gold 99999999999, steel 30, oil 15"), 24, $"at most {ScenarioFile.MaxStore}", "a store too large to keep");
+            var huge = ScenarioFile.Parse(SampleWith(4, "size: 100000 x 100000")).Errors;
+            Check(huge.Count == 1 && huge[0].Line == 4 && huge[0].Message.Contains($"from {ScenarioFile.MinSize} to {ScenarioFile.MaxSize}"),
+                  $"a size out of range is one error on its own line, not one for every row: {string.Join(" | ", huge)}");
+            string garbled = Path.Combine(outputFolder, "garbled.scene");
+            File.WriteAllText(garbled, SampleWith(4, "size: 99999999999999999999999 x 5"));
+            var (_, garbledErrors) = ScenarioFile.Load(garbled);
+            Check(garbledErrors.Count == 1 && garbledErrors[0].Line == 4, $"and a size too long for any number is the same: {string.Join(" | ", garbledErrors)}");
+            // What only a build can find: no room left within reach of the square
+            ErrorAt(SampleWith(33, "  units at 7,3: 99 destroyer, 99 battleship"), 33, "There is no room for every Battleship near 7,3", "more ships than the sea around a square holds, found by building");
+            var several = ScenarioFile.Parse(SampleWith(30, "  units at 3,4: 2 tanc").Replace("Red Kingdom -> Blue 10", "Red Kingdom -> Blue 500").Replace("colour: cyan", "colour: mauve")).Errors;
+            Check(several.Count == 3 && several.Select(e => e.Line).SequenceEqual(new[] { 30, 35, 47 }),
+                  $"all the errors in a file at once, in line order: {string.Join(" | ", several)}");
+            Check(ScenarioFile.Parse("\uFEFF" + SampleScene.Replace("\n", "\r\n").Replace("  ", "\t")).Errors.Count == 0,
+                  "a file saved with a byte-order mark, Windows line ends and tabs for indentation reads the same");
+
+            // ── The shipped example ──
+            string example = Path.Combine(ScenarioFile.Folder, "Example.scene");
+            var (exampleScenario, exampleErrors) = ScenarioFile.Load(example);
+            Check(File.Exists(example) && exampleScenario != null && exampleErrors.Count == 0,
+                  "Scenarios\\Example.scene is beside the game and reads with no errors" + (exampleErrors.Count > 0 ? ": " + string.Join(" | ", exampleErrors) : ""));
+            if (exampleScenario != null)
+            {
+                bool all = exampleScenario.Powers.All(p =>
+                {
+                    Game built = ScenarioBuilder.Build(exampleScenario, new GameSettings { ScenarioPower = p.Name, Seed = 11 });
+                    return built.Players[0].Country == p.Name && built.Players.Where(q => !q.IsNeutral).All(q => q.Structures.Any(s => s is City));
+                });
+                Check(all && exampleScenario.Powers.Count == 3 && exampleScenario.Neutrals.Count == 2 && exampleScenario.Powers.Any(p => p.RandomStart),
+                      "and builds as each of its 3 powers, every one with a city, beside its 2 neutral countries");
+            }
+
+            // ── The start form ──
+            var form = new StartGameForm(new StartChoices(), rememberTo: null!);
+            form.LoadScenario(example, "Borsk Union");
+            Check(form.ScenarioErrors.Count == 0 && form.ChosenPower == "Borsk Union" && form.PowerList.Items.Count == 3 && !form.MapTypeCombo.IsEnabled
+                  && !form.OpponentsCombo.IsEnabled && form.DifficultyCombo.IsEnabled && form.TileSizeCombo.IsEnabled && form.ArtStyleCombo.IsEnabled && form.SeedTextBox.IsEnabled,
+                  "the start form lists the example's 3 powers to play as, greys out the map, size and opponents, and keeps difficulty, zoom, art style and, for its random start, the seed");
+            StartChoices remembered = form.CurrentChoices();
+            Check(remembered.Scenario == example && remembered.ScenarioPower == "Borsk Union"
+                  && StartChoices.FromJson(remembered.ToJson()).Scenario == example && StartChoices.FromJson(remembered.ToJson()).ScenarioPower == "Borsk Union",
+                  "it remembers the scenario and the power for next time");
+            string broken = Path.Combine(outputFolder, "broken.scene");
+            File.WriteAllText(broken, SampleWith(30, "  units at 3,4: 2 tanc"));
+            form.LoadScenario(broken, null);
+            Check(form.ScenarioErrors.Count == 1 && form.ScenarioErrorList.Items.Count == 1 && !form.StartButton.IsEnabled,
+                  "a file with errors shows them, each with its line, and cannot be started");
+            form.ClearScenario();
+            Check(form.MapTypeCombo.IsEnabled && form.StartButton.IsEnabled && form.CurrentChoices().Scenario == null, "back to a random map, the form's own choices return");
+            form.Close();
+
+            // ── The window builds a scenario game ──
+            var settings = new GameSettings { ScenarioPath = example, ScenarioPower = "Kestrel League", InitialTileSize = 16, Seed = 21 };
+            Game windowGame = Generated(settings);
+            Check(windowGame.Players[0].Country == "Kestrel League" && windowGame.Map.Width == 44 && windowGame.Map.Height == 26 && settings.CommanderName == "Ilsa Marrow",
+                  "MainWindow builds the game from the scenario: the human leads the power chosen, on the file's map");
         }
 
         private static void SaveRoundTrip()

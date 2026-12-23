@@ -62,6 +62,10 @@ namespace EmpireGame
             SaveIconSheet(Path.Combine(folder, "icons.png"));
             SaveStartForm(Path.Combine(folder, "start_form.png"), new StartChoices());
             SaveStartForm(Path.Combine(folder, "start_form_7.png"), new StartChoices { Opponents = 7 });   // the tallest it gets
+            // With the shipped example scenario chosen: its name, description and powers to play as (the plan's Part 3)
+            SaveStartForm(Path.Combine(folder, "start_form_scenario.png"),
+                          new StartChoices { Scenario = Path.Combine(ScenarioFile.Folder, "Example.scene"), ScenarioPower = "Borsk Union" });
+            SaveScenarioPreviews(folder);
             SaveSplash(Path.Combine(folder, "splash.png"));
             SaveMarketWindow(Path.Combine(folder, "market_window.png"));
             // The promotion question: a unit with no name yet (a suggestion offered), and one renamed at Elite
@@ -122,6 +126,29 @@ namespace EmpireGame
             if (!PixelArt.Available) return;
             foreach (int tileSize in new[] { 16, 32, 64 })
                 Save(new MapRenderer(game, tileSize, ArtStyle.Pixel).RenderMap(game.Players[0]), Path.Combine(folder, $"roads_pixel_{tileSize}.png"));
+        }
+
+        /// <summary>
+        /// The shipped Example.scene (the plan's Part 3) as the game builds it, all of it revealed, in both styles:
+        /// scenario_example_classic_32.png and scenario_example_pixel_32.png; and its Diplomacy window as Avaria sees it
+        /// (scenario_diplomacy.png), with each power's country, title and leader. A fixed seed, so the Kestrel League's
+        /// random start is the same in every run.
+        /// </summary>
+        private static void SaveScenarioPreviews(string folder)
+        {
+            var (scenario, errors) = ScenarioFile.Load(Path.Combine(ScenarioFile.Folder, "Example.scene"));
+            if (scenario == null)
+            {
+                File.WriteAllLines(Path.Combine(folder, "scenario_example_errors.txt"), errors.Select(e => e.ToString()));
+                return;
+            }
+            Game game = ScenarioBuilder.Build(scenario, new GameSettings { ScenarioPower = "Avaria", Seed = 11 });
+            RevealAll(game, 0);
+            Save(new MapRenderer(game, 32, ArtStyle.Classic).RenderMap(game.Players[0]), Path.Combine(folder, "scenario_example_classic_32.png"));
+            if (PixelArt.Available)
+                Save(new MapRenderer(game, 32, ArtStyle.Pixel).RenderMap(game.Players[0]), Path.Combine(folder, "scenario_example_pixel_32.png"));
+            foreach (Player other in game.Players.Skip(1)) game.Players[0].RecordContact(other.PlayerId);
+            SaveDiplomacyWindow(Path.Combine(folder, "scenario_diplomacy.png"), game);
         }
 
         /// <summary>
@@ -329,8 +356,13 @@ namespace EmpireGame
             Feel(4, 0, 38); Feel(0, 4, 44);   // wary
             Feel(3, 4, 70); Feel(4, 3, 64);   // allied with each other
             for (int i = 1; i < names.Length; i++) you.RecordContact(i);
+            SaveDiplomacyWindow(path, game);
+        }
 
-            var window = new DiplomacyWindow(game, you);
+        // The Diplomacy window as the first player sees the given game, laid out at the height its cards need
+        private static void SaveDiplomacyWindow(string path, Game game)
+        {
+            var window = new DiplomacyWindow(game, game.Players[0]);
             var root = (System.Windows.FrameworkElement)window.Content;
             root.Measure(new System.Windows.Size(window.Width - 16, double.PositiveInfinity));
             var size = new System.Windows.Size(window.Width - 16, Math.Ceiling(root.DesiredSize.Height));

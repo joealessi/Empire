@@ -35,6 +35,10 @@ namespace EmpireGame
         public int ArtStyle = (int)EmpireGame.ArtStyle.Pixel;   // a preference, not part of a game: see Art. Pixel unless chosen otherwise
         public bool EnnTelevision = true;   // ENN on the television (true) or the ticker: a preference too, kept beside the art style. Not on the form
         public List<string> Opponent = new List<string>();   // the personality chosen for each opponent place, by name
+        // The scenario file last played and the power taken in it (the plan's Part 3), so the form opens with them again;
+        // null for a random map. A file that has gone since is simply not shown.
+        public string? Scenario;
+        public string? ScenarioPower;
 
         public static string DefaultPath => Path.Combine(SaveGame.SaveFolder, "start-choices.json");
 
@@ -56,7 +60,9 @@ namespace EmpireGame
             AnimationDelay = settings.AnimationDelay,
             ArtStyle = (int)Art.Current,
             EnnTelevision = EmpireGame.EnnTelevision.Enabled,
-            Opponent = (settings.AIPersonalities ?? new List<AIPersonality>()).Select(p => p.Name).ToList()
+            Opponent = (settings.AIPersonalities ?? new List<AIPersonality>()).Select(p => p.Name).ToList(),
+            Scenario = settings.ScenarioPath,
+            ScenarioPower = settings.ScenarioPower
         };
 
         public string ToJson()
@@ -75,7 +81,9 @@ namespace EmpireGame
                 ["tileSize"] = TileSize,
                 ["animationDelay"] = AnimationDelay,
                 ["artStyle"] = ArtStyle,
-                ["ennTelevision"] = EnnTelevision
+                ["ennTelevision"] = EnnTelevision,
+                ["scenario"] = Scenario,
+                ["scenarioPower"] = ScenarioPower
             };
             var names = new JsonArray();
             foreach (string name in Opponent) names.Add(name);
@@ -121,6 +129,14 @@ namespace EmpireGame
                 if (node["ennTelevision"] is JsonValue television && television.TryGetValue(out bool on)) choices.EnnTelevision = on;
             }
             catch (Exception) { }
+
+            string? Text(string key)
+            {
+                try { return node[key] is JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text) ? text : null; }
+                catch (Exception) { return null; }
+            }
+            choices.Scenario = Text("scenario");
+            choices.ScenarioPower = Text("scenarioPower");
 
             if (node["opponent"] is JsonArray names)
                 foreach (JsonNode entry in names)

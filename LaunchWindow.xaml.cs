@@ -79,10 +79,18 @@ namespace EmpireGame
         private bool finished;
         private readonly string satelliteName, startCaption, climbCaption, endCaption;
 
+        // The colour the owner is drawn in (MapRenderer.Paint), passed in by the window, which has the game: a scenario
+        // power keeps its own colour wherever the human's choice put it in the list. -1, as the preview stills pass, for
+        // the colour of the owner's place.
+        private readonly int paint;
+
+        private int PaintOf(Unit unit) => paint >= 0 ? paint : unit.OwnerId;
+
         /// <summary>A satellite going up.</summary>
-        public LaunchWindow(Unit unit, Structure? site, string ownerName)
+        public LaunchWindow(Unit unit, Structure? site, string ownerName, int paint = -1)
         {
             InitializeComponent();
+            this.paint = paint;
             kind = Show_.Launch;
             satelliteName = NameOf(unit);
             string orbitLine = unit switch
@@ -104,9 +112,10 @@ namespace EmpireGame
         }
 
         /// <summary>A repair crew going up to <paramref name="target"/>, which has already been given its rounds.</summary>
-        public LaunchWindow(Satellite target, Structure? site, string ownerName, int roundsAdded)
+        public LaunchWindow(Satellite target, Structure? site, string ownerName, int roundsAdded, int paint = -1)
         {
             InitializeComponent();
+            this.paint = paint;
             kind = Show_.Repair;
             satelliteName = NameOf(target);
             TitleText.Text = "REPAIR MISSION";
@@ -118,9 +127,10 @@ namespace EmpireGame
         }
 
         /// <summary>A satellite falling out of orbit and where it came down.</summary>
-        public LaunchWindow(Game.SatelliteCrash crash, string ownerName)
+        public LaunchWindow(Game.SatelliteCrash crash, string ownerName, int paint = -1)
         {
             InitializeComponent();
+            this.paint = paint;
             kind = Show_.Reentry;
             satelliteName = NameOf(crash.Satellite);
             TitleText.Text = "RE-ENTRY";
@@ -141,9 +151,10 @@ namespace EmpireGame
         }
 
         /// <summary>A shuttle going up with its troops to <paramref name="station"/>, where it has already docked.</summary>
-        public LaunchWindow(Shuttle shuttle, OrbitalStation station, Structure? site, string ownerName)
+        public LaunchWindow(Shuttle shuttle, OrbitalStation station, Structure? site, string ownerName, int paint = -1)
         {
             InitializeComponent();
+            this.paint = paint;
             kind = Show_.Shuttle;
             satelliteName = NameOf(station);
             string troops = Troops(shuttle.Cargo);
@@ -157,9 +168,10 @@ namespace EmpireGame
         }
 
         /// <summary>A shuttle coming down with its troops at the drop's square. The troops are already there.</summary>
-        public LaunchWindow(Game.ShuttleDrop drop, string ownerName)
+        public LaunchWindow(Game.ShuttleDrop drop, string ownerName, int paint = -1)
         {
             InitializeComponent();
+            this.paint = paint;
             kind = Show_.Landing;
             satelliteName = "shuttle";
             string troops = Troops(drop.Landed);
@@ -255,7 +267,7 @@ namespace EmpireGame
             Canvas.SetLeft(flameInner, 40 - 9); Canvas.SetTop(flameInner, 114);
             rocket.Children.Add(flameOuter);
             rocket.Children.Add(flameInner);
-            if (Art.IsPixel && PixelArt.Scenery("Rocket", unit.OwnerId) is BitmapSource pixelRocket)
+            if (Art.IsPixel && PixelArt.Scenery("Rocket", PaintOf(unit)) is BitmapSource pixelRocket)
             {
                 var image = new Image { Source = pixelRocket, Width = 80, Height = 80 };
                 RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
@@ -264,7 +276,7 @@ namespace EmpireGame
             }
             else
             {
-                Color owner = MapRenderer.PlayerColor(unit.OwnerId);
+                Color owner = MapRenderer.PlayerColor(PaintOf(unit));
                 var body = new Path
                 {
                     Data = Geometry.Parse("M 40,0 C 54,18 56,40 56,62 L 56,108 L 24,108 L 24,62 C 24,40 26,18 40,0 Z"),
@@ -306,8 +318,8 @@ namespace EmpireGame
             Scene.Children.Add(retroInner);
 
             // The satellite as the map draws it, larger
-            satellite.Source = Art.IsPixel && PixelArt.Unit(unit.GetType().Name, unit.OwnerId) is BitmapSource pixel
-                ? pixel : MapRenderer.GetIconSource(unit.GetType().Name, false, unit.OwnerId);
+            satellite.Source = Art.IsPixel && PixelArt.Unit(unit.GetType().Name, PaintOf(unit)) is BitmapSource pixel
+                ? pixel : MapRenderer.GetIconSource(unit.GetType().Name, false, PaintOf(unit));
             Art.ApplyScaling(satellite);
             satellite.RenderTransform = new TransformGroup { Children = { new ScaleTransform(0.2, 0.2, 56, 56), new RotateTransform(-90, 56, 56) } };
             Canvas.SetLeft(satellite, W / 2 - 56);

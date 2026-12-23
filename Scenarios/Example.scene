@@ -1,0 +1,117 @@
+# Example.scene: a small scenario that shows every part of the .scene format.
+#
+# A scenario is a plain text file. Copy this one, rename it, change it in any text editor, and choose it
+# with the Scenario button on the New Game form. If anything is wrong, the form lists every mistake with
+# its line number and what to write instead; nothing is started until the file reads cleanly.
+#
+# The rules of the format, in short (docs/Scenario-Format.md has them all):
+#   - One item per line. Anything after a # is a comment, like this line.
+#   - Blocks (the map, a power, a neutral country, the feelings) start at the left margin, and the lines
+#     inside them are indented by a space or more.
+#   - Squares are x,y counted from 0 at the top left: x across, y down.
+#   - Names of units and upgrades are the ones the game shows ("Patrol Boat", "Military I"), in any case.
+
+scenario: The Straits of Valor
+description: Queen Maren's Avaria and Marshal Grell's Borsk Union glare at each other across a narrow strait.
+description: On the southern cape the merchant cities of the Kestrel League side with Avaria, for now.
+size: 44 x 26                       # width x height in squares; it must match the map below
+turn-limit: 200                     # after round 200 whoever holds the most cities and bases wins; 0 = no limit
+
+# Which character on the map is which terrain. Coastal water is worked out by the game: just draw sea.
+legend: ~ sea  . plains  , land  f forest  h hills  ^ mountains
+
+map:
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  ~~~~~~,,.,~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  ~~~~~,,.,,.~~~~~~~~~~~~~~hh,.,~~~~~~~~~~~~~~
+  ~~~~~,hhhh,,~~~~~~~~~~~~~hh.,,.,,.,,.~~~~~~~
+  ~~~~~.hhhh,.,,.~~~~~~~~~hhh,,.,,.,,.,^~~~~~~
+  ~~~~.,hhh,.,,.,,~~~~~~~~~h,,.ff.,,.,,^,,.,,.
+  ~~~~,,hh,.,fff,.~~~~~~~~~,,.ffff,.,,.,^.,,.,
+  ~~~,,.,h.,ffff.,~~~~~~~~,,.fffff.,,.,^.,,.,,
+  ~~~,.,,.,,ffff,,.,~~~~~~,.,ffff.,,.,,^,,.,,.
+  ~~~.,,.,,.,f.,,.h,.,~~~~.,,.,,.,,hhh.,^.,,.,
+  ~~~,,.,,.,,.,,.hhhh,.~~~,,.,,.,,hhhh,^.,,.,,
+  ~~~~.,,.,,.,,.hhhh,.,,~~~.,,.,,.hhhh,^,,.,,.
+  ~~~.,,.,,.,,.,,hh,.,,~~~~~,.,,.,,h,,.,^f,,.~
+  ~~.f,.,,.,,.,,.,,.,,f~~~~~~,,.,,.,,.,^fff.,~
+  ~~ffff,.,,.,,.,,.,,f~~~~~~,,.,,.,,.,f^fff,~~
+  ~,fff,.,,.,,.,,.,,.~~~~~~~,.,,.,,.,,ff~~~~~~
+  ~,.,,.,,.,,.,,.,,.~~~~~~~~h,,.,,.,,.,,~~~~~~
+  ~.,,.,,hhh.,,.,,.,~~~~~~~~hh.,,.,,.,,~~~~~~~
+  ~~~.,,hhhh,,~~~~~~~~~~~~~~h.,,.,,.,,.~~~~~~~
+  ~~~~~.,hh,,~~~~~~~~~.,~~~~~~~~~,.,,.~~~~~~~~
+  ~~~~~~~.,,~,f.,,.,~.,,.,~~~~~~~~~~~~~~~~~~~~
+  ~~~~~~~~,.,ffff.,,~,,.,,.~~~~~~~~~~~~~~~~~~~
+  ~~~~~~~~.,,fff.,,.~,.,,.,~~~~~~~~~~~~~~~~~~~
+  ~~~~~~~~~,.,,.,,.~~~,~~~~~~~~~~~~~~~~~~~~~~~
+  ~~~~~~~~~~~,.,,.h~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  ~~~~~~~~~~~~,,.hh~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+# Deposits in the ground, free for anyone with a Miner. The name is a note for you; the game does not show it.
+resource steel 7,4 Grey Fells
+resource uranium 35,11 Grell's Folly
+resource oil 12,22 Kestrel Fen
+
+# A power: a side someone plays, the human or the computer. Up to 8. The human picks one on the New Game form;
+# the others are played by the computer.
+power Avaria
+  leader: Maren Vell
+  title: Queen                      # ENN says "Queen Maren Vell" where a random game says "Emperor ..."
+  colour: blue                      # blue, red, green, yellow, orange, purple, cyan or pink
+  ai: Defensive                     # how the computer plays it: Balanced, Aggressive, Defensive, Buildup, Naval, Aerial
+  start: fixed                      # the holdings below (the default)
+  stores: gold 30, steel 12, oil 6  # what is in the treasury at the start; gold is 10 and the rest 0 if left out
+  city Avar 9,10 capital with Fortify   # "capital": listed first, and the map opens on it. "with": its upgrades
+  city Westmark 6,16
+  base Port Gale 20,12 shipyard     # a base by the sea can have a shipyard, to build and keep ships
+  mine steel 16,10 Iron Hills       # a mine already dug, on a steel deposit, connected to the nearest city
+  units at Avar: 3 army             # on the city's square; when a square holds 3, the rest go on the nearest free squares
+  units at Westmark: 2 army, tank
+  units in Avar: 2 fighter          # "in": kept inside. Aircraft always start in a city or base
+  units in Port Gale: 2 destroyer   # ships kept inside need a base with a shipyard
+  units at 22,13: transport         # a square at sea for a ship
+
+power Borsk Union                   # names may have spaces
+  leader: Tovan Grell
+  title: Marshal
+  colour: red
+  ai: Aggressive
+  stores: gold 20, steel 25, oil 10
+  upgrades: Military I, Roads       # for the whole empire, already bought
+  city Borsk 33,9 capital
+  city Kolm 29,16
+  base Rask 24,10 shipyard with Watchtower
+  mine oil 30,13
+  units at Borsk: 2 army, artillery
+  units at 28,8: 4 army, 2 tank     # six units: three on 28,8 and the rest spill onto the squares around it
+  units at Kolm: 2 army
+  units in Rask: submarine
+  units in Borsk: bomber
+  units at 25,13: destroyer
+
+power Kestrel League
+  leader: Ilsa Marrow
+  title: Doge
+  ai: Naval                         # no colour line: it takes the first colour nobody has (green here)
+  start: random region 10,20 17,25  # a standard start (a city, 2 armies, a tank) somewhere in that rectangle,
+                                    # chosen by the map seed; leave out "region ..." for anywhere on land
+  capital: Kestrel                  # the name its random city is given
+  units in Kestrel: 2 army          # its city can still keep units
+
+# A neutral country: grey cities that defend themselves, never attack, and can be taken. It takes no turns.
+neutral Isle of Mona
+  city Mona 21,21 garrison 2 army
+
+neutral Free City of Tarn
+  city Tarn 41,6 garrison army, artillery
+
+# How each power feels towards the others, from 0 to 100. From 50 up it is on that power's side and will not
+# attack it; below 50 it is hostile, the more so the nearer 0. "->" is one way, "<->" both ways.
+feelings:
+  Avaria <-> Kestrel League 65      # allies: they share what they see
+  Borsk Union -> Avaria 20
+  Avaria -> Borsk Union 30
+  Borsk Union <-> Kestrel League 40 drift -1/5   # and falling by 1 every 5 rounds
+  Borsk Union -> Free City of Tarn 40            # Borsk covets Tarn: below 50, so it may attack the city
+  default 35                        # every other pair of powers; towards neutrals it stays 50 unless set

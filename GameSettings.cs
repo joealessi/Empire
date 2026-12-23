@@ -27,6 +27,18 @@ namespace EmpireGame
         /// </summary>
         public int Seed { get; set; }
 
+        /// <summary>
+        /// A scenario file (.scene, the plan's Part 3) to build the game from instead of the random generator, or null
+        /// for a random map. With it, the map, the powers, their holdings and feelings come from the file, and the map
+        /// type, size, opponents and starting stores here are not read. The seed still is: it places any power the file
+        /// starts at random. Plain strings, so a saved game keeps where it came from.
+        /// </summary>
+        public string? ScenarioPath { get; set; }
+
+        /// <summary>The scenario power the human plays, by its name in the file; it becomes player 0 and the rest are
+        /// the computer's. Null or unknown means the file's first power.</summary>
+        public string? ScenarioPower { get; set; }
+
         public GameSettings()
         {
             // Default values

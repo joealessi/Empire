@@ -445,6 +445,63 @@ public class Game
     public bool AllRivalsEliminated(Player player) =>
         Players.Where(p => p != player && !p.IsNeutral).All(p => IsPlayerEliminated(p));
 
+    // ===================== Scenarios (the plan's Part 3) =====================
+
+    /// <summary>
+    /// A captured city or base keeps its name. Set by ScenarioBuilder: in a scenario game the names are the file's,
+    /// real ones in the WWII theatre, and an occupied Warsaw must stay Warsaw. A random game leaves it false, and a
+    /// capture renames the place after the captor's commander, as it always has. A plain bool, so the save keeps it.
+    /// </summary>
+    public bool KeepCityNames { get; set; }
+
+    /// <summary>
+    /// The name a captured city or base takes: its own when <see cref="KeepCityNames"/> is set, otherwise the
+    /// captor's next commander-themed name (CommanderCityNames.NextCityName, which also moves that captor's list on;
+    /// a kept name does not, so a later random-game-style name is not skipped). Every capture site asks this.
+    /// </summary>
+    public string NameOnCapture(Structure captured, Player? taker) =>
+        KeepCityNames ? captured.CustomName : EmpireGame.Services.CommanderCityNames.NextCityName(taker!);
+
+    /// <summary>
+    /// The round after which a scenario game ends (its "turn-limit:" line); 0, as in every random game, for none. When
+    /// it passes, the powers holding the most cities and bases share the win (<see cref="TurnLimitLeaders"/>).
+    /// </summary>
+    public int TurnLimit { get; set; }
+
+    public bool TurnLimitReached => TurnLimit > 0 && TurnNumber > TurnLimit;
+
+    /// <summary>The powers still in the game holding the most cities and bases together: the winners when the turn
+    /// limit passes, more than one on a tie. Neutral countries never win (the plan's Part 2).</summary>
+    public List<Player> TurnLimitLeaders()
+    {
+        var powers = Players.Where(p => !p.IsNeutral && !p.HasBeenEliminated).ToList();
+        if (powers.Count == 0) return powers;
+        int most = powers.Max(Holdings);
+        return powers.Where(p => Holdings(p) == most).ToList();
+
+        static int Holdings(Player p) => p.Structures.Count(s => s is City || s is Base);
+    }
+
+    /// <summary>
+    /// A mine a scenario starts a power with: on <paramref name="at"/>, which is given <paramref name="resource"/> so the
+    /// mine has something to dig, named as the file names it (empty for the usual "Steel Mine"). Built as a Miner's
+    /// mine is (BuildMine), but with no Miner to spend. The caller connects it (UpdateSupplyLines) once every holding
+    /// is in place, since its supply line runs to whichever of its owner's cities or bases is nearest.
+    /// </summary>
+    public Mine AddMine(Player owner, TilePosition at, ResourceType resource, string? name)
+    {
+        Tile tile = Map.GetTile(at);
+        if (tile == null || tile.Structure != null)
+            throw new ArgumentException($"({at.X},{at.Y}) is not an empty square for {owner.Name}'s mine.", nameof(at));
+        tile.Resource = resource;
+        var mine = new Mine(resource) { StructureId = NextStructureId(), OwnerId = owner.PlayerId, Position = at };
+        if (!string.IsNullOrWhiteSpace(name)) mine.CustomName = name;
+        tile.Structure = mine;
+        tile.OwnerId = owner.PlayerId;
+        owner.Structures.Add(mine);
+        return mine;
+    }
+
     /// <summary>How many satellites have gone up this game, by anyone. The first gets an ENN special report.</summary>
     public int SatellitesLaunched { get; set; }
 

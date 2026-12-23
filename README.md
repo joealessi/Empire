@@ -41,6 +41,13 @@ before you attack, and every outcome can be explained.
 - **ENN, the Enterprise News Network**: a television at the top left of the map that reports the war, with
   pixel portraits of whoever is speaking (the anchor, a commentator, or the science desk as a pair) and their
   words as captions. A scrolling ticker instead, if you prefer.
+- **Neutral countries**: grey cities that defend themselves, never attack, and can be taken.
+- **Scenarios**: set up your own game in a `.scene` text file: your own map drawn as rows of characters, your own
+  powers with their leaders, titles and colours, fixed or random starting positions, cities, bases, mines, units,
+  upgrades, stores, neutral countries and the feelings between them all. Choose one with the Scenario button on the
+  New Game form, and pick the power you play. `Scenarios/Example.scene` is a commented example to copy, and
+  [docs/Scenario-Format.md](docs/Scenario-Format.md) describes every keyword. A mistake in a file is reported with
+  its line number and what to write instead.
 - Seeded map generation (five map types), save and load, and click-and-drag map panning with a minimap.
 
 ## Requirements
@@ -68,7 +75,7 @@ one writes its output to the folder you give it:
 |---|---|
 | `--self-test <folder>` | Checks hundreds of engine rules on small hand-built maps. Exits with 0 only if every check passes. |
 | `--render-preview <folder>` | Saves still pictures of the map, the windows and the icons, so you can check drawing changes without playing. |
-| `--playthrough <folder>` | Plays seven whole games with no window and audits the game state after every turn. |
+| `--playthrough <folder>` | Plays nine whole games with no window, the last on the example scenario, and audits the game state after every turn. |
 | `--measure-starts <folder>` | Measures how far apart players start across many generated maps. |
 
 ```powershell

@@ -118,6 +118,10 @@ namespace EmpireGame
             Color.FromRgb(255, 180, 200)     // Player 7 - Pink
         };
 
+        /// <summary>The eight colours by name, in the table's order: what a scenario's "colour:" line may say
+        /// (ScenarioFile), and how the start form describes a power.</summary>
+        public static readonly string[] ColourNames = { "blue", "red", "green", "yellow", "orange", "purple", "cyan", "pink" };
+
         public MapRenderer(Game game, int tileSize) : this(game, tileSize, Art.Current)
         {
         }
@@ -1130,13 +1134,16 @@ namespace EmpireGame
         /// its place in the player list, after the powers, so a neutral at 6 or 7 would otherwise come out cyan or pink;
         /// colour is decided by IsNeutral, never by the id. Every colour and picture taken by owner goes through this
         /// (PlayerColor with a game, the renderer's GetPlayerColor and Paint, the combat window, the scene).
+        /// A scenario power's own colour (Player.Colour, its "colour:" line) wins over its place in the list, which the
+        /// human's choice of power reorders; every random game leaves it at -1, and so is coloured as it always was.
         /// </summary>
         public static int Paint(IReadOnlyList<Player>? players, int ownerId)
         {
             if (players == null || ownerId < 0) return ownerId;
             Player? owner = ownerId < players.Count && players[ownerId].PlayerId == ownerId ? players[ownerId]
                           : players.FirstOrDefault(p => p.PlayerId == ownerId);
-            return owner?.IsNeutral == true ? NeutralPaint : ownerId;
+            if (owner?.IsNeutral == true) return NeutralPaint;
+            return owner != null && owner.Colour >= 0 && owner.Colour < PlayerColors.Length ? owner.Colour : ownerId;
         }
 
         public static Color PlayerColor(IReadOnlyList<Player>? players, int playerId) => PlayerColor(Paint(players, playerId));
