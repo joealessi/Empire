@@ -428,7 +428,9 @@ squares side by side (armies and ships both step diagonally). **Correct the scri
 line is a hash of what the script wrote, and the script refuses to overwrite a file edited since (`--force` does).
 `--check` only checks. It refuses to write a map on which Britain is joined to France, tanks cannot reach Rome, or a
 line of units is more than a square's 3. *Choices to know*: coal is steel; Baku (49.9 E) is drawn on the map's edge;
-any feeling below 50 is war to this engine, so Italy at 45 fights Britain and France from the start; pairs the plan did not name
+any feeling below 50 is war to this engine, so Italy is at exactly 50 with Britain, France and Poland, both ways, to
+stay out until somebody strikes (the plan's 45 had it fighting from round 1; 50 also makes them allies, sharing sight,
+as the engine has nothing between the two); pairs the plan did not name
 are 40, not 30, so that no two powers start with a second common enemy; the USSR covets Finland and the Baltic
 States, and Italy Greece. *The German-Soviet pact*: the plan's drift of -1/4 never broke it, because both hate Poland and
 the common enemy gives +1/3; Germany's is -1/2 and the USSR's -1/3, so Germany breaks it, around round 30. That

@@ -458,10 +458,13 @@ FEELINGS = """\
   United Kingdom <-> Poland 90
   France <-> Poland 90
 
-  # The Axis; Italy is not yet in the war, but it is no friend of the Allies, and below 50 is hostile
+  # The Axis. Italy is not yet in the war, so it sits exactly on the line with the three countries Germany is fighting:
+  # one point lower is war, and the first blow either way starts it. The game has nothing between war and alliance, so
+  # until then Italy also shares sight with them. Both ways, or the one still below 50 would attack the other.
   Germany <-> Italy 80
-  Italy <-> United Kingdom 45
-  Italy <-> France 45
+  Italy <-> United Kingdom 50
+  Italy <-> France 50
+  Italy <-> Poland 50
 
   # The pact of the 23rd of August: 5 above the line, and wearing thin. While Poland fights on, the enemy they share
   # draws them together again by 1 every 3 rounds, so a drift slower than that would never break it. As it is, Germany
@@ -488,7 +491,7 @@ FEELINGS = """\
   USSR -> Baltic States 40
   Italy -> Greece 45
 
-  default 40                        # the pairs not listed: Italy with Poland and with the USSR
+  default 40                        # the one pair not listed: Italy with the USSR
 """
 
 DESCRIPTION = [

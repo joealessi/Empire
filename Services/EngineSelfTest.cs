@@ -6050,9 +6050,12 @@ namespace EmpireGame
                   && Feels("Germany", "United Kingdom") == 25 && Feels("Germany", "France") == 25 && Feels("USSR", "Poland") == 25, "who is at war in September 1939");
             Check(new[] { ("United Kingdom", "France"), ("France", "Poland"), ("United Kingdom", "Poland"), ("Germany", "Italy"), ("Germany", "USSR") }
                       .All(p => Relations.Allied(Of(p.Item1), Of(p.Item2)))
-                  && !Relations.Allied(Of("Italy"), Of("United Kingdom")) && !Relations.Allied(Of("USSR"), Of("United Kingdom")) && Feels("Italy", "France") == 45
+                  && !Relations.Allied(Of("USSR"), Of("United Kingdom"))
                   && Feels("United Kingdom", "France") == 90 && Feels("Germany", "Italy") == 80 && Feels("Germany", "USSR") == 55 && Feels("USSR", "Germany") == 55,
                   "who is on whose side: Britain, France and Poland; Germany and Italy; Germany and the USSR, for now");
+            // Exactly 50, both ways: a point lower on either side is war from the first round, which is how it shipped at 45
+            Check(new[] { "United Kingdom", "France", "Poland" }.All(p => Feels("Italy", p) == 50 && Feels(p, "Italy") == 50),
+                  "Italy waits: it is at war with none of the three countries Germany is fighting, nor they with it");
             var targets = game.Players.Where(p => !p.IsNeutral).SelectMany(p => neutrals.Where(n => !Relations.IsFriendly(p, n)).Select(n => $"{p.Country}>{n.Name}")).OrderBy(s => s, StringComparer.Ordinal).ToList();
             Check(string.Join(" ", targets) == "Germany>Denmark Germany>Low Countries Germany>Norway Germany>Yugoslavia Italy>Greece USSR>Baltic States USSR>Finland"
                   && Feels("Germany", "Switzerland") == 60 && Feels("Germany", "Sweden") == 60, $"which neutrals a computer power may attack unasked, and no others: {string.Join(", ", targets)}");
