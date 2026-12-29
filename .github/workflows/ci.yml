@@ -1,0 +1,47 @@
+name: Build and self-test
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-and-self-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build
+        run: dotnet build --configuration Debug
+
+      - name: Run self-test
+        shell: pwsh
+        run: |
+          $outDir = Join-Path $env:RUNNER_TEMP 'empire-selftest'
+          New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+          $exePath = Join-Path $PWD 'bin\Debug\net8.0-windows\Empire.exe'
+          $proc = Start-Process -FilePath $exePath -ArgumentList @('--self-test', $outDir) -Wait -PassThru
+          $reportPath = Join-Path $outDir 'selftest.txt'
+          if (Test-Path $reportPath) {
+              Get-Content -Path $reportPath | Select-Object -Last 25
+          }
+          if ($proc.ExitCode -ne 0) {
+              Write-Error "Empire self-test failed with exit code $($proc.ExitCode)."
+              exit $proc.ExitCode
+          }
+
+      - name: Upload selftest.txt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest
+          path: ${{ runner.temp }}/empire-selftest/selftest.txt
+          if-no-files-found: error
