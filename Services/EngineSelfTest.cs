@@ -69,6 +69,7 @@ namespace EmpireGame
             Section("The Start form remembers its choices", StartFormRemembers);
             Section("The title board", TitleBoardLooksLikeTheGame);
             Section("Art style and pixel zoom", ArtStyleRules);
+            Section("Classic unit sprites", ClassicUnitSprites);
             Section("Pixel art pictures", PixelArtPictures);
             Section("The map animates a tile at a time", MapAnimation);
             Section("City and base scenes", StructureScenes);
@@ -2703,6 +2704,53 @@ namespace EmpireGame
         // A picture the check needs; its absence is reported by the check that every piece has one
         private static System.Windows.Media.Imaging.BitmapSource Needed(System.Windows.Media.Imaging.BitmapSource? picture) =>
             picture ?? throw new InvalidOperationException("a pixel picture is missing");
+
+        private static void ClassicUnitSprites()
+        {
+            string iconsFolder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "Empire_Icons");
+            string unitsFolder = Path.Combine(iconsFolder, "Units");
+            string veteranFolder = Path.Combine(iconsFolder, "Veteran");
+
+            var unitTypes = typeof(Unit).Assembly.GetTypes()
+                .Where(t => typeof(Unit).IsAssignableFrom(t) && !t.IsAbstract && t != typeof(SatelliteRepairMission))
+                .OrderBy(t => t.Name, StringComparer.Ordinal)
+                .ToList();
+
+            var unmapped = new List<string>();
+            var missingNormal = new List<string>();
+            var missingVeteran = new List<string>();
+
+            foreach (Type type in unitTypes)
+            {
+                string? fileName;
+                if (typeof(Satellite).IsAssignableFrom(type))
+                {
+                    var sample = (Satellite)Activator.CreateInstance(type)!;
+                    fileName = sample.HoldsStation ? "GeosynchronousSatellite" : "OrbitingSatellite";
+                }
+                else if (!MapRenderer.IconFileNameMap.TryGetValue(type.Name, out fileName) || string.IsNullOrWhiteSpace(fileName))
+                {
+                    unmapped.Add(type.Name);
+                    continue;
+                }
+
+                if (!File.Exists(Path.Combine(unitsFolder, $"{fileName}.png")))
+                    missingNormal.Add($"{type.Name} (Units/{fileName}.png)");
+
+                if (!File.Exists(Path.Combine(veteranFolder, $"{fileName}.png")))
+                    missingVeteran.Add($"{type.Name} (Veteran/{fileName}.png)");
+            }
+
+            Check(unmapped.Count == 0,
+                "every non-satellite unit type is mapped in MapRenderer.IconFileNameMap"
+                + (unmapped.Count > 0 ? ": missing " + string.Join(", ", unmapped) : ""));
+            Check(missingNormal.Count == 0,
+                "every unit type has a normal picture in the output folder"
+                + (missingNormal.Count > 0 ? ": missing " + string.Join(", ", missingNormal) : ""));
+            Check(missingVeteran.Count == 0,
+                "every unit type has a veteran picture in the output folder"
+                + (missingVeteran.Count > 0 ? ": missing " + string.Join(", ", missingVeteran) : ""));
+        }
 
         private static void PixelArtPictures()
         {
